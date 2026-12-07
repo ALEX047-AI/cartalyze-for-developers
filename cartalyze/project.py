@@ -1,0 +1,420 @@
+"""Проект Cartalyze: слои, регистрация, параметры, история анализов.
+
+Файл проекта — JSON (``*.czproj``). Пути слоёв хранятся относительно файла
+проекта, поэтому папку проекта можно переносить целиком. Исходные файлы
+карт проект не изменяет; при желании их копии помещаются в ``<имя>_data``.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from . import __version__
+from .analysis import AnalysisParams, AnalysisResult
+from .geo import GeoRef
+from .io_raster import RASTER_EXTENSIONS, RasterData, RasterError, load_raster, raster_info
+from .io_vector import FeatureSet, VectorError, load_geojson
+
+PROJECT_FORMAT = 'cartalyze-project'
+PROJECT_VERSION = 1
+PROJECT_SUFFIX = '.czproj'
+VECTOR_EXTENSIONS = {'.geojson', '.json'}
+ROLES = ("reference", "moving", "truth", "dem", "other")
+
+
+class ProjectError(ValueError):
+    """Ошибка файла или операции проекта."""
+
+
+def _sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def layer_kind_for(path: Path) -> str:
+    ext = path.suffix.lower()
+    if ext in RASTER_EXTENSIONS:
+        return 'raster'
+    if ext in VECTOR_EXTENSIONS:
+        return 'vector'
+    raise ProjectError(f'Неподдерживаемый формат файла: {ext or "(без расширения)"}')
+
+
+@dataclass
+class Layer:
+    id: str
+    name: str
+    kind: str                      # raster | vector
+    path: str                      # абсолютный путь; в файле хранится относительный
+    role: str = 'other'
+    visible: bool = True
+    opacity: float = 1.0
+    sha256: str = ''
+    size: int = 0
+    info: dict = field(default_factory=dict)
+
+    def exists(self) -> bool:
+        return Path(self.path).is_file()
+
+
+@dataclass
+class RunRecord:
+    id: str
+    created: str
+    params: dict
+    statistics: dict
+    reference_layer: str | None
+    moving_layer: str | None
+    directory: str
+
+
+class Project:
+    def __init__(self, name: str = 'Новый проект') -> None:
+        self.name = name
+        self.path: Path | None = None
+        self.layers: list[Layer] = []
+        self.registration: dict = {'source': [], 'target': [], 'validation_source': [],
+                                   'validation_target': []}
+        self.params = AnalysisParams()
+        self.runs: list[RunRecord] = []
+        self.annotations: list[dict] = []
+        self.rois: list[dict] = []
+        self.created = time.strftime('%Y-%m-%dT%H:%M:%S')
+        self.dirty = False
+        self.last_result: AnalysisResult | None = None
+        self._cache: dict[str, RasterData | FeatureSet] = {}
+        self._pending: dict[str, AnalysisResult] = {}   # результаты ещё не сохранённого проекта
+
+    # ---- слои -------------------------------------------------------
+    def layer(self, layer_id: str) -> Layer:
+        for item in self.layers:
+            if item.id == layer_id:
+                return item
+        raise ProjectError(f'Слой не найден: {layer_id}')
+
+    def layer_by_role(self, role: str) -> Layer | None:
+        return next((layer for layer in self.layers if layer.role == role), None)
+
+    def add_layer(self, path: str | Path, name: str | None = None, role: str = 'other') -> Layer:
+        p = Path(path).expanduser().resolve()
+        if not p.is_file():
+            raise ProjectError(f'Файл не найден: {p.name}')
+        if role not in ROLES:
+            raise ProjectError(f'Роль слоя: {ROLES}')
+        kind = layer_kind_for(p)
+        if kind == 'raster':
+            try:
+                info = raster_info(p)
+            except Exception as exc:
+                raise ProjectError(f'Файл повреждён или не является растром: {p.name}') from exc
+            data_info = {'width': info['width'], 'height': info['height'], 'bands': info['bands']}
+        else:
+            try:
+                fs = load_geojson(p)
+            except VectorError as exc:
+                raise ProjectError(str(exc)) from exc
+            data_info = {'features': len(fs.features), 'crs': fs.crs,
+                         'attributes': fs.attribute_names()}
+        if role in ('reference', 'moving', 'truth', 'dem') and kind == 'raster':
+            for other in self.layers:
+                if other.role == role:
+                    other.role = 'other'
+        layer = Layer(uuid.uuid4().hex[:8], name or p.stem, kind, str(p), role,
+                      sha256=_sha256(p), size=p.stat().st_size, info=data_info)
+        self.layers.append(layer)
+        self.dirty = True
+        return layer
+
+    def remove_layer(self, layer_id: str) -> None:
+        layer = self.layer(layer_id)  # проверка существования
+        self.layers.remove(layer)
+        self._cache.pop(layer_id, None)
+        self.dirty = True
+
+    def move_layer(self, layer_id: str, new_index: int) -> None:
+        layer = self.layer(layer_id)
+        self.layers.remove(layer)
+        self.layers.insert(max(0, min(new_index, len(self.layers))), layer)
+        self.dirty = True
+
+    def set_visible(self, layer_id: str, visible: bool) -> None:
+        self.layer(layer_id).visible = bool(visible)
+        self.dirty = True
+
+    def set_opacity(self, layer_id: str, opacity: float) -> None:
+        if not 0.0 <= opacity <= 1.0:
+            raise ProjectError('Прозрачность должна быть в диапазоне 0..1')
+        self.layer(layer_id).opacity = float(opacity)
+        self.dirty = True
+
+    def set_role(self, layer_id: str, role: str) -> None:
+        if role not in ROLES:
+            raise ProjectError(f'Роль слоя: {ROLES}')
+        layer = self.layer(layer_id)
+        if role != 'other':
+            for other in self.layers:
+                if other.role == role:
+                    other.role = 'other'
+        layer.role = role
+        self.invalidate_result()
+        self.dirty = True
+
+    def relink(self, layer_id: str, new_path: str | Path) -> None:
+        """Указать новое расположение отсутствующего файла (контрольная сумма сверяется)."""
+        layer = self.layer(layer_id)
+        p = Path(new_path).expanduser().resolve()
+        if not p.is_file():
+            raise ProjectError(f'Файл не найден: {p.name}')
+        if layer_kind_for(p) != layer.kind:
+            raise ProjectError('Тип файла не совпадает с типом слоя')
+        layer.path = str(p)
+        layer.sha256 = _sha256(p)
+        layer.size = p.stat().st_size
+        self._cache.pop(layer_id, None)
+        self.invalidate_result()
+        self.dirty = True
+
+    def missing_files(self) -> list[Layer]:
+        return [layer for layer in self.layers if not layer.exists()]
+
+    def modified_files(self) -> list[Layer]:
+        """Слои, у которых файл существует, но изменился после импорта."""
+        return [layer for layer in self.layers
+                if layer.exists() and layer.sha256 and _sha256(Path(layer.path)) != layer.sha256]
+
+    def get_data(self, layer_id: str):
+        layer = self.layer(layer_id)
+        if not layer.exists():
+            raise ProjectError(f'Файл слоя «{layer.name}» отсутствует: {Path(layer.path).name}')
+        if layer_id not in self._cache:
+            try:
+                self._cache[layer_id] = (load_raster(layer.path) if layer.kind == 'raster'
+                                         else load_geojson(layer.path))
+            except (RasterError, VectorError) as exc:
+                raise ProjectError(str(exc)) from exc
+        return self._cache[layer_id]
+
+    def georef_of(self, layer_id: str) -> GeoRef | None:
+        data = self.get_data(layer_id)
+        return data.geo if isinstance(data, RasterData) else None
+
+    # ---- регистрация и параметры -----------------------------------
+    def invalidate_result(self) -> None:
+        self.last_result = None
+
+    def set_params(self, params: AnalysisParams) -> None:
+        params.validate()
+        self.params = params
+        self.invalidate_result()
+        self.dirty = True
+
+    def set_points(self, source, target, validation_source=(), validation_target=()) -> None:
+        for name, a, b in (('основные', source, target),
+                           ('контрольные', validation_source, validation_target)):
+            if len(a) != len(b):
+                raise ProjectError(f'Число {name} точек на картах не совпадает')
+        self.registration = {'source': [list(map(float, p)) for p in source],
+                             'target': [list(map(float, p)) for p in target],
+                             'validation_source': [list(map(float, p)) for p in validation_source],
+                             'validation_target': [list(map(float, p)) for p in validation_target]}
+        self.invalidate_result()
+        self.dirty = True
+
+    # ---- сохранение -------------------------------------------------
+    def _rel(self, layer_path: str, base: Path) -> str:
+        try:
+            return Path(os.path.relpath(layer_path, base)).as_posix()
+        except ValueError:      # другой диск в Windows
+            return Path(layer_path).as_posix()
+
+    def to_dict(self, base: Path) -> dict:
+        return {'format': PROJECT_FORMAT, 'version': PROJECT_VERSION, 'app_version': __version__,
+                'name': self.name, 'created': self.created,
+                'modified': time.strftime('%Y-%m-%dT%H:%M:%S'),
+                'layers': [{'id': x.id, 'name': x.name, 'kind': x.kind, 'role': x.role,
+                            'path': self._rel(x.path, base), 'visible': x.visible,
+                            'opacity': x.opacity, 'sha256': x.sha256, 'size': x.size,
+                            'info': x.info} for x in self.layers],
+                'registration': self.registration, 'params': self.params.to_dict(),
+                'runs': [r.__dict__ for r in self.runs], 'annotations': self.annotations,
+                'rois': self.rois}
+
+    def save(self, path: str | Path | None = None, consolidate: bool = False) -> Path:
+        target = Path(path) if path else self.path
+        if target is None:
+            raise ProjectError('Не указан файл проекта')
+        target = target.expanduser().resolve()
+        if target.suffix.lower() != PROJECT_SUFFIX:
+            target = target.with_suffix(PROJECT_SUFFIX)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if consolidate:
+            data_dir = target.with_name(target.stem + '_data')
+            data_dir.mkdir(exist_ok=True)
+            for layer in self.layers:
+                src = Path(layer.path)
+                if not src.is_file():
+                    raise ProjectError(f'Нельзя собрать проект: файл «{layer.name}» отсутствует')
+                dst = data_dir / src.name
+                if dst.resolve() != src.resolve():
+                    shutil.copy2(src, dst)
+                layer.path = str(dst.resolve())
+        text = json.dumps(self.to_dict(target.parent), ensure_ascii=False, indent=2, allow_nan=False)
+        tmp = target.with_name(target.name + '.tmp')
+        tmp.write_text(text, encoding='utf-8')
+        os.replace(tmp, target)          # атомарная замена: сбой не портит прежний файл
+        self.path = target
+        self._flush_pending()
+        self.dirty = False
+        return target
+
+    @classmethod
+    def load(cls, path: str | Path) -> Project:
+        p = Path(path).expanduser().resolve()
+        if not p.is_file():
+            raise ProjectError(f'Файл проекта не найден: {p.name}')
+        try:
+            data = json.loads(p.read_text(encoding='utf-8'))
+        except (OSError, ValueError) as exc:
+            raise ProjectError(f'Файл проекта повреждён: {exc}') from exc
+        if not isinstance(data, dict) or data.get('format') != PROJECT_FORMAT:
+            raise ProjectError('Файл не является проектом Cartalyze')
+        if int(data.get('version', 0)) > PROJECT_VERSION:
+            raise ProjectError('Проект создан более новой версией Cartalyze')
+        try:
+            proj = cls(str(data['name']))
+            proj.path = p
+            proj.created = data.get('created', proj.created)
+            for raw in data['layers']:
+                rel = Path(raw['path'])
+                abs_path = rel if rel.is_absolute() else (p.parent / rel).resolve()
+                proj.layers.append(Layer(raw['id'], raw['name'], raw['kind'], str(abs_path),
+                                         raw.get('role', 'other'), raw.get('visible', True),
+                                         float(raw.get('opacity', 1.0)), raw.get('sha256', ''),
+                                         int(raw.get('size', 0)), raw.get('info', {})))
+            proj.registration = data.get('registration', proj.registration)
+            proj.params = AnalysisParams.from_dict(data.get('params', {}))
+            proj.runs = [RunRecord(**r) for r in data.get('runs', [])]
+            proj.annotations = data.get('annotations', [])
+            proj.rois = data.get('rois', [])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ProjectError(f'Структура проекта некорректна: {exc}') from exc
+        proj.dirty = False
+        return proj
+
+    # ---- области интереса и заметки ---------------------------------
+    def add_annotation(self, kind: str, rect, text: str = '') -> dict:
+        """kind: 'roi' (x, y, w, h) или 'note' (x, y, 0, 0); координаты — пиксели эталона."""
+        if kind not in ('roi', 'note'):
+            raise ProjectError("Тип аннотации: 'roi' или 'note'")
+        r = [float(v) for v in rect]
+        if len(r) != 4 or not all(np.isfinite(r)):
+            raise ProjectError('Некорректные координаты области')
+        if kind == 'roi' and (r[2] <= 0 or r[3] <= 0):
+            raise ProjectError('Область интереса должна иметь ненулевой размер')
+        ann = {'id': max((a['id'] for a in self.annotations), default=0) + 1, 'kind': kind,
+               'rect': r, 'text': str(text)[:200]}
+        self.annotations.append(ann)
+        self.dirty = True
+        return ann
+
+    def remove_annotation(self, ann_id: int) -> None:
+        before = len(self.annotations)
+        self.annotations = [a for a in self.annotations if a['id'] != ann_id]
+        if len(self.annotations) == before:
+            raise ProjectError(f'Аннотация не найдена: {ann_id}')
+        self.dirty = True
+
+    def roi_statistics(self, result: AnalysisResult | None = None) -> list[dict]:
+        """По каждой области интереса: размер и число пикселей различий (если есть результат)."""
+        out = []
+        for a in self.annotations:
+            if a['kind'] != 'roi':
+                continue
+            x, y, w, h = a['rect']
+            row = {'id': a['id'], 'text': a['text'], 'x': x, 'y': y, 'w': w, 'h': h, 'pixels': None,
+                   'changed_pixels': None, 'changed_fraction': None}
+            if result is not None:
+                H, W = result.changes.shape
+                x0, y0 = max(0, int(round(x))), max(0, int(round(y)))
+                x1, y1 = min(W, int(round(x + w))), min(H, int(round(y + h)))
+                if x1 > x0 and y1 > y0:
+                    ov = result.overlap[y0:y1, x0:x1]
+                    ch = result.changes[y0:y1, x0:x1]
+                    row.update(pixels=int(ov.sum()), changed_pixels=int(ch.sum()),
+                               changed_fraction=float(ch.sum() / ov.sum()) if ov.sum() else None)
+            out.append(row)
+        return out
+
+    # ---- результаты -------------------------------------------------
+    def results_dir(self) -> Path:
+        if self.path is None:
+            raise ProjectError('Сначала сохраните проект')
+        return self.path.with_name(self.path.stem + '_results')
+
+    def _write_result(self, rec: RunRecord, result: AnalysisResult) -> None:
+        folder = self.results_dir() / rec.directory
+        folder.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(folder / 'result.npz', registered=result.registered,
+                            overlap=result.overlap, changes=result.changes, matrix=result.matrix)
+        (folder / 'meta.json').write_text(json.dumps(
+            {'metadata': result.metadata, 'statistics': result.statistics,
+             'warnings': result.warnings, 'fit_rmse_px': result.fit_rmse_px,
+             'validation_rmse_px': result.validation_rmse_px, 'regions': result.regions},
+            ensure_ascii=False, indent=2, allow_nan=False), encoding='utf-8')
+
+    def store_result(self, result: AnalysisResult) -> RunRecord:
+        """Добавить запуск в историю; файлы пишутся сразу, если проект сохранён, иначе при сохранении."""
+        run_id = time.strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:4]
+        ref, mov = self.layer_by_role('reference'), self.layer_by_role('moving')
+        rec = RunRecord(run_id, time.strftime('%Y-%m-%dT%H:%M:%S'), result.params.to_dict(),
+                        {k: v for k, v in result.statistics.items() if k != 'diagnostics'},
+                        ref.id if ref else None, mov.id if mov else None, run_id)
+        if self.path is not None:
+            self._write_result(rec, result)
+        else:
+            self._pending[run_id] = result
+        self.runs.append(rec)
+        self.dirty = True
+        return rec
+
+    def _flush_pending(self) -> None:
+        for rec in self.runs:
+            if rec.id in self._pending:
+                self._write_result(rec, self._pending.pop(rec.id))
+
+    def load_result(self, run_id: str) -> AnalysisResult:
+        """Восстановить сохранённый результат вместе с параметрами запуска."""
+        rec = next((r for r in self.runs if r.id == run_id), None)
+        if rec is None:
+            raise ProjectError(f'Запуск не найден: {run_id}')
+        if run_id in self._pending:
+            return self._pending[run_id]
+        folder = self.results_dir() / rec.directory
+        try:
+            arrays = np.load(folder / 'result.npz')
+            meta = json.loads((folder / 'meta.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError, KeyError) as exc:
+            raise ProjectError(f'Результат запуска повреждён или отсутствует: {exc}') from exc
+        geo = self.georef_of(rec.reference_layer) if rec.reference_layer and \
+            self.layer(rec.reference_layer).exists() else None
+        return AnalysisResult(AnalysisParams.from_dict(rec.params), arrays['matrix'],
+                              arrays['registered'], arrays['overlap'], arrays['changes'],
+                              meta['fit_rmse_px'], meta['validation_rmse_px'], meta['statistics'],
+                              meta['metadata'], geo, meta['warnings'], meta.get('regions', []))
+
+    def summary(self) -> dict:
+        return {'name': self.name, 'file': str(self.path) if self.path else None,
+                'layers': len(self.layers), 'runs': len(self.runs), 'dirty': self.dirty,
+                'has_result': self.last_result is not None,
+                'missing_files': [x.name for x in self.missing_files()]}

@@ -1,0 +1,221 @@
+"""Импорт и экспорт растров: PNG, JPEG, TIFF, GeoTIFF. Исходные файлы не изменяются."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+import tifffile
+from PIL import Image
+
+from .geo import GeoError, GeoRef, parse_crs
+
+RASTER_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.tif', '.tiff'}
+MAX_PIXELS_DEFAULT = 120_000_000  # ~ 360 МБ для RGB uint8; больше — отказ с понятной ошибкой
+
+_TAG_PIXEL_SCALE, _TAG_TIEPOINT, _TAG_TRANSFORM = 33550, 33922, 34264
+_TAG_GEOKEYS, _TAG_NODATA = 34735, 42113
+Image.MAX_IMAGE_PIXELS = None  # лимит задаём сами (max_pixels), а не предупреждением Pillow
+
+
+class RasterError(ValueError):
+    """Ошибка чтения или записи растра."""
+
+
+@dataclass
+class RasterData:
+    array: np.ndarray                 # HxW или HxWxC
+    geo: GeoRef | None = None
+    nodata: float | None = None
+    source: str | None = None
+    notes: list[str] = field(default_factory=list)
+
+    @property
+    def height(self) -> int:
+        return int(self.array.shape[0])
+
+    @property
+    def width(self) -> int:
+        return int(self.array.shape[1])
+
+    @property
+    def bands(self) -> int:
+        return 1 if self.array.ndim == 2 else int(self.array.shape[2])
+
+    def valid_mask(self) -> np.ndarray:
+        """Маска пикселей без NoData (для многоканальных — хотя бы один канал отличен)."""
+        if self.nodata is None:
+            return np.ones(self.array.shape[:2], dtype=bool)
+        eq = self.array == self.nodata if not np.isnan(self.nodata) else np.isnan(self.array)
+        return ~(eq.all(axis=2) if self.array.ndim == 3 else eq)
+
+    def metadata(self) -> dict:
+        info = {'width': self.width, 'height': self.height, 'bands': self.bands,
+                'dtype': str(self.array.dtype), 'nodata': self.nodata,
+                'crs': self.geo.crs if self.geo else None,
+                'georeferenced': self.geo is not None}
+        if self.geo is not None:
+            info['bounds'] = list(self.geo.bounds(self.width, self.height))
+            info['pixel_size'] = list(self.geo.pixel_size)
+        return info
+
+
+def _georef_from_tags(tags, width: int, height: int) -> tuple[GeoRef | None, list[str]]:
+    notes: list[str] = []
+    def val(code):
+        return tags[code].value if code in tags else None
+    keys = val(_TAG_GEOKEYS)
+    epsg = None
+    if keys is not None:
+        keys = list(keys)
+        for i in range(4, 4 + 4 * int(keys[3]), 4):
+            if keys[i] in (2048, 3072) and keys[i + 1] == 0:
+                epsg = int(keys[i + 3])
+    transform = None
+    matrix, scale, tie = val(_TAG_TRANSFORM), val(_TAG_PIXEL_SCALE), val(_TAG_TIEPOINT)
+    if matrix is not None and len(matrix) == 16:
+        m = list(matrix)
+        transform = (m[0], m[1], m[3], m[4], m[5], m[7])
+    elif scale is not None and tie is not None and len(tie) >= 6:
+        sx, sy = scale[0], scale[1]
+        i, j, _, x, y, _ = tie[:6]
+        transform = (sx, 0.0, x - i * sx, 0.0, -sy, y + j * sy)
+    if transform is None:
+        return None, notes
+    try:
+        crs = f'EPSG:{epsg}' if epsg else None
+        if crs is None:
+            notes.append('GeoTIFF содержит привязку, но CRS не распознана (поддерживается EPSG)')
+        return GeoRef(transform, crs), notes
+    except GeoError as exc:
+        notes.append(f'Привязка проигнорирована: {exc}')
+        return None, notes
+
+
+def raster_info(path: str | Path) -> dict:
+    """Быстро прочитать размеры без загрузки пикселей."""
+    p = Path(path)
+    if p.suffix.lower() in {'.tif', '.tiff'}:
+        with tifffile.TiffFile(p) as tf:
+            page = tf.pages[0]
+            return {'width': int(page.imagewidth), 'height': int(page.imagelength),
+                    'bands': int(page.samplesperpixel), 'dtype': str(page.dtype)}
+    with Image.open(p) as im:
+        return {'width': im.width, 'height': im.height, 'bands': len(im.getbands()), 'dtype': 'uint8'}
+
+
+def load_raster(path: str | Path, max_pixels: int = MAX_PIXELS_DEFAULT) -> RasterData:
+    p = Path(path)
+    if not p.is_file():
+        raise RasterError(f'Файл не найден: {p.name}')
+    ext = p.suffix.lower()
+    if ext not in RASTER_EXTENSIONS:
+        raise RasterError(f'Неподдерживаемый формат растра: {ext or "(без расширения)"}')
+    if p.stat().st_size == 0:
+        raise RasterError(f'Файл пуст: {p.name}')
+    try:
+        info = raster_info(p)
+    except Exception as exc:
+        raise RasterError(f'Файл повреждён или не является изображением: {p.name} ({exc})') from exc
+    if info['width'] * info['height'] > max_pixels:
+        raise RasterError(
+            f'Растр {info["width"]}x{info["height"]} превышает лимит {max_pixels} пикселей; '
+            'уменьшите размер или увеличьте лимит в настройках')
+    if info['width'] < 2 or info['height'] < 2:
+        raise RasterError('Размер растра должен быть не менее 2x2 пикселей')
+    try:
+        if ext in {'.tif', '.tiff'}:
+            return _load_tiff(p)
+        with Image.open(p) as im:
+            im.load()
+            if im.mode in ('P', 'PA', '1', 'LA', 'RGBA', 'CMYK', 'I;16', 'I', 'F'):
+                notes = [f'Режим {im.mode} приведён к RGB/L']
+                if im.mode in ('I;16', 'I', 'F'):
+                    arr = np.asarray(im)
+                    return RasterData(arr, source=str(p), notes=['16/32-битный растр сохранён без изменения глубины'])
+                im = im.convert('RGB' if im.mode != '1' else 'L')
+            else:
+                notes = []
+            return RasterData(np.asarray(im).copy(), source=str(p), notes=notes)
+    except RasterError:
+        raise
+    except Exception as exc:
+        raise RasterError(f'Не удалось прочитать {p.name}: {exc}') from exc
+
+
+def _load_tiff(p: Path) -> RasterData:
+    with tifffile.TiffFile(p) as tf:
+        page = tf.pages[0]
+        arr = page.asarray()
+        geo, notes = _georef_from_tags(page.tags, int(page.imagewidth), int(page.imagelength))
+        nodata = None
+        if _TAG_NODATA in page.tags:
+            try:
+                nodata = float(str(page.tags[_TAG_NODATA].value).strip('\x00 '))
+            except ValueError:
+                notes.append('Значение NoData не распознано')
+    if arr.ndim == 3 and arr.shape[0] in (1, 3, 4) and arr.shape[0] < arr.shape[2]:
+        arr = np.moveaxis(arr, 0, -1)
+    if arr.ndim == 3 and arr.shape[2] == 1:
+        arr = arr[:, :, 0]
+    if arr.ndim == 3 and arr.shape[2] == 4:
+        arr = arr[:, :, :3]
+        notes.append('Альфа-канал отброшен')
+    if arr.ndim == 3 and arr.shape[2] == 2:
+        arr = arr[:, :, 0]
+    return RasterData(np.ascontiguousarray(arr), geo, nodata, str(p), notes)
+
+
+def to_rgb_u8(data: RasterData | np.ndarray) -> np.ndarray:
+    """Привести растр к RGB uint8 для визуализации и сравнения (с линейной нормировкой)."""
+    a = data.array if isinstance(data, RasterData) else np.asarray(data)
+    if a.ndim == 3 and a.shape[2] > 3:
+        a = a[:, :, :3]
+    if a.dtype != np.uint8:
+        a = a.astype(np.float64)
+        finite = np.isfinite(a)
+        if not finite.any():
+            raise RasterError('Растр не содержит конечных значений')
+        lo, hi = float(a[finite].min()), float(a[finite].max())
+        a = np.zeros_like(a) if hi <= lo else np.clip((np.nan_to_num(a, nan=lo) - lo) / (hi - lo) * 255, 0, 255)
+        a = a.astype(np.uint8)
+    if a.ndim == 2:
+        a = np.stack([a] * 3, axis=-1)
+    if a.ndim != 3 or a.shape[2] != 3:
+        raise RasterError('Не удалось привести растр к RGB')
+    return np.ascontiguousarray(a)
+
+
+def save_png(path: str | Path, array: np.ndarray) -> None:
+    Image.fromarray(np.asarray(array, dtype=np.uint8)).save(path, format='PNG')
+
+
+def save_jpeg(path: str | Path, array: np.ndarray, quality: int = 92) -> None:
+    a = np.asarray(array, dtype=np.uint8)
+    if a.ndim == 2:
+        a = np.stack([a] * 3, axis=-1)
+    Image.fromarray(a).save(path, format='JPEG', quality=quality)
+
+
+def save_geotiff(path: str | Path, array: np.ndarray, geo: GeoRef | None = None,
+                 nodata: float | None = None) -> None:
+    """Записать TIFF; при наличии привязки — GeoTIFF (ModelTransformation + GeoKeys)."""
+    a = np.ascontiguousarray(array)
+    extra = []
+    if geo is not None:
+        t = geo.transform
+        extra.append((_TAG_TRANSFORM, 'd', 16, [t[0], t[1], 0, t[2], t[3], t[4], 0, t[5],
+                                                0, 0, 1, 0, 0, 0, 0, 1], True))
+        if geo.crs:
+            crs = parse_crs(geo.crs)
+            epsg = crs.to_epsg()
+            if epsg is None:
+                raise RasterError('Для записи GeoTIFF нужна CRS с кодом EPSG')
+            model = 2 if crs.is_geographic else 1
+            code = 2048 if crs.is_geographic else 3072
+            keys = [1, 1, 0, 3, 1024, 0, 1, model, 1025, 0, 1, 1, code, 0, 1, epsg]
+            extra.append((_TAG_GEOKEYS, 'H', len(keys), keys, True))
+    if nodata is not None:
+        extra.append((_TAG_NODATA, 's', 0, str(nodata) + '\x00', True))
+    photometric = 'rgb' if a.ndim == 3 and a.shape[2] == 3 else 'minisblack'
+    tifffile.imwrite(path, a, photometric=photometric, extratags=extra, compression='deflate')

@@ -1,0 +1,156 @@
+"""Виджет 3D Preview: вращение мышью, колесо — приближение, двойной щелчок — сброс вида."""
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget
+
+from ..preview3d import Camera, PreviewError, prepare_heights, render
+
+
+class Preview3DWidget(QWidget):
+    status = Signal(str)
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.camera = Camera()
+        self.texture: np.ndarray | None = None
+        self.mask: np.ndarray | None = None
+        self.heights: np.ndarray | None = None
+        self._image: QImage | None = None
+        self._buffer: np.ndarray | None = None
+        self._last = None
+        self._message = 'Нет данных: назначьте слою роль «Эталон»'
+        self.setMinimumSize(320, 240)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.show_mask = QCheckBox('Маска различий')
+        self.show_mask.setChecked(True)
+        self.show_mask.toggled.connect(self.redraw)
+        self.tilt = QSlider(Qt.Orientation.Horizontal)
+        self.tilt.setRange(5, 90)
+        self.tilt.setValue(int(self.camera.pitch))
+        self.tilt.valueChanged.connect(self._tilt_changed)
+        self.vscale = QSlider(Qt.Orientation.Horizontal)
+        self.vscale.setRange(0, 100)
+        self.vscale.setValue(10)
+        self.vscale.valueChanged.connect(self._vscale_changed)
+        self.reset_btn = QPushButton('Сбросить вид')
+        self.reset_btn.clicked.connect(self.reset_view)
+        self.note = QLabel('')
+        self.note.setObjectName('muted')
+        self.note.setWordWrap(True)
+        bar = QHBoxLayout()
+        for w in (self.show_mask, QLabel('Наклон'), self.tilt, QLabel('Вертикальный масштаб'), self.vscale, self.reset_btn):
+            bar.addWidget(w)
+        self.canvas = QWidget()
+        lay = QVBoxLayout(self)
+        lay.addLayout(bar)
+        lay.addWidget(self.note)
+        lay.addStretch(0)
+        self.setLayout(lay)
+        self._top = 70
+
+    def set_data(self, texture: np.ndarray | None, mask: np.ndarray | None = None,
+                 dem: np.ndarray | None = None) -> None:
+        self.texture, self.mask = texture, mask
+        self.heights = None
+        notes = []
+        if texture is None:
+            self._message = 'Нет данных: назначьте слою роль «Эталон»'
+        elif dem is not None:
+            try:
+                self.heights = prepare_heights(dem, texture.shape[:2])
+                notes.append('DEM приведён к размеру карты; точность 3D не проверялась, масштаб высот условный.')
+            except PreviewError as exc:
+                notes.append(f'DEM не использован: {exc}')
+        else:
+            notes.append('DEM не назначен: показана плоская карта (рельеф не выдумывается).')
+        self.vscale.setEnabled(self.heights is not None)
+        self.note.setText(' '.join(notes))
+        self.redraw()
+
+    def _vscale_changed(self, value: int) -> None:
+        self.camera = replace(self.camera, vertical_scale=value / 10)
+        self.redraw()
+
+    def _tilt_changed(self, value: int) -> None:
+        if abs(self.camera.pitch - value) >= 1:
+            self.camera = replace(self.camera, pitch=float(value))
+            self.redraw()
+
+    def reset_view(self) -> None:
+        self.camera = Camera(vertical_scale=self.vscale.value() / 10)
+        self.tilt.blockSignals(True)
+        self.tilt.setValue(int(self.camera.pitch))
+        self.tilt.blockSignals(False)
+        self.redraw()
+
+    def redraw(self, *_a) -> None:
+        self._image = None
+        self.update()
+
+    def _frame(self) -> QImage | None:
+        if self.texture is None:
+            return None
+        size = (max(self.width(), 16), max(self.height() - self._top, 16))
+        if self._image is None or self._image.size().toTuple() != size:
+            try:
+                mask = self.mask if self.show_mask.isChecked() else None
+                self._buffer = np.ascontiguousarray(render(self.texture, size, self.camera, mask, self.heights))
+            except PreviewError as exc:
+                self._message = str(exc)
+                return None
+            self._image = QImage(self._buffer.data, size[0], size[1], size[0] * 3, QImage.Format.Format_RGB888)
+        return self._image
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        frame = self._frame()
+        if frame is None:
+            p.setPen(QColor('#929ca9'))
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._message)
+            return
+        p.drawImage(0, self._top, frame)
+        p.setPen(QColor('#e3e7ed'))
+        legend = ['Красный: различия пикселей (не подтверждённые изменения)'] if self.mask is not None and \
+            self.show_mask.isChecked() else []
+        legend.append('Вращение: левая кнопка; перемещение: правая; масштаб: колесо; сброс: двойной щелчок')
+        for i, text in enumerate(legend):
+            p.drawText(10, self._top + 18 + 16 * i, text)
+
+    def mousePressEvent(self, event) -> None:
+        self._drag = event.position()
+        self.setCursor(Qt.CursorShape.ClosedHandCursor)
+
+    def mouseReleaseEvent(self, _event) -> None:
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+
+    def mouseMoveEvent(self, event) -> None:
+        if getattr(self, '_drag', None) is None:
+            return
+        d = event.position() - self._drag
+        self._drag = event.position()
+        c = self.camera
+        if event.buttons() & Qt.MouseButton.LeftButton:            # вращение
+            self.camera = replace(c, yaw=c.yaw + d.x() * 0.4, pitch=c.pitch + d.y() * 0.3).clamped()
+            self.tilt.blockSignals(True)
+            self.tilt.setValue(int(self.camera.pitch))
+            self.tilt.blockSignals(False)
+        elif event.buttons() & (Qt.MouseButton.RightButton | Qt.MouseButton.MiddleButton):   # перемещение
+            scale = 0.6 * min(self.width(), max(self.height() - self._top, 1))
+            self.camera = replace(c, pan_x=c.pan_x + d.x() / scale, pan_y=c.pan_y - d.y() / scale).clamped()
+        else:
+            return
+        self.redraw()
+
+    def wheelEvent(self, event) -> None:
+        c = self.camera
+        factor = 0.9 if event.angleDelta().y() > 0 else 1.1
+        self.camera = replace(c, distance=c.distance * factor).clamped()
+        self.redraw()
+
+    def mouseDoubleClickEvent(self, _event) -> None:
+        self.reset_view()

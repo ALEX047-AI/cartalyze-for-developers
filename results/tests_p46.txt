@@ -1,0 +1,55 @@
+test_clean_cases (test_adaptive.AdaptiveTests.test_clean_cases) ... ok
+test_empty_overlap (test_adaptive.AdaptiveTests.test_empty_overlap) ... ok
+test_invalid_inputs (test_adaptive.AdaptiveTests.test_invalid_inputs) ... ok
+test_no_mutation (test_adaptive.AdaptiveTests.test_no_mutation) ... ok
+test_noise (test_adaptive.AdaptiveTests.test_noise) ... ok
+test_invalid_method (test_automatic.TestAutomatic.test_invalid_method) ... ok
+test_no_features (test_automatic.TestAutomatic.test_no_features) ... ok
+test_orb_translation (test_automatic.TestAutomatic.test_orb_translation) ... ok
+test_pipeline (test_automatic.TestAutomatic.test_pipeline) ... ok
+test_sift_translation (test_automatic.TestAutomatic.test_sift_translation) ... ok
+test_comparison_contract (test_benchmark.TestBenchmark.test_comparison_contract) ... ok
+test_engine_error (test_benchmark.TestBenchmark.test_engine_error) ... ok
+test_invalid_repeats (test_benchmark.TestBenchmark.test_invalid_repeats) ... ok
+test_unavailable (test_benchmark.TestBenchmark.test_unavailable) ... ok
+test_affine (test_core.TestCore.test_affine) ... ok
+test_collinear (test_core.TestCore.test_collinear) ... ok
+test_difference_overlap (test_core.TestCore.test_difference_overlap) ... ok
+test_cases (test_experiments.TestExperiments.test_cases) ... ok
+test_invalid_truth (test_experiments.TestExperiments.test_invalid_truth) ... ok
+test_partial (test_experiments.TestExperiments.test_partial) ... ok
+test_seed (test_experiments.TestExperiments.test_seed) ... ok
+test_unknown (test_experiments.TestExperiments.test_unknown) ... ok
+test_identity (test_interpolation.InterpolationTests.test_identity) ... ok
+test_invalid_matrix (test_interpolation.InterpolationTests.test_invalid_matrix) ... ok
+test_invalid_shape (test_interpolation.InterpolationTests.test_invalid_shape) ... ok
+test_rotation_and_scale (test_interpolation.InterpolationTests.test_rotation_and_scale) ... ok
+test_affine_registration_with_shift (test_p2.TestP2.test_affine_registration_with_shift) ... ok
+test_incorrect_points (test_p2.TestP2.test_incorrect_points) ... ok
+test_shift_registration (test_pipeline.TestPipeline.test_shift_registration) ... ok
+test_synthetic_change (test_pipeline.TestPipeline.test_synthetic_change) ... ok
+test_validation (test_pipeline.TestPipeline.test_validation) ... ok
+test_degenerate (test_qgis.TestQGIS.test_degenerate) ... skipped 'Требуется окружение QGIS с PyQGIS и GDAL.'
+test_identity (test_qgis.TestQGIS.test_identity) ... skipped 'Требуется окружение QGIS с PyQGIS и GDAL.'
+test_translation (test_qgis.TestQGIS.test_translation) ... skipped 'Требуется окружение QGIS с PyQGIS и GDAL.'
+test_identical (test_refinement.TestRefinement.test_identical) ... ok
+test_invalid (test_refinement.TestRefinement.test_invalid) ... ok
+test_noise (test_refinement.TestRefinement.test_noise) ... ok
+test_overlap (test_refinement.TestRefinement.test_overlap) ... ok
+test_small_change_loss (test_refinement.TestRefinement.test_small_change_loss) ... ok
+test_auto_snapshot (test_stability.StabilityTests.test_auto_snapshot) ... ok
+test_degenerate_target (test_stability.StabilityTests.test_degenerate_target) ... ok
+test_empty_auto_image (test_stability.StabilityTests.test_empty_auto_image) ... ok
+test_empty_manual_image (test_stability.StabilityTests.test_empty_manual_image) ... ok
+test_manual_snapshot (test_stability.StabilityTests.test_manual_snapshot) ... ok
+test_domain_exclusion (test_stress.StressTests.test_domain_exclusion) ... ok
+test_empty_truth (test_stress.StressTests.test_empty_truth) ... ok
+test_false_positive (test_stress.StressTests.test_false_positive) ... ok
+test_invalid_images (test_stress.StressTests.test_invalid_images) ... ok
+test_registration (test_stress.StressTests.test_registration) ... ok
+test_reproducibility (test_stress.StressTests.test_reproducibility) ... ok
+
+----------------------------------------------------------------------
+Ran 50 tests in 1.621s
+
+OK (skipped=3)

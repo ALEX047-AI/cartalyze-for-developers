@@ -1,0 +1,36 @@
+# PyInstaller onedir. Сборка: pyinstaller --noconfirm cartalyze.spec
+# Исключены тяжёлые модули Qt, которые приложение не использует.
+from pathlib import Path
+
+import sys
+
+STRIP = sys.platform != "win32"   # strip на Windows не поддерживается
+block_cipher = None
+EXCLUDES = [
+    'PySide6.QtWebEngineCore', 'PySide6.QtWebEngineWidgets', 'PySide6.QtWebEngineQuick', 'PySide6.QtQml',
+    'PySide6.QtQuick', 'PySide6.Qt3DCore', 'PySide6.QtMultimedia', 'PySide6.QtPdf', 'PySide6.QtCharts',
+    'PySide6.QtDataVisualization', 'PySide6.QtSql', 'PySide6.QtTest', 'PySide6.QtNetwork',
+    'PySide6.QtBluetooth', 'PySide6.QtSensors', 'PySide6.QtOpenGL',
+    'tkinter', 'matplotlib', 'scipy', 'pandas', 'IPython', 'pytest', 'unittest.mock',
+]
+
+a = Analysis(['run_cartalyze.py'], pathex=['.'], binaries=[], datas=[('docs/USER_GUIDE.md', 'docs'), ('THIRD_PARTY_NOTICES.md', '.')],
+             hiddenimports=[], hookspath=[], runtime_hooks=[],
+             excludes=EXCLUDES, cipher=block_cipher, noarchive=False)
+# Убираем проверенно ненужное: переводы Qt и библиотеку Qt6Pdf (QtPdf не импортируется).
+_DROP = (
+    'translations/', 'libQt6Pdf',
+    # встраиваемые платформы Qt и тема GTK3 с её системными библиотеками (на десктопе нужны xcb/wayland/offscreen)
+    'libqeglfs', 'libqlinuxfb', 'libqminimal', 'libqvkkhr', 'libqvnc', 'egldeviceintegrations', 'libQt6EglFS',
+    'platformthemes/libqgtk3', 'libgtk-3', 'libgdk-3', 'libatk', 'libcairo', 'libepoxy', 'libgdk_pixbuf',
+    # форматы изображений, не используемые приложением
+    'libqpdf', 'libqicns', 'libqwbmp', 'libqtga', 'libqico',
+    # тестовые модули NumPy
+    '_multiarray_tests', '_umath_tests', '_rational_tests', '_struct_ufunc_tests', '_operand_flag_tests',
+)
+a.datas = [d for d in a.datas if not any(x in d[0].replace('\\', '/') for x in _DROP)]
+a.binaries = [b for b in a.binaries if not any(x in b[0].replace('\\', '/') for x in _DROP)]
+pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='Cartalyze', debug=False, strip=STRIP,
+          upx=False, console=False)
+coll = COLLECT(exe, a.binaries, a.zipfiles, a.datas, strip=STRIP, upx=False, name='Cartalyze')
