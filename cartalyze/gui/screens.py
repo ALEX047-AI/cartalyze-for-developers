@@ -79,7 +79,13 @@ def capture(out_dir: str | Path, sizes=((1366, 768), (1920, 1080)), themes=('dar
         ai.input.setText(q)
         ai.send()
         _wait_thread(app, ai.thread)
-    win.research.key.setCurrentIndex(0) if hasattr(win.research, 'key') else None
+    # Research Studio: реальный запуск эксперимента тем же путём, что и кнопка «Запустить»
+    rs = win.research
+    idx = rs.which.findData('photometric')
+    rs.which.setCurrentIndex(idx if idx >= 0 else 0)
+    rs.repeats.setValue(1)
+    win.run_research(rs.which.currentData())
+    _wait_thread(app, win.research_thread, timeout=300.0)
     for theme in themes:
         win.apply_theme(theme)
         for w, h in sizes:

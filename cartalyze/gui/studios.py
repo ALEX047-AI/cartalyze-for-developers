@@ -820,6 +820,22 @@ class StatsStudio(QWidget):
 
 
 # ------------------------------------------------------------------------------------------------
+def _pair_memory_estimate(pair: dict) -> int:
+    """Грубая оценка памяти пары: ~12 байт на пиксель на два растра (RGB, маски, промежуточные массивы)."""
+    from PIL import Image
+    total = 0
+    for key in ('reference', 'moving'):
+        try:
+            with Image.open(pair[key]) as im:
+                total += im.width * im.height * 12
+        except Exception:  # noqa: BLE001 — неизвестный формат: оценка по размеру файла
+            try:
+                total += Path(pair[key]).stat().st_size * 8
+            except OSError:
+                pass
+    return total
+
+
 class BatchStudio(QWidget):
     """Пакетная обработка пар карт: очередь, индивидуальный прогресс, отмена, повтор ошибок."""
 
@@ -894,9 +910,12 @@ class BatchStudio(QWidget):
         from ..analysis import AnalysisParams
         from ..batch import Batch, pair_func
         params = AnalysisParams(method=self.method.currentData())
-        self.batch = Batch('Пакет из интерфейса', max_parallel=2)
+        # Лимит памяти из настроек (ГиБ) ограничивает одновременные задачи пакета
+        from PySide6.QtCore import QSettings
+        limit_gib = float(QSettings('Cartalyze', 'Cartalyze').value('memory_limit_gib', 4.0))
+        self.batch = Batch('Пакет из интерфейса', max_parallel=2, memory_budget=int(max(0.5, limit_gib) * 2**30))
         for p in self.pairs:
-            self.batch.add(p['name'], pair_func(p, params, self.out_dir), 'pair')
+            self.batch.add(p['name'], pair_func(p, params, self.out_dir), 'pair', _pair_memory_estimate(p))
         self.batch.start()
         self.timer.start()
         self.log.emit('info', f'Пакет запущен: пар {len(self.pairs)}')
