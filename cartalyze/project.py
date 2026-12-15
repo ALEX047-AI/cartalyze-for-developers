@@ -24,10 +24,24 @@ from .io_raster import RASTER_EXTENSIONS, RasterData, RasterError, load_raster, 
 from .io_vector import FeatureSet, VectorError, load_geojson
 
 PROJECT_FORMAT = 'cartalyze-project'
-PROJECT_VERSION = 1
+PROJECT_VERSION = 2          # 2: даты слоёв и выбранные эпохи; проекты версии 1 читаются без потерь
 PROJECT_SUFFIX = '.czproj'
+MAX_PROJECT_BYTES = 64 * 2**20
 VECTOR_EXTENSIONS = {'.geojson', '.json'}
 ROLES = ("reference", "moving", "truth", "dem", "other")
+
+
+def parse_date(text: str):
+    """ГГГГ[-ММ[-ДД]] -> datetime.date (неполные даты — начало периода); иначе None."""
+    import datetime
+    import re
+    m = re.fullmatch(r'(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?', str(text).strip())
+    if not m:
+        return None
+    try:
+        return datetime.date(int(m.group(1)), int(m.group(2) or 1), int(m.group(3) or 1))
+    except ValueError:
+        return None
 
 
 class ProjectError(ValueError):
@@ -63,6 +77,7 @@ class Layer:
     sha256: str = ''
     size: int = 0
     info: dict = field(default_factory=dict)
+    date: str = ''                 # дата источника: ГГГГ, ГГГГ-ММ или ГГГГ-ММ-ДД; пусто — не указана
 
     def exists(self) -> bool:
         return Path(self.path).is_file()
@@ -90,6 +105,7 @@ class Project:
         self.runs: list[RunRecord] = []
         self.annotations: list[dict] = []
         self.rois: list[dict] = []
+        self.epochs: dict = {'a': None, 'b': None}   # идентификаторы слоёв эпох A и B
         self.created = time.strftime('%Y-%m-%dT%H:%M:%S')
         self.dirty = False
         self.last_result: AnalysisResult | None = None
@@ -157,6 +173,38 @@ class Project:
             raise ProjectError('Прозрачность должна быть в диапазоне 0..1')
         self.layer(layer_id).opacity = float(opacity)
         self.dirty = True
+
+    def rename_layer(self, layer_id: str, name: str) -> None:
+        name = str(name).strip()
+        if not name or len(name) > 120:
+            raise ProjectError('Имя слоя: от 1 до 120 символов')
+        self.layer(layer_id).name = name
+        self.dirty = True
+
+    def set_date(self, layer_id: str, date: str) -> None:
+        """Дата источника (ГГГГ[-ММ[-ДД]]); пустая строка снимает дату."""
+        date = str(date).strip()
+        if date and parse_date(date) is None:
+            raise ProjectError('Дата: ГГГГ, ГГГГ-ММ или ГГГГ-ММ-ДД')
+        self.layer(layer_id).date = date
+        self.dirty = True
+
+    def set_epochs(self, a: str | None, b: str | None) -> None:
+        for lid in (a, b):
+            if lid is not None:
+                self.layer(lid)
+        self.epochs = {'a': a, 'b': b}
+        self.dirty = True
+
+    def epoch_interval_years(self) -> float | None:
+        """Интервал между эпохами B и A в годах; None, если у одной из дат нет значения."""
+        a, b = self.epochs.get('a'), self.epochs.get('b')
+        if not a or not b:
+            return None
+        da, db = parse_date(self.layer(a).date), parse_date(self.layer(b).date)
+        if da is None or db is None:
+            return None
+        return (db - da).days / 365.2425
 
     def set_role(self, layer_id: str, role: str) -> None:
         if role not in ROLES:
@@ -245,10 +293,10 @@ class Project:
                 'layers': [{'id': x.id, 'name': x.name, 'kind': x.kind, 'role': x.role,
                             'path': self._rel(x.path, base), 'visible': x.visible,
                             'opacity': x.opacity, 'sha256': x.sha256, 'size': x.size,
-                            'info': x.info} for x in self.layers],
+                            'info': x.info, 'date': x.date} for x in self.layers],
                 'registration': self.registration, 'params': self.params.to_dict(),
                 'runs': [r.__dict__ for r in self.runs], 'annotations': self.annotations,
-                'rois': self.rois}
+                'rois': self.rois, 'epochs': self.epochs}
 
     def save(self, path: str | Path | None = None, consolidate: bool = False) -> Path:
         target = Path(path) if path else self.path
@@ -283,6 +331,8 @@ class Project:
         p = Path(path).expanduser().resolve()
         if not p.is_file():
             raise ProjectError(f'Файл проекта не найден: {p.name}')
+        if p.stat().st_size > MAX_PROJECT_BYTES:
+            raise ProjectError('Файл проекта слишком велик для проекта Cartalyze')
         try:
             data = json.loads(p.read_text(encoding='utf-8'))
         except (OSError, ValueError) as exc:
@@ -301,12 +351,15 @@ class Project:
                 proj.layers.append(Layer(raw['id'], raw['name'], raw['kind'], str(abs_path),
                                          raw.get('role', 'other'), raw.get('visible', True),
                                          float(raw.get('opacity', 1.0)), raw.get('sha256', ''),
-                                         int(raw.get('size', 0)), raw.get('info', {})))
+                                         int(raw.get('size', 0)), raw.get('info', {}), str(raw.get('date', ''))))
             proj.registration = data.get('registration', proj.registration)
             proj.params = AnalysisParams.from_dict(data.get('params', {}))
             proj.runs = [RunRecord(**r) for r in data.get('runs', [])]
             proj.annotations = data.get('annotations', [])
             proj.rois = data.get('rois', [])
+            ep = data.get('epochs') or {}
+            ids = {x.id for x in proj.layers}
+            proj.epochs = {k: (ep.get(k) if ep.get(k) in ids else None) for k in ('a', 'b')}
         except (KeyError, TypeError, ValueError) as exc:
             raise ProjectError(f'Структура проекта некорректна: {exc}') from exc
         proj.dirty = False
@@ -380,6 +433,12 @@ class Project:
         rec = RunRecord(run_id, time.strftime('%Y-%m-%dT%H:%M:%S'), result.params.to_dict(),
                         {k: v for k, v in result.statistics.items() if k != 'diagnostics'},
                         ref.id if ref else None, mov.id if mov else None, run_id)
+        result.metadata['project_context'] = {          # воспроизводимость: что именно сравнивалось
+            'reference': None if ref is None else {'name': ref.name, 'sha256': ref.sha256, 'date': ref.date},
+            'moving': None if mov is None else {'name': mov.name, 'sha256': mov.sha256, 'date': mov.date},
+            'epoch_interval_years': self.epoch_interval_years(),
+            'rois': [dict(a) for a in self.annotations if a.get('kind') == 'roi'],
+            'validation_points': len(self.registration.get('validation_source', []))}
         if self.path is not None:
             self._write_result(rec, result)
         else:

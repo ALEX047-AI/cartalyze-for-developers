@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDockWidget,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
     QSlider,
     QSplitter,
     QStackedWidget,
+    QTabBar,
     QTabWidget,
     QToolBar,
     QToolButton,
@@ -29,7 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import __version__
+from .. import __version__, appcore  # noqa: F401  (регистрирует NullHandler журнала)
 from ..analysis import AnalysisParams, run_analysis
 from ..assistant.agent import Assistant
 from ..assistant.mistral import AssistantError, MistralClient
@@ -39,9 +41,18 @@ from ..export import EXPORT_EXT, ExportError, export_result, export_rois
 from ..geo import GeoError, GeoRef, distance_m, parse_crs
 from ..io_raster import RasterData, to_rgb_u8
 from ..project import PROJECT_SUFFIX, Project, ProjectError
+from .bottom import BottomPanel
 from .dialogs import AboutDialog, AssistantSettingsDialog
 from .icons import icon, logo_pixmap
-from .panels import AnnotationPanel, AssistantPanel, ComparisonPanel, LayerPanel, RegistrationPanel, ResearchPanel
+from .panels import (
+    AnnotationPanel,
+    AssistantPanel,
+    ComparisonPanel,
+    EnginesPanel,
+    LayerPanel,
+    RegistrationPanel,
+    ResearchPanel,
+)
 from .preview3d_widget import Preview3DWidget
 from .theme import PALETTES, stylesheet
 from .viewer import MapView
@@ -119,21 +130,26 @@ class MainWindow(QMainWindow):
 
         maps = QSplitter(Qt.Orientation.Horizontal)
         self.maps_splitter = maps
+        self.map_boxes = []
         for title, v in (('Эталон', self.view_ref), ('Совмещаемая', self.view_mov)):
             box = QWidget()
             lay = QVBoxLayout(box)
             lay.setContentsMargins(0, 0, 0, 0)
-            lay.addWidget(QLabel(f'<b>{title}</b>'))
+            lay.setSpacing(0)
+            cap = QLabel(title.upper())
+            cap.setObjectName('panelhead')
+            lay.addWidget(cap)
             lay.addWidget(v)
             maps.addWidget(box)
+            self.map_boxes.append(box)
         maps.setStretchFactor(0, 1)
         maps.setStretchFactor(1, 1)
 
         result_box = QWidget()
         rl = QVBoxLayout(result_box)
         self.res_mode = QComboBox()
-        for key, title in (('overlay', 'Наложение различий'), ('swipe', 'Разделитель'),
-                           ('mask', 'Маска различий'), ('registered', 'Совмещённая карта')):
+        for key, title in (('overlay', 'Наложение различий'), ('swipe', 'Шторка'),
+                           ('blend', 'Наложение карт'), ('mask', 'Маска различий'), ('registered', 'Совмещённая карта')):
             self.res_mode.addItem(title, key)
         self.res_mode.currentIndexChanged.connect(self.update_result_view)
         self.res_slider = QSlider(Qt.Orientation.Horizontal)
@@ -148,7 +164,17 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(result_box, 'Результат')
         self.preview3d = Preview3DWidget()
         self.tabs.addTab(self.preview3d, '3D (базовый просмотр)')
+        self.tabs.addTab(self.research, 'Исследования')
+        self.tabs.tabBar().hide()                       # навигация — верхняя панель рабочих пространств (nav)
         self.tabs.currentChanged.connect(self._tab_changed)
+        self.nav = QTabBar()
+        self.nav.setExpanding(False)
+        self.nav.setDrawBase(False)
+        for title in ('Карта', '3D Studio', 'Research Studio'):
+            self.nav.addTab(title)
+        self.nav.currentChanged.connect(self._nav_changed)
+        self.view_mode = 'side'
+        self.bottom = BottomPanel(self.project)
 
         self.start = self._start_page()
         self.hint = QLabel('')
@@ -158,6 +184,7 @@ class MainWindow(QMainWindow):
         wl = QVBoxLayout(workspace)
         wl.setContentsMargins(0, 0, 0, 0)
         wl.setSpacing(0)
+        wl.addWidget(self.nav)
         wl.addWidget(self.hint)
         wl.addWidget(self.tabs, 1)
         self.workspace = workspace
@@ -166,18 +193,34 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.workspace)
         self.setCentralWidget(self.stack)
 
-        left = self._dock('Слои', self.layers, Qt.DockWidgetArea.LeftDockWidgetArea)
+        self.project_info = QLabel('')
+        self.project_info.setObjectName('mono')
+        self.project_info.setWordWrap(True)
+        left_box = QWidget()
+        ll = QVBoxLayout(left_box)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(0)
+        self.project_info.setContentsMargins(8, 4, 8, 4)
+        ll.addWidget(self.project_info)
+        ll.addWidget(self.layers, 1)
+        left = self._dock('Проект и слои', left_box, Qt.DockWidgetArea.LeftDockWidgetArea)
         right = self.side_tabs = QTabWidget()
+        self.engines = EnginesPanel()
         right.addTab(self.registration, 'Регистрация')
         right.addTab(self.comparison, 'Сравнение')
         right.addTab(self.annotations, 'Заметки')
-        right.addTab(self.research, 'Исследования')
-        params = self._dock('Параметры', right, Qt.DockWidgetArea.RightDockWidgetArea)
+        right.addTab(self.engines, 'Движки')
+        params = self._dock('Параметры операции', right, Qt.DockWidgetArea.RightDockWidgetArea)
+        self.bottom_dock = self._dock('Сводка', self.bottom, Qt.DockWidgetArea.BottomDockWidgetArea)
+        self.bottom_dock.setTitleBarWidget(QWidget())      # у нижней панели свои вкладки вместо заголовка
+        self.bottom_dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
         self.assist_dock = self._dock('Помощник', self.assistant_panel, Qt.DockWidgetArea.RightDockWidgetArea)
+        self.tabifyDockWidget(params, self.assist_dock)         # помощник — вкладка рядом с параметрами, а не поверх
         self.assist_dock.hide()
         self._docks = (left, params)
         self._docks_sized = False
 
+        self.mode_label = QLabel('')
         self.coord_label = QLabel('')
         self.crs_label = QLabel('')
         self.scale_label = QLabel('')
@@ -190,7 +233,8 @@ class MainWindow(QMainWindow):
         self.progress.hide()
         sb = self.statusBar()
         sb.setSizeGripEnabled(False)
-        for w in (self.progress, self.state_label, self.engine_label, self.scale_label, self.crs_label, self.coord_label):
+        for w in (self.progress, self.state_label, self.mode_label, self.engine_label, self.scale_label, self.crs_label,
+                  self.coord_label):
             sb.addPermanentWidget(w)
         self.tool_actions: dict[str, QAction] = {}
         self._icon_actions: list[tuple[QAction, str]] = []
@@ -203,7 +247,8 @@ class MainWindow(QMainWindow):
         super().showEvent(event)
         if not self._docks_sized:          # ширина боковых панелей задаётся после первого показа окна
             self._docks_sized = True
-            self.resizeDocks(list(self._docks), [270, 340], Qt.Orientation.Horizontal)
+            self.resizeDocks(list(self._docks), [290, 380], Qt.Orientation.Horizontal)
+            self.resizeDocks([self.bottom_dock], [150], Qt.Orientation.Vertical)
         QTimer.singleShot(0, self._equalize_maps)
 
     def _equalize_maps(self) -> None:
@@ -226,82 +271,140 @@ class MainWindow(QMainWindow):
         return dock
 
     def _start_page(self) -> QWidget:
+        """Стартовое окно Concept D: карточка с действиями слева, состояние движков и недавние проекты справа."""
         page = QWidget()
         page.setObjectName('startpage')
-        outer = QHBoxLayout(page)
+        outer = QVBoxLayout(page)
         outer.addStretch(1)
-        col = QVBoxLayout()
-        col.setSpacing(10)
-        col.addStretch(2)
-        head = QHBoxLayout()
+        card = QFrame()
+        card.setObjectName('card')
+        card.setFixedWidth(900)
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setSpacing(0)
+        head = QWidget()
+        hl = QHBoxLayout(head)
+        hl.setContentsMargins(16, 12, 16, 12)
         self.logo_label = QLabel()
-        head.addWidget(self.logo_label)
+        hl.addWidget(self.logo_label)
         names = QVBoxLayout()
-        title = QLabel('Cartalyze')
+        names.setSpacing(0)
+        title = QLabel('CARTALYZE')
         title.setObjectName('title')
-        ver = QLabel(f'версия {__version__}')
-        ver.setObjectName('muted')
+        sub = QLabel(f'Платформа пространственного анализа и сравнения карт · версия {__version__}')
+        sub.setObjectName('muted')
         names.addWidget(title)
-        names.addWidget(ver)
-        head.addLayout(names)
-        head.addStretch(1)
-        col.addLayout(head)
-        desc = QLabel('Регистрация и сравнение исторических и современных карт: привязка по контрольным точкам, '
-                      'карта изменений, области интереса, экспорт и базовый 3D-просмотр. '
-                      'Расстояния и площади считаются только для карт с геопривязкой.')
-        desc.setWordWrap(True)
-        desc.setObjectName('muted')
-        desc.setMaximumWidth(520)
-        col.addWidget(desc)
+        names.addWidget(sub)
+        hl.addLayout(names, 1)
+        self.theme_button = QPushButton('')
+        self.theme_button.clicked.connect(lambda: self.apply_theme('light' if self.theme_name == 'dark' else 'dark'))
+        hl.addWidget(self.theme_button)
+        cl.addWidget(head)
+        line = QFrame()
+        line.setObjectName('hline')
+        line.setFixedHeight(1)
+        cl.addWidget(line)
+        body = QHBoxLayout()
+        body.setContentsMargins(16, 14, 16, 14)
+        body.setSpacing(24)
+        left = QVBoxLayout()
+        left.setSpacing(6)
+        cap = QLabel('ДЕЙСТВИЯ')
+        cap.setObjectName('kv')
+        left.addWidget(cap)
         self.start_buttons = {}
-        for key, text, fn, primary in (('new', 'Новый проект', self.new_project, True),
-                                       ('open', 'Открыть проект…', self.open_project, False),
-                                       ('demo', 'Демонстрационный проект', self.make_demo, False)):
-            b = QPushButton(text)
+        for key, text, hint, fn, primary in (
+                ('new', 'Создать проект', 'Пустой проект: затем импортируйте две карты', self.new_project, True),
+                ('open', 'Открыть проект…', 'Файл .czproj с диска', self.open_project, False),
+                ('demo', 'Демонстрационный проект', 'Синтетические карты с условной привязкой и синтетическая DEM', self.make_demo, False),
+                ('settings', 'Настройки', 'Тема, движок по умолчанию, подключение ИИ-помощника', self.open_settings, False),
+                ('docs', 'Документация', 'Руководство пользователя и сочетания клавиш', self.open_docs, False)):
+            b = QPushButton(f'{text}\n{hint}')
             b.setProperty('primary', primary)
-            b.setMinimumHeight(34)
-            b.setMaximumWidth(360)
+            b.setProperty('startaction', True)
+            b.setMinimumHeight(46)
+            b.setToolTip(hint)
             b.clicked.connect(lambda _=False, f=fn: f())
-            col.addWidget(b)
+            left.addWidget(b)
             self.start_buttons[key] = b
-        self.recent_title = QLabel('Недавние проекты')
-        self.recent_title.setObjectName('h2')
-        col.addWidget(self.recent_title)
+        left.addStretch(1)
+        body.addLayout(left, 1)
+        right = QVBoxLayout()
+        right.setSpacing(6)
+        cap2 = QLabel('ВЫЧИСЛИТЕЛЬНЫЕ ДВИЖКИ')
+        cap2.setObjectName('kv')
+        right.addWidget(cap2)
+        self.start_engines = QLabel('')
+        self.start_engines.setObjectName('mono')
+        right.addWidget(self.start_engines)
+        self.recent_title = QLabel('НЕДАВНИЕ ПРОЕКТЫ')
+        self.recent_title.setObjectName('kv')
+        right.addSpacing(10)
+        right.addWidget(self.recent_title)
         self.recent_box = QVBoxLayout()
-        col.addLayout(self.recent_box)
-        docs = QPushButton('Документация')
-        docs.setFlat(True)
-        docs.setMaximumWidth(160)
-        docs.clicked.connect(self.open_docs)
-        self.start_buttons['docs'] = docs
-        col.addWidget(docs)
-        self._fill_recent()
-        col.addStretch(3)
-        outer.addLayout(col, 0)
+        self.recent_box.setSpacing(2)
+        right.addLayout(self.recent_box)
+        right.addStretch(1)
+        body.addLayout(right, 1)
+        cl.addLayout(body)
+        foot = QLabel('Различия пикселей не равны подтверждённым изменениям территории. '
+                      'Расстояния и площади считаются только при наличии геопривязки.')
+        foot.setObjectName('muted')
+        foot.setWordWrap(True)
+        foot.setContentsMargins(16, 0, 16, 10)
+        cl.addWidget(foot)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(card)
+        row.addStretch(1)
+        outer.addLayout(row)
         outer.addStretch(1)
+        self._fill_recent()
+        self._fill_start_engines()
         return page
+
+    def _fill_start_engines(self) -> None:
+        from ..analysis import engine_status
+        st = engine_status()
+        q = 'готов' if st['qgis']['available'] else 'недоступен (Native работает без QGIS)'
+        self.start_engines.setText(f'Native (OpenCV)   готов\nQGIS / GDAL       {q}')
+
+    def open_settings(self) -> None:
+        from .dialogs import SettingsDialog
+        dlg = SettingsDialog(self.settings, self.theme_name, self)
+        if dlg.exec():
+            self.apply_theme(dlg.theme())
+            self.settings.setValue('engine_default', dlg.engine())
+            self.registration.engine.setCurrentIndex(max(0, self.registration.engine.findData(dlg.engine())))
+        if dlg.assistant_requested:
+            self.assistant_settings()
 
     def open_docs(self) -> None:
         f = docs_file()
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(f)) if f else QUrl(REPO_URL))
 
     def _fill_recent(self) -> None:
+        import json
+        import time as _t
         while self.recent_box.count():
             w = self.recent_box.takeAt(0).widget()
             if w:
                 w.deleteLater()
-        recent = [p for p in self.settings.value('recent', []) or [] if Path(p).is_file()][:5]
-        self.recent_title.setVisible(True)
+        recent = [p for p in self.settings.value('recent', []) or [] if Path(p).is_file()][:6]
         if not recent:
             lab = QLabel('Пока пусто — создайте проект или откройте демонстрационный.')
             lab.setObjectName('muted')
             self.recent_box.addWidget(lab)
         for p in recent:
-            b = QPushButton(Path(p).name)
-            b.setFlat(True)
-            b.setStyleSheet('text-align: left;')
+            try:
+                n = len(json.loads(Path(p).read_text(encoding='utf-8')).get('layers', []))
+                info = f'{n} слоёв'
+            except (OSError, ValueError):
+                info = 'файл не читается'
+            when = _t.strftime('%d.%m.%Y %H:%M', _t.localtime(Path(p).stat().st_mtime))
+            b = QPushButton(f'{Path(p).stem}\n{when} · {info}')
+            b.setProperty('startaction', True)
             b.setToolTip(p)
-            b.setMaximumWidth(360)
             b.clicked.connect(lambda _=False, path=p: self.open_project(path))
             self.recent_box.addWidget(b)
 
@@ -316,22 +419,57 @@ class MainWindow(QMainWindow):
         f.addSeparator()
         self._act(f, 'Импорт карты…', self.import_raster)
         self._act(f, 'Импорт GeoJSON…', self.import_vector)
+        self.export_menu = f.addMenu('Экспорт результата')
+        for fmt, title in (('png', 'Изображение PNG'), ('jpeg', 'Изображение JPEG'), ('geotiff', 'GeoTIFF'),
+                           ('geojson', 'GeoJSON (требуется геопривязка)'), ('csv', 'Таблица CSV'),
+                           ('html', 'Отчёт HTML'), ('json', 'Метаданные JSON')):
+            self._act(self.export_menu, title, lambda fm=fmt: self.export_clicked(fm))
         f.addSeparator()
+        self._act(f, 'Стартовое окно', self.close_project_to_start)
         self._act(f, 'Выход', self.close, QKeySequence.StandardKey.Quit)
         v = mb.addMenu('Вид')
         self._act(v, 'Тёмная тема', lambda: self.apply_theme('dark'))
         self._act(v, 'Светлая тема', lambda: self.apply_theme('light'))
+        v.addSeparator()
         self.act_sync = QAction('Синхронные карты', self, checkable=True, checked=True)
+        self.act_sync.toggled.connect(lambda _on: self.refresh_status())
         v.addAction(self.act_sync)
         self._act(v, 'Переключить 2D/3D', lambda: self.toggle_3d())
         self._act(v, 'Вписать карты в окно', lambda: self.fit_all())
+        v.addSeparator()
+        self._act(v, 'Панель проекта и слоёв', lambda: self._toggle_dock(self._docks[0]))
+        self._act(v, 'Панель параметров', lambda: self._toggle_dock(self._docks[1]))
+        self._act(v, 'Нижняя панель', lambda: self._toggle_dock(self.bottom_dock))
         self._act(v, 'Показать/скрыть помощника', lambda: self._toggle_dock(self.assist_dock))
+        m = mb.addMenu('Карты')
+        self._act(m, 'Импортировать карту…', self.import_raster)
+        self._act(m, 'Ручная регистрация', lambda: self._open_side(0))
+        self._act(m, 'Автоматическая регистрация (ORB/SIFT)', lambda: self._open_side(0, 'orb'))
+        self._act(m, 'Показать контрольные точки', lambda: self.set_view_mode('points'))
         a = mb.addMenu('Анализ')
         self._act(a, 'Выполнить анализ', self.run_analysis_clicked)
         self._act(a, 'Отмена', self.cancel_analysis, QKeySequence('Esc'))
+        self._act(a, 'Параметры сравнения', lambda: self._open_side(1))
+        self._act(a, 'Области интереса и заметки', lambda: self._open_side(2))
+        self._act(a, 'Research Studio', lambda: self.nav.setCurrentIndex(2))
+        t = mb.addMenu('Инструменты')
+        self._act(t, 'Движки Native / QGIS', lambda: self._open_side(3))
+        self._act(t, 'Временная шкала', lambda: self._open_bottom(2))
+        self._act(t, 'Настройки помощника…', self.assistant_settings)
         h = mb.addMenu('Справка')
         self._act(h, 'Документация', self.open_docs)
         self._act(h, 'О программе', lambda: AboutDialog(self).exec())
+
+    def _open_side(self, index: int, registration: str | None = None) -> None:
+        self._docks[1].show()
+        self.side_tabs.setCurrentIndex(index)
+        if registration:
+            self.registration.mode.setCurrentIndex(max(0, self.registration.mode.findData(registration)))
+        self.nav.setCurrentIndex(0)
+
+    def _open_bottom(self, index: int) -> None:
+        self.bottom_dock.show()
+        self.bottom.setCurrentIndex(index)
 
     def _act(self, menu, title, fn, shortcut=None) -> QAction:
         act = QAction(title, self)
@@ -366,6 +504,10 @@ class MainWindow(QMainWindow):
         self.research.run_requested.connect(self.run_research)
         self.research.cancel_requested.connect(self.cancel_research)
         self.research.export_requested.connect(self.export_research_clicked)
+        self.engines.engine_selected.connect(self._engine_selected)
+        self.registration.engine.currentIndexChanged.connect(lambda _i: self.engines.refresh(self.registration.engine.currentData()))
+        self.bottom.timeline.changed.connect(self._timeline_changed)
+        self.bottom.objects.export_requested.connect(self.export_objects_clicked)
         self.assistant_panel.send_requested.connect(self.ask_assistant)
         self.assistant_panel.cancel_requested.connect(self.cancel_assistant)
         self.assistant_panel.settings_requested.connect(self.assistant_settings)
@@ -401,6 +543,23 @@ class MainWindow(QMainWindow):
         tb.addAction(A('open', 'Открыть проект', 'Файл .czproj', self.open_project))
         tb.addAction(A('save', 'Сохранить', 'Сохранить проект', self.save_project))
         tb.addAction(A('import', 'Импорт карты', 'PNG, JPEG, TIFF/GeoTIFF', self.import_raster, 'Ctrl+I'))
+        tb.addSeparator()
+        modes = QActionGroup(self)
+        self.mode_actions = {}
+        for key, title, tip in (
+                ('single', 'Одна карта', 'Только эталон'),
+                ('side', 'Две карты', 'Эталон и совмещаемая рядом, синхронный сдвиг и масштаб'),
+                ('overlay', 'Наложение', 'Совмещённая карта поверх эталона с регулируемой прозрачностью (нужен результат анализа)'),
+                ('slider', 'Шторка', 'Сравнение шторкой (нужен результат анализа)'),
+                ('changes', 'Изменения', 'Маска различий пикселей поверх эталона (нужен результат анализа)'),
+                ('points', 'Точки', 'Контрольные точки на обеих картах и панель регистрации')):
+            act = A('mode_' + key, title, tip, lambda on, k=key: on and self.set_view_mode(k), None, True)
+            act.setIcon(icon(key, '#888888', 20))
+            self._icon_actions[-1] = (act, key)
+            modes.addAction(act)
+            tb.addAction(act)
+            self.mode_actions[key] = act
+        self.mode_actions['side'].setChecked(True)
         tb.addSeparator()
         group = QActionGroup(self)
         group.setExclusive(False)
@@ -444,6 +603,12 @@ class MainWindow(QMainWindow):
         tb.addAction(A('help', 'Справка', 'Документация', self.open_docs, 'F1'))
 
     def _toggle_dock(self, dock: QDockWidget) -> None:
+        if dock is self.assist_dock:
+            show = not (dock.isVisible() and not dock.visibleRegion().isEmpty())
+            dock.setVisible(show)
+            if show:
+                dock.raise_()
+            return
         dock.setVisible(not dock.isVisible())
 
     def _zoom(self, factor: float) -> None:
@@ -484,19 +649,23 @@ class MainWindow(QMainWindow):
             act.blockSignals(False)
 
     def _enter_workspace(self) -> None:
+        first = self.stack.currentWidget() is not self.workspace
         self.stack.setCurrentWidget(self.workspace)
         self.toolbar.show()
-        for d in self._docks:
-            d.show()
+        if first:                               # панели, свёрнутые пользователем, повторно не раскрываются
+            for d in (*self._docks, self.bottom_dock):
+                d.show()
         self.menuBar().show()
         QTimer.singleShot(0, self._equalize_maps)
         self.update_hint()
         self.refresh_status()
 
     def _leave_workspace(self) -> None:
+        self._docks_saved = None
+        self.nav.setCurrentIndex(0)
         self.stack.setCurrentWidget(self.start)
         self.toolbar.hide()
-        for d in (*self._docks, self.assist_dock):
+        for d in (*self._docks, self.assist_dock, self.bottom_dock):
             d.hide()
         self.hint.setText('')
         self.refresh_status()
@@ -524,7 +693,8 @@ class MainWindow(QMainWindow):
                 text = ('Шаг 2. Поставьте не менее трёх пар контрольных точек (инструмент «Контрольные точки») '
                         f'или выберите автоматическую регистрацию. Сейчас пар: {n}.')
         else:
-            text = 'Результат готов: вкладка «Результат», области интереса и заметки, экспорт — в панели инструментов.'
+            text = ('Результат готов: переключайте виды (наложение, шторка, изменения), отмечайте области интереса и заметки, '
+                    'смотрите объекты и статистику в нижней панели, экспортируйте результат.')
         self.hint.setText(text)
 
     def refresh_status(self) -> None:
@@ -539,7 +709,12 @@ class MainWindow(QMainWindow):
             except (ProjectError, GeoError):
                 crs = 'нет геопривязки'
         self.crs_label.setText(f'CRS: {crs}' if ref is not None else '')
-        self.engine_label.setText(f'Движок: {"QGIS/GDAL" if p.params.engine == "qgis" else "Native"}')
+        eng = self.registration.engine.currentData() if hasattr(self, 'registration') else p.params.engine
+        self.engine_label.setText(f'Движок: {"QGIS/GDAL" if eng == "qgis" else "Native"}')
+        names = {'single': 'одна карта', 'side': 'две карты', 'overlay': 'наложение', 'slider': 'шторка',
+                 'changes': 'изменения', 'points': 'точки'}
+        self.mode_label.setText(f'Вид: {names.get(self.view_mode, "")}' +
+                                ('  ·  синхр.' if self.act_sync.isChecked() and self.view_mode in ('side', 'points') else ''))
         if ref is not None and self.view_ref.has_image():
             self.scale_label.setText(f'Масштаб: {self.view_ref.transform().m11() * 100:.0f}%')
         else:
@@ -553,6 +728,111 @@ class MainWindow(QMainWindow):
         if busy:
             self.progress.setRange(0, 0)
 
+    # ---- рабочие пространства, режимы вида, журнал --------------------------
+    PAGE_FOR_NAV = {0: None, 1: 2, 2: 3}
+
+    def _nav_changed(self, index: int) -> None:
+        # Research Studio занимает всё рабочее поле: боковые панели и сводка скрываются, затем возвращаются
+        full = index == 2
+        if full and not getattr(self, '_docks_saved', None):
+            self._docks_saved = [(d, d.isVisible()) for d in (*self._docks, self.bottom_dock)]
+            for d, _vis in self._docks_saved:
+                d.hide()
+        elif not full and getattr(self, '_docks_saved', None):
+            for d, vis in self._docks_saved:
+                d.setVisible(vis)
+            self._docks_saved = None
+        self.hint.setVisible(index == 0)
+        if index == 0:
+            self.tabs.setCurrentIndex(0 if self.view_mode in ('single', 'side', 'points') else 1)
+        else:
+            self.tabs.setCurrentIndex(self.PAGE_FOR_NAV[index])
+
+    def set_view_mode(self, mode: str) -> None:
+        """Режимы Concept D: одна карта, две карты, наложение, шторка, изменения, точки. Проект не пересоздаётся."""
+        if mode not in self.mode_actions:
+            return
+        self.view_mode = mode
+        for k, act in self.mode_actions.items():
+            act.blockSignals(True)
+            act.setChecked(k == mode)
+            act.blockSignals(False)
+        if mode in ('single', 'side', 'points'):
+            self.map_boxes[1].setVisible(mode != 'single')
+            self.tabs.setCurrentIndex(0)
+            if mode == 'points':
+                self._docks[1].show()
+                self.side_tabs.setCurrentIndex(0)
+        else:
+            self.res_mode.blockSignals(True)
+            self.res_mode.setCurrentIndex(self.res_mode.findData({'overlay': 'blend', 'slider': 'swipe',
+                                                                  'changes': 'overlay'}[mode]))
+            self.res_mode.blockSignals(False)
+            self.tabs.setCurrentIndex(1)
+            self.update_result_view()
+            if self.project.last_result is None:
+                self.log('info', 'Режим требует результата анализа: выполните «Сравнить карты»')
+        self.refresh_status()
+        QTimer.singleShot(0, self.fit_all)
+
+    def log(self, level: str, text: str) -> None:
+        """Сообщение в нижней панели и в файловом журнале (без ключей и содержимого карт)."""
+        import logging
+        self.bottom.messages.add(level, text)
+        logging.getLogger('cartalyze').log({'err': 40, 'warn': 30}.get(level, 20), text)
+
+    def refresh_objects(self) -> None:
+        from ..objects import analyze_objects
+        res = self.project.last_result
+        if res is None:
+            self.bottom.objects.set_objects([], False, False)
+            return
+        items = analyze_objects(res.changes, res.georef, self.project.annotations, limit=500)
+        self.bottom.objects.set_objects(items, True, res.georef is not None and bool(res.georef.crs))
+        self._objects = items
+
+    def export_objects_clicked(self) -> None:
+        from ..objects import export_objects_csv
+        items = getattr(self, '_objects', [])
+        if not items:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, 'Экспорт областей', 'objects.csv', 'CSV (*.csv)')
+        if not path:
+            return
+        try:
+            export_objects_csv(items, path)
+        except OSError as exc:
+            QMessageBox.critical(self, 'Экспорт', str(exc))
+            return
+        self.log('ok', f'Области различий экспортированы: {Path(path).name}')
+
+    def refresh_project_info(self) -> None:
+        p = self.project
+        ref = p.layer_by_role('reference')
+        crs = 'нет геопривязки'
+        if ref is not None and ref.kind == 'raster' and ref.exists():
+            try:
+                geo = p.georef_of(ref.id)
+                crs = parse_crs(geo.crs).to_string() if geo is not None and geo.crs else 'нет геопривязки'
+            except (ProjectError, GeoError):
+                pass
+        self.project_info.setText(f'{p.name}\nCRS эталона: {crs}\nСлоёв: {len(p.layers)}   Запусков: {len(p.runs)}')
+
+    def _engine_selected(self, engine: str) -> None:
+        self.registration.engine.setCurrentIndex(max(0, self.registration.engine.findData(engine)))
+        self.refresh_status()
+
+    def _timeline_changed(self) -> None:
+        self._mark()
+        self.refresh_project_info()
+        self.layers.refresh()
+
+    def close_project_to_start(self) -> None:
+        if self.confirm_discard():
+            self.project = Project()
+            self._rebuild_project_state()
+            self._leave_workspace()
+
     # ---- тема / состояние -------------------------------------------
     def apply_theme(self, name: str) -> None:
         name = name if name in ('dark', 'light') else 'dark'
@@ -562,9 +842,13 @@ class MainWindow(QMainWindow):
         self.theme_name = name
         for act, key in self._icon_actions:
             act.setIcon(icon(key, pal['text'], 20))
-        self.logo_label.setPixmap(logo_pixmap(pal['accent'], pal['text'], 56))
+        self.logo_label.setPixmap(logo_pixmap(pal['accent'], pal['text'], 44))
+        self.theme_button.setText('Светлая тема' if name == 'dark' else 'Тёмная тема')
         LayerPanel.icon_color = pal['muted']
         self.layers.refresh()
+        self.bottom.set_theme(name)
+        self.research.chart.theme = name
+        self.research.chart.update()
         for v in (self.view_ref, self.view_mov, self.view_res):
             v.setBackgroundBrush(QColor(pal['map_bg']))
 
@@ -578,9 +862,19 @@ class MainWindow(QMainWindow):
         self.comparison.threshold.setValue(self.project.params.threshold)
         for combo, value in ((self.comparison.method, self.project.params.method),
                              (self.registration.mode, self.project.params.registration),
-                             (self.registration.engine, self.project.params.engine)):
+                             (self.registration.engine, self.project.params.engine),
+                             (self.comparison.photometric, self.project.params.photometric)):
             combo.setCurrentIndex(max(0, combo.findData(value)))
         self._enter_workspace() if (self.project.layers or self.project.path) else self._leave_workspace()
+        self.bottom.timeline.project = self.project
+        self.bottom.timeline.refresh()
+        if self.project.last_result is not None:
+            self.bottom.results.show_result(self.project.last_result)
+        else:
+            self.bottom.results.clear()
+        self.refresh_objects()
+        self.refresh_project_info()
+        self.engines.refresh(self.project.params.engine)
         self.refresh_views()
         self.update_title()
 
@@ -700,6 +994,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(text, 15000)
 
     def _annotations_changed(self) -> None:
+        self.refresh_objects()
         self.annotations.refresh()
         self.refresh_shapes()
         self.update_title()
@@ -758,6 +1053,9 @@ class MainWindow(QMainWindow):
             self._syncing = False
 
     def _tab_changed(self, index: int) -> None:
+        self.nav.blockSignals(True)
+        self.nav.setCurrentIndex({0: 0, 1: 0, 2: 1, 3: 2}.get(index, 0))
+        self.nav.blockSignals(False)
         if self.tabs.widget(index) is self.preview3d:
             self.update_3d()
 
@@ -807,6 +1105,9 @@ class MainWindow(QMainWindow):
             self.view_res.set_image((res.changes * 255).astype(np.uint8), fit=not self.view_res.has_image())
         elif mode == 'registered':
             self.view_res.set_image(res.registered, fit=not self.view_res.has_image())
+        elif mode == 'blend':
+            comp = (ref.astype(np.float32) * (1 - t) + res.registered.astype(np.float32) * t).astype(np.uint8)
+            self.view_res.set_image(comp, fit=not self.view_res.has_image())
         else:
             x = int(ref.shape[1] * t)
             comp = ref.copy()
@@ -960,7 +1261,8 @@ class MainWindow(QMainWindow):
                               method=self.comparison.method.currentData(),
                               threshold=self.comparison.threshold.value(),
                               engine=self.registration.engine.currentData(),
-                              seed=self.project.params.seed)
+                              seed=self.project.params.seed,
+                              photometric=self.comparison.photometric.currentData())
 
     def run_analysis_clicked(self) -> None:
         if self.thread is not None and self.thread.isRunning():
@@ -997,6 +1299,9 @@ class MainWindow(QMainWindow):
         self.thread.cancelled.connect(lambda: self._analysis_ended('Анализ отменён; исходные файлы не изменены.'))
         self.comparison.set_running(True)
         self._set_state('Анализ выполняется', True)
+        self._task_row = self.bottom.tasks.start(f'Анализ: {params.registration}/{params.method} ({params.engine})')
+        self.thread.progress.connect(lambda f, _t='': self.bottom.tasks.progress(self._task_row, f))
+        self.log('info', f'Анализ запущен: регистрация {params.registration}, метод {params.method}, движок {params.engine}')
         self.thread.start()
 
     def _progress(self, fraction: float, text: str = '') -> None:
@@ -1008,6 +1313,14 @@ class MainWindow(QMainWindow):
     def _analysis_done(self, result) -> None:
         self._set_state('Анализ завершён')
         self.project.last_result = result
+        self.bottom.tasks.finish(getattr(self, '_task_row', -1), 'готово')
+        self.bottom.results.show_result(result)
+        self.refresh_objects()
+        if result.params.registration == 'manual':
+            self.registration.show_residuals(result.matrix)
+        for w in result.warnings:
+            self.log('warn', w)
+        self.log('ok', f'Анализ завершён за {result.statistics["wall_seconds"]:.2f} с: различий {result.statistics["changed_pixels"]} пикс.')
         self.update_hint()
         self.comparison.set_running(False)
         self.comparison.show_result(result)
@@ -1016,6 +1329,7 @@ class MainWindow(QMainWindow):
         except (ProjectError, OSError) as exc:
             self.statusBar().showMessage(f'Результат не сохранён в проект: {exc}', 8000)
         self.comparison.refresh_history()
+        self.refresh_project_info()
         self.update_title()
         self.update_result_view()
         self.tabs.setCurrentIndex(1)
@@ -1025,6 +1339,8 @@ class MainWindow(QMainWindow):
 
     def _analysis_ended(self, text: str) -> None:
         self._set_state(text.split(';')[0])
+        self.bottom.tasks.finish(getattr(self, '_task_row', -1), 'отменено' if 'отмен' in text else 'ошибка')
+        self.log('warn' if 'отмен' in text else 'err', text)
         self.comparison.set_running(False)
         self.comparison.set_idle(text)
 

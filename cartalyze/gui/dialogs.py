@@ -25,12 +25,14 @@ TEAM = ['Александр Сухарев', 'Егор Заводчиков', '�
 
 def about_text() -> str:
     return (f'<h2>Cartalyze {__version__}</h2>'
-            '<p>Настольное приложение для регистрации и сравнения исторических и современных карт.</p>'
+            '<p>Настольное приложение для регистрации и сравнения исторических и современных карт: '
+            'контрольные точки, ORB/SIFT, поиск различий, области интереса, статистика, базовый 3D-просмотр, '
+            'эксперименты. Независимые движки: Native (OpenCV) и QGIS/GDAL (если установлен).</p>'
             f'<p><b>Команда:</b> {", ".join(TEAM)}.</p>'
-            '<p>Помощник использует внешний сервис Mistral только по вашему ключу и только при подключении '
-            'к сети; основное приложение работает офлайн. Результаты сравнения — различия пикселей, а не '
-            'подтверждённые изменения местности. Модуль 3D в этой версии не включён.</p>'
-            '<p>Разработка выполнялась с использованием ИИ-ассистента; решения принимает команда.</p>')
+            '<p>ИИ-помощник — экспериментальный необязательный модуль: он работает только с настроенным '
+            'поставщиком и сетью, основное приложение полностью работает без него и без интернета. '
+            'Результаты сравнения — различия пикселей, а не подтверждённые изменения местности.</p>'
+            '<p>Сторонние компоненты и их лицензии: файл THIRD_PARTY_NOTICES.md.</p>')
 
 
 class AboutDialog(QDialog):
@@ -160,3 +162,47 @@ class AssistantSettingsDialog(QDialog):
         set_consent(self.settings, cfg.provider, self.consent.isChecked())
         self.config = cfg
         self.accept()
+
+
+class SettingsDialog(QDialog):
+    """Настройки приложения: тема, движок по умолчанию, переход к подключению помощника."""
+
+    def __init__(self, settings, theme: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle('Настройки')
+        self.assistant_requested = False
+        self._theme = QComboBox()
+        self._theme.addItem('Тёмная', 'dark')
+        self._theme.addItem('Светлая', 'light')
+        self._theme.setCurrentIndex(max(0, self._theme.findData(theme)))
+        self._engine = QComboBox()
+        self._engine.addItem('Native (OpenCV)', 'native')
+        self._engine.addItem('QGIS/GDAL (если доступен)', 'qgis')
+        self._engine.setCurrentIndex(max(0, self._engine.findData(str(settings.value('engine_default', 'native')))))
+        ai = QPushButton('Подключение ИИ-помощника…')
+        ai.clicked.connect(self._ai)
+        form = QFormLayout()
+        form.addRow('Тема', self._theme)
+        form.addRow('Движок по умолчанию', self._engine)
+        note = QLabel('Язык интерфейса — русский. Настройки хранятся в профиле пользователя; ключи API в проекты и журналы не попадают.')
+        note.setWordWrap(True)
+        note.setObjectName('muted')
+        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        box.accepted.connect(self.accept)
+        box.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addLayout(form)
+        lay.addWidget(ai)
+        lay.addWidget(note)
+        lay.addWidget(box)
+        self.setMinimumWidth(420)
+
+    def _ai(self) -> None:
+        self.assistant_requested = True
+        self.accept()
+
+    def theme(self) -> str:
+        return str(self._theme.currentData())
+
+    def engine(self) -> str:
+        return str(self._engine.currentData())

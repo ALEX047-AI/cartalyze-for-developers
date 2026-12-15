@@ -41,21 +41,43 @@ class ObjectMetricsTests(unittest.TestCase):
 
 
 class SymbologyFalsePositiveTests(unittest.TestCase):
-    def test_ct13_recolored_symbols_false_positive_share_is_reported(self):
-        """Те же объекты другого цвета/оттенка: доля ложных изменений измеряется для методов (не утверждается нулевой)."""
+    """CT-13: глобальные различия яркости/контраста. Синтетика с точной аффинной моделью — оптимистичный случай."""
+
+    @staticmethod
+    def _fp(ref, mov, s, d, method, photometric):
+        r = run_analysis(ref, mov, AnalysisParams(method=method, photometric=photometric), s, d)
+        return float(r.changes.astype(bool).mean())
+
+    def test_ct13_contrast_change_without_and_with_normalization(self):
         ref, _, s, d = make_pair()
-        mov = ref.copy()
-        mov = np.clip(mov.astype(np.int16) * 0.85 + 12, 0, 255).astype(np.uint8)   # иная заливка/контраст
-        out = {}
+        mov = np.clip(ref.astype(np.int16) * 0.85 + 12, 0, 255).astype(np.uint8)
         for method in ('baseline', 'refined', 'adaptive'):
-            res = run_analysis(ref, mov, AnalysisParams(method=method), s, d)
-            out[method] = float(res.changes.astype(bool).mean())
-        for v in out.values():
-            self.assertTrue(0.0 <= v <= 1.0)
-        print('[CT-13] доля ложных изменений при изменении контраста:', {k: round(v, 4) for k, v in out.items()})
-        # Ограничение зафиксировано честно: при изменении контраста/заливки методы дают много ложных изменений.
-        # Устойчивость к иной символике (CT-13) в rc.3 — PARTIAL, см. REQUIREMENTS_MATRIX.
-        self.assertGreater(max(out.values()), 0.0)
+            raw = self._fp(ref, mov, s, d, method, 'none')
+            self.assertGreater(raw, 0.5, 'без нормализации методы принимают смену контраста за изменения (известное ограничение)')
+            for mode in ('robust', 'histogram'):
+                self.assertLess(self._fp(ref, mov, s, d, method, mode), 0.01)
+
+    def test_normalization_does_not_hide_real_change(self):
+        ref, mov, s, d = make_pair()
+        mov = np.clip(mov.astype(np.int16) * 0.85 + 12, 0, 255).astype(np.uint8)
+        res = run_analysis(ref, mov, AnalysisParams(photometric='robust'), s, d)
+        truth = np.zeros(ref.shape[:2], bool)
+        truth[75:125, 215:275] = True
+        self.assertGreater(res.changes[75:125, 215:275].mean(), 0.9)
+        self.assertEqual(object_metrics(res.changes.astype(bool), truth)['tp'], 1)
+
+    def test_channel_permutation_is_not_solved(self):
+        """Перестановка каналов (иная палитра): нормализация не помогает — фиксируем как ограничение, не скрываем."""
+        ref, _, s, d = make_pair()
+        mov = ref[..., ::-1].copy()
+        none = self._fp(ref, mov, s, d, 'baseline', 'none')
+        robust = self._fp(ref, mov, s, d, 'baseline', 'robust')
+        print(f'[CT-13] перестановка каналов: без нормализации {none:.3f}, robust {robust:.3f}')
+        self.assertGreater(robust, 0.0)
+
+    def test_invalid_mode_rejected(self):
+        with self.assertRaises(ValueError):
+            AnalysisParams(photometric='magic').validate()
 
 
 if __name__ == '__main__':

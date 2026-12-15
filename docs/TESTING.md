@@ -1,6 +1,6 @@
 # Тестирование
 
-Запуск: `python -m unittest discover -s tests -t .` (GUI-тесты — `QT_QPA_PLATFORM=offscreen`). Итог (Linux, Python 3.13): см. `results/tests_1.0.0-rc.3.txt`. Три теста QGIS запускаются отдельно в окружении QGIS: `python3.12 -m unittest tests.test_qgis` (Ubuntu 24.04, `apt install python3-qgis python3-gdal`). До работ (P4.6): 50 тестов, 47 пройдено, 3 пропущено.
+Запуск: `python -m unittest discover -s tests -t .` (GUI-тесты — `QT_QPA_PLATFORM=offscreen`). Итог (Linux, Python 3.13): см. `results/tests_1.0.0-rc.4.txt`. Три теста QGIS запускаются отдельно в окружении QGIS: `python3.12 -m unittest tests.test_qgis` (Ubuntu 24.04, `apt install python3-qgis python3-gdal`). До работ (P4.6): 50 тестов, 47 пройдено, 3 пропущено.
 
 ## Испытания CT-01 – CT-20 (формулировки v1.4 не менялись)
 

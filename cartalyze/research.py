@@ -42,6 +42,9 @@ EXPERIMENTS: dict[str, ExperimentSpec] = {s.key: s for s in (
                    'Сравнение метода matched с базовым при известной билинейной интерполяции.', '42'),
     ExperimentSpec('adaptive', 'Адаптивный метод (P4.5)', 'baseline, refined, matched, adaptive',
                    'Адаптивный порог по оценке остаточного шума; эталон только для оценки.', '42'),
+    ExperimentSpec('photometric', 'Яркость, контраст и палитра (CT-13)', 'нормализация none/robust/histogram × baseline/adaptive',
+                   'Доля ложных различий при глобальных изменениях яркости, контраста, канальной палитры и шуме на карте '
+                   'без реальных изменений. Точные аффинные модели — оптимистичный случай.', '1000 + номер повтора'),
     ExperimentSpec('refinement', 'Уточнение маски (P4.3)', 'baseline, refined',
                    'Подавление малых остаточных различий медианой и минимальной площадью.', '42'),
 )}
@@ -85,6 +88,37 @@ def _summ_iou(rows: list[list], method_col: int = 1, iou_col: int = 2) -> list[s
     return [f'Простое среднее IoU ({m}): {np.mean(v):.4f} по {len(v)} строкам таблицы (строки без IoU пропущены; не равно усреднению в отчёте P4.6)' for m, v in by.items()]
 
 
+def _photometric(repeats: int, cancel: CancelToken):
+    """Карта без реальных изменений + глобальное искажение; все найденные различия — ложные."""
+    from .analysis import AnalysisParams, run_analysis
+    from .demo import make_pair
+    ref, _, src, dst = make_pair()
+    scen = {
+        'контраст 0.85x+12': lambda a, g: np.clip(a.astype(np.int16) * 0.85 + 12, 0, 255).astype(np.uint8),
+        'яркость ×0.7': lambda a, g: (a * 0.7).astype(np.uint8),
+        'сдвиг яркости +25': lambda a, g: np.clip(a.astype(np.int16) + 25, 0, 255).astype(np.uint8),
+        'шум σ=6': lambda a, g: np.clip(a + g.normal(0, 6, a.shape), 0, 255).astype(np.uint8),
+        'перестановка каналов': lambda a, g: a[..., ::-1].copy(),
+    }
+    rows, report = [], []
+    for name, f in scen.items():
+        for rep in range(repeats):
+            seed = 1000 + rep
+            mov = f(ref, np.random.default_rng(seed))
+            for method in ('baseline', 'adaptive'):
+                for mode in ('none', 'robust', 'histogram'):
+                    cancel.check()
+                    t0 = time.perf_counter()
+                    r = run_analysis(ref, mov, AnalysisParams(method=method, photometric=mode), src, dst)
+                    fp = float(r.changes.astype(bool).mean())
+                    rows.append([name, method, mode, seed, fp, _fmt(time.perf_counter() - t0)])
+                    report.append({'scenario': name, 'method': method, 'photometric': mode, 'seed': seed, 'fp_fraction': fp})
+    cols = ['Сценарий', 'Метод', 'Нормализация', 'seed', 'Доля ложных различий', 'время, с']
+    for r in rows:
+        r[4] = round(r[4], 5)
+    return cols, rows, {'rows': report}
+
+
 def run_experiment(key: str, repeats: int = 3, cancel: CancelToken | None = None) -> ResearchResult:
     if key not in EXPERIMENTS:
         raise ValueError(f'Неизвестный эксперимент: {key}')
@@ -112,6 +146,14 @@ def run_experiment(key: str, repeats: int = 3, cancel: CancelToken | None = None
         summary = ([f'Сравнение движков на одной паре: IoU масок {c["change_mask_iou"]}, расхождение перекрытия '
                     f'{c["overlap_disagreement_pixels"]} пикс. Это один синтетический случай и не доказывает эквивалентность.']
                    if c else ['QGIS недоступен: сравнение движков не выполнялось.'])
+    elif key == 'photometric':
+        cols, rows, report = _photometric(repeats, cancel)
+        worst = {}
+        for r in rows:
+            worst.setdefault((r[1], r[2]), []).append(r[4])
+        summary = [f'{k[0]} / нормализация {k[1]}: средняя доля ложных различий {sum(v) / len(v) * 100:.2f} %'
+                   for k, v in worst.items()]
+        summary.append('Перестановка каналов нормализацией не исправляется и может ухудшаться: оформление карты — отдельная задача.')
     else:
         mod = importlib.import_module(f'cartalyze.{key}_experiment')
         report = mod.evaluate(repeats=repeats)

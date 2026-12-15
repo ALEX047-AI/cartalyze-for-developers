@@ -34,6 +34,18 @@ PATHS = {
     'vector': '<path d="M5 18L9 6l6 8 4-9"/><circle cx="5" cy="18" r="1.5"/><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="14" r="1.5"/><circle cx="19" cy="5" r="1.5"/>',
     'folder_recent': '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     'demo': '<path d="M8 5v14l11-7z"/>',
+    'single': '<rect x="4" y="5" width="16" height="14"/>',
+    'side': '<rect x="3" y="5" width="8" height="14"/><rect x="13" y="5" width="8" height="14"/>',
+    'overlay': '<rect x="3" y="5" width="12" height="12"/><rect x="9" y="9" width="12" height="12"/>',
+    'slider': '<rect x="4" y="5" width="16" height="14"/><path d="M12 3v18M9 10l-2 2 2 2M15 10l2 2-2 2"/>',
+    'changes': '<rect x="4" y="5" width="16" height="14"/><path d="M8 9h4v4H8zM14 12l3 3"/>',
+    'points': '<rect x="4" y="5" width="16" height="14"/><circle cx="9" cy="10" r="1.5"/><circle cx="15" cy="14" r="1.5"/><path d="M9 10l6 4"/>',
+    'engines': '<rect x="6" y="6" width="12" height="12"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3"/>',
+    'timeline': '<path d="M3 12h18M7 8v8M12 6v12M17 9v6"/>',
+    'results': '<path d="M4 5h16v14H4zM4 10h16M10 5v14"/>',
+    'messages': '<path d="M4 5h16v11H9l-4 3v-3H4z"/>',
+    'tasks': '<path d="M5 6l2 2 3-3M13 7h7M5 13l2 2 3-3M13 14h7M5 20h2M13 20h7"/>',
+    'play': '<path d="M8 5v14l11-7z"/>',
     'docs': '<path d="M5 3h10l4 4v14H5z"/><path d="M9 11h6M9 15h6M9 7h3"/>',
 }
 

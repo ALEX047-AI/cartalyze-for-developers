@@ -114,10 +114,15 @@ def parse_geojson(text: str, source: str | None = None, strict: bool = True) -> 
     return FeatureSet(features, crs, source, issues)
 
 
+MAX_GEOJSON_BYTES = 200 * 2**20       # защита от файлов, исчерпывающих память при разборе
+
+
 def load_geojson(path: str | Path, strict: bool = True) -> FeatureSet:
     p = Path(path)
     if not p.is_file():
         raise VectorError(f'Файл не найден: {p.name}')
+    if p.stat().st_size > MAX_GEOJSON_BYTES:
+        raise VectorError(f'Файл {p.name} слишком велик ({p.stat().st_size / 2**20:.0f} МиБ; предел {MAX_GEOJSON_BYTES // 2**20} МиБ)')
     try:
         text = p.read_text(encoding='utf-8')
     except (OSError, UnicodeDecodeError) as exc:

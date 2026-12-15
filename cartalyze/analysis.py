@@ -47,12 +47,16 @@ class AnalysisParams:
     reprojection_threshold: float = 3.0
     min_area: int = 9
     radius: int = 1
+    photometric: str = 'none'
 
     def validate(self) -> None:
         if self.registration not in REGISTRATIONS:
             raise ValueError(f'Режим регистрации: {REGISTRATIONS}')
         if self.method not in METHODS:
             raise ValueError(f'Метод сравнения: {METHODS}')
+        from .photometric import MODES as PHOTO_MODES
+        if self.photometric not in PHOTO_MODES:
+            raise ValueError(f'Нормализация яркости: {PHOTO_MODES}')
         if self.engine not in ENGINES:
             raise ValueError(f'Движок: {ENGINES}')
         if not np.isfinite(self.threshold) or not 0 <= self.threshold <= 255:
@@ -141,6 +145,10 @@ def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisPara
         raise ValueError(f'Для анализа нужно примерно {need / 2**30:.1f} ГиБ памяти (лимит {memory_limit / 2**30:.1f} ГиБ); '
                          'уменьшите растры: блочная обработка в этой версии не реализована')
     warnings: list[str] = []
+    if params.photometric != 'none':
+        from .photometric import normalize_to_reference
+        moving = normalize_to_reference(moving, reference, params.photometric)
+        warnings.append('Применена нормализация яркости/контраста; различия оформления (знаки, шрифты) она не устраняет')
     started = time.perf_counter()
     tracemalloc.start()
     try:

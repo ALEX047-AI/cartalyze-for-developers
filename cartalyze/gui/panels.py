@@ -33,6 +33,7 @@ from ..project import ROLES, Project
 from .icons import icon
 
 ROLE_TITLES = {'reference': 'Эталон', 'moving': 'Совмещаемая', 'truth': 'Эталон изменений', 'dem': 'Модель высот (DEM)', 'other': 'Прочее'}
+ROLE_SHORT = {'reference': 'Эталон', 'moving': 'Совмещ.', 'truth': 'Истина', 'dem': 'DEM', 'other': '—'}
 METHOD_TITLES = {'baseline': 'Базовый', 'refined': 'Уточнённый (P4.3)',
                  'matched': 'Компенсация интерполяции (P4.4, эксперим.)',
                  'adaptive': 'Адаптивный (P4.5, эксперим.)'}
@@ -60,7 +61,11 @@ class LayerPanel(QWidget):
         self.tree.setHeaderLabels(['Слой', 'Роль'])
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+        self.tree.header().resizeSection(1, 64)
+        self.tree.setRootIsDecorated(False)
+        self.tree.setIndentation(0)
+        self.tree.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.tree.itemChanged.connect(self._item_changed)
         self.tree.itemSelectionChanged.connect(self._selection_changed)
         self.role = QComboBox()
@@ -104,7 +109,7 @@ class LayerPanel(QWidget):
         self.tree.clear()
         for layer in self.project.layers:
             it = QTreeWidgetItem([layer.name + ('' if layer.exists() else '  (нет файла)'),
-                                  ROLE_TITLES[layer.role]])
+                                  ROLE_SHORT[layer.role]])
             it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             it.setCheckState(0, Qt.CheckState.Checked if layer.visible else Qt.CheckState.Unchecked)
             it.setData(0, Qt.ItemDataRole.UserRole, layer.id)
@@ -168,7 +173,7 @@ class RegistrationPanel(QWidget):
     points_changed = Signal()
     pick_toggled = Signal(bool)
 
-    COLS = ['Тип', 'Совм. X', 'Совм. Y', 'Эталон X', 'Эталон Y']
+    COLS = ['Тип', 'Совм. X', 'Совм. Y', 'Эт. X', 'Эт. Y', 'Ошибка']
 
     def __init__(self, project: Project, parent=None) -> None:
         super().__init__(parent)
@@ -191,6 +196,8 @@ class RegistrationPanel(QWidget):
         self.table = QTableWidget(0, len(self.COLS))
         self.table.setHorizontalHeaderLabels(self.COLS)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeaderItem(5).setToolTip('Ошибка пары в пикселях: для основных — подгонка, для контрольных — независимая')
         self.table.cellChanged.connect(self._cell_changed)
         self.delete = QPushButton('Удалить выбранные')
         self.delete.clicked.connect(self.delete_selected)
@@ -231,6 +238,30 @@ class RegistrationPanel(QWidget):
         self.table.setItem(r, 0, it)
         for c, v in enumerate([*a, *b], 1):
             self.table.setItem(r, c, QTableWidgetItem(f'{v:.2f}'))
+        res = QTableWidgetItem('—')
+        res.setFlags(res.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.table.setItem(r, 5, res)
+
+    def show_residuals(self, matrix) -> None:
+        """Ошибка каждой пары после последнего анализа: расстояние между образом точки и эталонной точкой.
+        Для «основных» пар это ошибка подгонки (не оценка точности), для «контрольных» — независимая ошибка."""
+        import numpy as np
+
+        from ..analysis import map_points
+        if matrix is None or not self.table.rowCount():
+            return
+        self.table.blockSignals(True)
+        for r in range(self.table.rowCount()):
+            try:
+                v = [float(self.table.item(r, c).text().replace(',', '.')) for c in range(1, 5)]
+            except (ValueError, AttributeError):
+                continue
+            err = float(np.hypot(*(map_points([v[:2]], matrix)[0] - np.asarray(v[2:]))))
+            self.table.item(r, 5).setText(f'{err:.3f}')
+            independent = self.table.item(r, 0).text() == 'контрольная'
+            self.table.item(r, 5).setToolTip('контрольная пара: независимая ошибка' if independent
+                                             else 'основная пара: ошибка подгонки, не оценка точности')
+        self.table.blockSignals(False)
 
     def collect(self):
         main_s, main_t, val_s, val_t = [], [], [], []
@@ -306,6 +337,12 @@ class ComparisonPanel(QWidget):
         self.threshold = QDoubleSpinBox()
         self.threshold.setRange(0, 255)
         self.threshold.setValue(project.params.threshold)
+        self.photometric = QComboBox()
+        for key, title in (('none', 'Нет (как в прежних версиях)'), ('robust', 'Яркость/контраст (робастная)'),
+                           ('histogram', 'Сопоставление гистограмм')):
+            self.photometric.addItem(title, key)
+        self.photometric.setToolTip('Выравнивает глобальные различия яркости и контраста карт (CT-13). '
+                                    'Различия оформления — знаки, шрифты, палитра — не устраняются.')
         self.note = QLabel('')
         self.note.setObjectName('muted')
         self.note.setWordWrap(True)
@@ -335,6 +372,7 @@ class ComparisonPanel(QWidget):
         form = QFormLayout()
         form.addRow('Метод', self.method)
         form.addRow('Порог (0–255)', self.threshold)
+        form.addRow('Нормализация', self.photometric)
         lay = QVBoxLayout(self)
         lay.addLayout(form)
         lay.addWidget(self.note)
@@ -404,6 +442,67 @@ class ComparisonPanel(QWidget):
         self.output.setPlainText('\n'.join(lines))
 
 
+class ResearchChart(QWidget):
+    """Столбчатая диаграмма среднего значения главной метрики по методам — только по реальному результату."""
+
+    PREFERRED = ('IoU', 'Доля ложных различий', 'медиана, с')
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setMinimumHeight(150)
+        self.bars: list[tuple[str, float]] = []
+        self.metric_title = ''
+        self.theme = 'dark'
+
+    def clear(self) -> None:
+        self.bars, self.metric_title = [], ''
+        self.update()
+
+    def set_result(self, result) -> None:
+        cols = result.columns
+        mi = next((i for p in self.PREFERRED for i, c in enumerate(cols) if c == p), None)
+        if mi is None:
+            self.clear()
+            return
+        keys = [i for i, c in enumerate(cols) if c in ('Метод', 'Движок', 'Нормализация')]
+        groups: dict[str, list[float]] = {}
+        for row in result.rows:
+            try:
+                v = float(row[mi])
+            except (TypeError, ValueError):
+                continue
+            groups.setdefault(' / '.join(str(row[k]) for k in keys) or 'все', []).append(v)
+        self.bars = [(k, sum(v) / len(v)) for k, v in groups.items()]
+        self.metric_title = f'{cols[mi]} (среднее по строкам таблицы)'
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        from PySide6.QtCore import QRectF
+        from PySide6.QtGui import QColor, QPainter
+
+        from .theme import PALETTES
+        pal = PALETTES[self.theme]
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width(), self.height()
+        p.setPen(QColor(pal['dim']))
+        if not self.bars:
+            p.drawText(QRectF(0, 0, w, h), Qt.AlignmentFlag.AlignCenter, 'График появится после выполнения эксперимента')
+            return
+        p.drawText(QRectF(8, 2, w - 16, 16), Qt.AlignmentFlag.AlignLeft, self.metric_title)
+        top = max(v for _, v in self.bars) or 1.0
+        n = len(self.bars)
+        slot = (w - 16) / n
+        for i, (label, v) in enumerate(self.bars):
+            bh = (h - 52) * v / top
+            x = 8 + i * slot + slot * 0.15
+            p.fillRect(QRectF(x, h - 28 - bh, slot * 0.7, bh), QColor(pal['accent']))
+            p.setPen(QColor(pal['text']))
+            p.drawText(QRectF(x - slot * 0.15, h - 28 - bh - 14, slot, 14), Qt.AlignmentFlag.AlignCenter, f'{v:.3g}')
+            p.setPen(QColor(pal['dim']))
+            p.drawText(QRectF(8 + i * slot, h - 26, slot, 24), Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap, label)
+
+
 class ResearchPanel(QWidget):
     run_requested = Signal(str)
     cancel_requested = Signal()
@@ -448,14 +547,21 @@ class ResearchPanel(QWidget):
         form = QFormLayout()
         form.addRow('Эксперимент', self.which)
         form.addRow('Повторов', self.repeats)
-        lay = QVBoxLayout(self)
-        lay.addLayout(form)
-        lay.addWidget(self.desc)
-        lay.addLayout(hbox(self.run, self.cancel))
-        lay.addWidget(self.header)
-        lay.addWidget(self.table, 1)
-        lay.addWidget(self.summary)
-        lay.addWidget(self.export)
+        self.chart = ResearchChart()
+        self.summary.setMaximumHeight(16777215)
+        left = QVBoxLayout()                       # слева — настройка и пояснения, справа — таблица и график
+        left.addLayout(form)
+        left.addWidget(self.desc)
+        left.addLayout(hbox(self.run, self.cancel))
+        left.addWidget(self.header)
+        left.addWidget(self.summary, 1)
+        left.addWidget(self.export)
+        right = QVBoxLayout()
+        right.addWidget(self.table, 3)
+        right.addWidget(self.chart, 2)
+        lay = QHBoxLayout(self)
+        lay.addLayout(left, 2)
+        lay.addLayout(right, 5)
         self._describe()
 
     def _describe(self) -> None:
@@ -490,6 +596,7 @@ class ResearchPanel(QWidget):
                 self.table.setItem(r, c, QTableWidgetItem('—' if v is None else str(v)))
         self.table.resizeColumnsToContents()
         self.summary.setPlainText('\n'.join(result.summary) + '\n' + result.meta['reproducibility'])
+        self.chart.set_result(result)
         self.export.setEnabled(True)
 
 
@@ -611,3 +718,55 @@ class AnnotationPanel(QWidget):
         self.export.setCurrentIndex(0)
         if fmt:
             self.export_requested.emit(fmt)
+
+
+class EnginesPanel(QWidget):
+    """Фактическое состояние вычислительных движков; выбор движка синхронизирован с вкладкой регистрации."""
+    engine_selected = Signal(str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.native = QLabel('')
+        self.qgis = QLabel('')
+        for w in (self.native, self.qgis):
+            w.setWordWrap(True)
+        self.use_native = QPushButton('Использовать Native')
+        self.use_qgis = QPushButton('Использовать QGIS/GDAL')
+        self.use_native.clicked.connect(lambda: self.engine_selected.emit('native'))
+        self.use_qgis.clicked.connect(lambda: self.engine_selected.emit('qgis'))
+        self.note = QLabel('Движки независимы: Native — OpenCV/NumPy; QGIS/GDAL — GDAL-деформация. '
+                           'QGIS не входит в переносимую сборку и подключается из установленной среды QGIS. '
+                           'Результаты двух движков не объявляются эквивалентными без отдельного сравнения.')
+        self.note.setWordWrap(True)
+        self.note.setObjectName('muted')
+        lay = QVBoxLayout(self)
+        for title, w, b in (('NATIVE', self.native, self.use_native), ('QGIS / GDAL', self.qgis, self.use_qgis)):
+            h = QLabel(title)
+            h.setObjectName('kv')
+            lay.addWidget(h)
+            lay.addWidget(w)
+            lay.addWidget(b)
+        lay.addWidget(self.note)
+        lay.addStretch(1)
+        self.refresh('native')
+
+    def refresh(self, active: str) -> None:
+        import cv2
+        import numpy
+        status = engine_status()
+        self.native.setText(f'Доступен. OpenCV {cv2.__version__}, NumPy {numpy.__version__}.'
+                            + ('  Активный.' if active == 'native' else ''))
+        q = status['qgis']
+        if q['available']:
+            try:
+                from osgeo import gdal
+                from qgis.core import Qgis
+                ver = f'QGIS {Qgis.version()}, GDAL {gdal.__version__}'
+            except Exception:            # noqa: BLE001 — версия необязательна
+                ver = 'версия не определена'
+            self.qgis.setText(f'Доступен. {ver}.' + ('  Активный.' if active == 'qgis' else ''))
+        else:
+            self.qgis.setText(f'Недоступен: {q["reason"]} Native продолжает работать без QGIS.')
+        self.use_qgis.setEnabled(q['available'])
+        self.use_native.setEnabled(active != 'native')
+        self.use_qgis.setEnabled(q['available'] and active != 'qgis')
