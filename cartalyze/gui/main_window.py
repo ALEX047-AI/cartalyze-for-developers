@@ -41,6 +41,17 @@ from ..export import EXPORT_EXT, ExportError, export_result, export_rois
 from ..geo import GeoError, GeoRef, distance_m, parse_crs
 from ..io_raster import RasterData, to_rgb_u8
 from ..project import PROJECT_SUFFIX, Project, ProjectError
+from ..project_ops import (
+    UndoStack,
+    autosave,
+    export_archive,
+    import_archive,
+    load_recovered,
+    recovery_candidates,
+    save_with_backup,
+    snapshot,
+)
+from .ai_center import AICenter
 from .bottom import BottomPanel
 from .dialogs import AboutDialog, AssistantSettingsDialog
 from .icons import icon, logo_pixmap
@@ -54,6 +65,7 @@ from .panels import (
     ResearchPanel,
 )
 from .preview3d_widget import Preview3DWidget
+from .studios import BatchStudio, EpochsStudio, ObjectsStudio, SourceCatalogDialog, StatsStudio, TileSourceDialog
 from .theme import PALETTES, stylesheet
 from .viewer import MapView
 from .workers import TaskThread
@@ -165,12 +177,34 @@ class MainWindow(QMainWindow):
         self.preview3d = Preview3DWidget()
         self.tabs.addTab(self.preview3d, '3D (базовый просмотр)')
         self.tabs.addTab(self.research, 'Исследования')
+        # 2.0: новые рабочие пространства (вкладки 4..8)
+        self.objects_studio = ObjectsStudio(self.project)
+        self.epochs_studio = EpochsStudio(self.project)
+        self.stats_studio = StatsStudio(self.project)
+        self.ai_center = AICenter(self.project, self.settings, confirm=lambda m: self.confirm_bridge.ask(m))
+        self.batch_studio = BatchStudio()
+        for page, title in ((self.objects_studio, 'Объекты'), (self.epochs_studio, 'Эпохи'),
+                            (self.stats_studio, 'Статистика'), (self.ai_center, 'AI Center'),
+                            (self.batch_studio, 'Пакет')):
+            self.tabs.addTab(page, title)
+            page.log.connect(self.log)
+        self.objects_studio.changed.connect(self._mark)
+        self.epochs_studio.changed.connect(self._mark)
+        self.ai_center.project_changed.connect(self._ai_changed_project)
+        self.undo_stack = UndoStack()
+        self._snap = None
+        self._restoring = False
+        self.autosave_timer = QTimer(self)
+        self.autosave_timer.setInterval(120_000)
+        self.autosave_timer.timeout.connect(self._autosave)
+        self.autosave_timer.start()
         self.tabs.tabBar().hide()                       # навигация — верхняя панель рабочих пространств (nav)
         self.tabs.currentChanged.connect(self._tab_changed)
         self.nav = QTabBar()
         self.nav.setExpanding(False)
         self.nav.setDrawBase(False)
-        for title in ('Карта', '3D Studio', 'Research Studio'):
+        for title in ('Карта', '3D Studio', 'Research Studio', 'Объекты', 'Эпохи', 'Статистика', 'AI Center',
+                      'Пакет'):
             self.nav.addTab(title)
         self.nav.currentChanged.connect(self._nav_changed)
         self.view_mode = 'side'
@@ -375,6 +409,7 @@ class MainWindow(QMainWindow):
         if dlg.exec():
             self.apply_theme(dlg.theme())
             self.settings.setValue('engine_default', dlg.engine())
+            self.settings.setValue('memory_limit_gib', dlg.memory_limit_gib())
             self.registration.engine.setCurrentIndex(max(0, self.registration.engine.findData(dlg.engine())))
         if dlg.assistant_requested:
             self.assistant_settings()
@@ -416,9 +451,13 @@ class MainWindow(QMainWindow):
         self.act_save = self._act(f, 'Сохранить', self.save_project, QKeySequence.StandardKey.Save)
         self._act(f, 'Сохранить как…', self.save_project_as, QKeySequence('Ctrl+Shift+S'))
         self._act(f, 'Сохранить с копиями данных…', lambda: self.save_project_as(True))
+        self._act(f, 'Экспорт переносимого архива (.czpkg)…', self.export_archive_clicked)
+        self._act(f, 'Открыть переносимый архив…', self.import_archive_clicked)
+        self._act(f, 'Восстановить после сбоя…', self.recover_clicked)
         f.addSeparator()
         self._act(f, 'Импорт карты…', self.import_raster)
         self._act(f, 'Импорт GeoJSON…', self.import_vector)
+        self._act(f, 'Импорт векторов (SHP, GPKG, KML, CSV)…', self.import_vector_any)
         self.export_menu = f.addMenu('Экспорт результата')
         for fmt, title in (('png', 'Изображение PNG'), ('jpeg', 'Изображение JPEG'), ('geotiff', 'GeoTIFF'),
                            ('geojson', 'GeoJSON (требуется геопривязка)'), ('csv', 'Таблица CSV'),
@@ -427,6 +466,9 @@ class MainWindow(QMainWindow):
         f.addSeparator()
         self._act(f, 'Стартовое окно', self.close_project_to_start)
         self._act(f, 'Выход', self.close, QKeySequence.StandardKey.Quit)
+        e = mb.addMenu('Правка')
+        self.act_undo = self._act(e, 'Отменить', self.undo_clicked, QKeySequence.StandardKey.Undo)
+        self.act_redo = self._act(e, 'Повторить', self.redo_clicked, QKeySequence.StandardKey.Redo)
         v = mb.addMenu('Вид')
         self._act(v, 'Тёмная тема', lambda: self.apply_theme('dark'))
         self._act(v, 'Светлая тема', lambda: self.apply_theme('light'))
@@ -441,6 +483,11 @@ class MainWindow(QMainWindow):
         self._act(v, 'Панель параметров', lambda: self._toggle_dock(self._docks[1]))
         self._act(v, 'Нижняя панель', lambda: self._toggle_dock(self.bottom_dock))
         self._act(v, 'Показать/скрыть помощника', lambda: self._toggle_dock(self.assist_dock))
+        d = mb.addMenu('Данные')
+        self._act(d, 'Импорт карты…', self.import_raster)
+        self._act(d, 'Импорт векторов (GeoJSON, SHP, GPKG, KML, CSV)…', self.import_vector_any)
+        self._act(d, 'Каталог источников…', lambda: SourceCatalogDialog(self.project, self).exec())
+        self._act(d, 'Сетевая карта (XYZ/WMS/WMTS)…', self.network_map_clicked)
         m = mb.addMenu('Карты')
         self._act(m, 'Импортировать карту…', self.import_raster)
         self._act(m, 'Ручная регистрация', lambda: self._open_side(0))
@@ -452,10 +499,15 @@ class MainWindow(QMainWindow):
         self._act(a, 'Параметры сравнения', lambda: self._open_side(1))
         self._act(a, 'Области интереса и заметки', lambda: self._open_side(2))
         self._act(a, 'Research Studio', lambda: self.nav.setCurrentIndex(2))
+        self._act(a, 'Объекты и редактор разметки', lambda: self.nav.setCurrentIndex(3))
+        self._act(a, 'Эпохи и трекинг', lambda: self.nav.setCurrentIndex(4))
+        self._act(a, 'Статистика', lambda: self.nav.setCurrentIndex(5))
+        self._act(a, 'Пакетная обработка', lambda: self.nav.setCurrentIndex(7))
         t = mb.addMenu('Инструменты')
         self._act(t, 'Движки Native / QGIS', lambda: self._open_side(3))
         self._act(t, 'Временная шкала', lambda: self._open_bottom(2))
-        self._act(t, 'Настройки помощника…', self.assistant_settings)
+        self._act(t, 'AI Center', lambda: self.nav.setCurrentIndex(6))
+        self._act(t, 'Настройки помощника (RC.4)…', self.assistant_settings)
         h = mb.addMenu('Справка')
         self._act(h, 'Документация', self.open_docs)
         self._act(h, 'О программе', lambda: AboutDialog(self).exec())
@@ -729,11 +781,11 @@ class MainWindow(QMainWindow):
             self.progress.setRange(0, 0)
 
     # ---- рабочие пространства, режимы вида, журнал --------------------------
-    PAGE_FOR_NAV = {0: None, 1: 2, 2: 3}
+    PAGE_FOR_NAV = {0: None, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 8}
 
     def _nav_changed(self, index: int) -> None:
         # Research Studio занимает всё рабочее поле: боковые панели и сводка скрываются, затем возвращаются
-        full = index == 2
+        full = index >= 2
         if full and not getattr(self, '_docks_saved', None):
             self._docks_saved = [(d, d.isVisible()) for d in (*self._docks, self.bottom_dock)]
             for d, _vis in self._docks_saved:
@@ -849,6 +901,8 @@ class MainWindow(QMainWindow):
         self.bottom.set_theme(name)
         self.research.chart.theme = name
         self.research.chart.update()
+        self.epochs_studio.chart.theme = name
+        self.epochs_studio.chart.update()
         for v in (self.view_ref, self.view_mov, self.view_res):
             v.setBackgroundBrush(QColor(pal['map_bg']))
 
@@ -876,7 +930,195 @@ class MainWindow(QMainWindow):
         self.refresh_project_info()
         self.engines.refresh(self.project.params.engine)
         self.refresh_views()
+        for page in (self.objects_studio, self.epochs_studio, self.stats_studio, self.ai_center):
+            page.set_project(self.project)
+        if not self._restoring:
+            self.undo_stack.clear()
+        self._snap = snapshot(self.project)
+        self._sync_undo()
         self.update_title()
+
+    # ---- 2.0: Undo/Redo, автосохранение, архив, восстановление, импорт векторов, сеть ---------
+    def _record(self, label: str) -> None:
+        if self._restoring or self._snap is None:
+            return
+        self.undo_stack.push(label, self._snap)
+        self._snap = snapshot(self.project)
+        self._sync_undo()
+
+    def _sync_undo(self) -> None:
+        if hasattr(self, 'act_undo'):
+            self.act_undo.setEnabled(self.undo_stack.can_undo())
+            self.act_redo.setEnabled(self.undo_stack.can_redo())
+            self.act_undo.setText('Отменить: ' + self.undo_stack.undo_label() if self.undo_stack.can_undo() else 'Отменить')
+            self.act_redo.setText('Повторить: ' + self.undo_stack.redo_label() if self.undo_stack.can_redo() else 'Повторить')
+
+    def undo_clicked(self) -> None:
+        if not self.undo_stack.can_undo():
+            return
+        label = self.undo_stack.undo(self.project)
+        self._after_restore(f'Отменено: {label}')
+
+    def redo_clicked(self) -> None:
+        if not self.undo_stack.can_redo():
+            return
+        label = self.undo_stack.redo(self.project)
+        self._after_restore(f'Повторено: {label}')
+
+    def _after_restore(self, text: str) -> None:
+        self._restoring = True
+        try:
+            self._rebuild_project_state()
+        finally:
+            self._restoring = False
+        self._snap = snapshot(self.project)
+        self._sync_undo()
+        self.log('info', text)
+
+    def _autosave_dir(self) -> Path:
+        base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation) or str(Path.home())
+        return Path(base) / 'autosave'
+
+    def _autosave(self) -> None:
+        if not self.project.dirty or not self.project.layers:
+            return
+        try:
+            path = autosave(self.project, self._autosave_dir())
+            if path is not None:
+                self.state_label.setText(f'Автосохранение: {path.name}')
+        except (OSError, ValueError) as exc:
+            self.log('warn', f'Автосохранение не выполнено: {exc}')
+
+    def export_archive_clicked(self) -> None:
+        if self.project.path is None and not self.save_project_as():
+            return
+        path, _ = QFileDialog.getSaveFileName(self, 'Переносимый архив', self.project.path.stem + '.czpkg',
+                                              'Архив Cartalyze (*.czpkg)')
+        if not path:
+            return
+        try:
+            out = export_archive(self.project, path, overwrite=Path(path).exists())
+        except (ProjectError, OSError) as exc:
+            QMessageBox.warning(self, 'Архив', str(exc))
+            return
+        self.log('info', f'Переносимый архив сохранён: {out.name}')
+
+    def import_archive_clicked(self) -> None:
+        if not self.confirm_discard():
+            return
+        path, _ = QFileDialog.getOpenFileName(self, 'Открыть архив', '', 'Архив Cartalyze (*.czpkg)')
+        if not path:
+            return
+        dest = QFileDialog.getExistingDirectory(self, 'Пустой каталог для распаковки')
+        if not dest:
+            return
+        try:
+            proj = import_archive(path, Path(dest) / Path(path).stem)
+        except (ProjectError, OSError) as exc:
+            QMessageBox.warning(self, 'Архив', str(exc))
+            return
+        self.project = proj
+        self._remember(proj.path)
+        self._rebuild_project_state()
+        self._enter_workspace()
+
+    def recover_clicked(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, 'Проект для восстановления', '',
+                                              f'Проект Cartalyze (*{PROJECT_SUFFIX})')
+        if not path:
+            return
+        cand = recovery_candidates(path)
+        try:
+            proj = load_recovered(path)
+        except ProjectError as exc:
+            QMessageBox.warning(self, 'Восстановление', str(exc))
+            return
+        self.project = proj
+        self._rebuild_project_state()
+        self._enter_workspace()
+        src = 'исходный файл' if cand['project_ok'] else ('автосохранение' if cand['autosave'] else 'резервная копия')
+        QMessageBox.information(self, 'Восстановление', f'Проект открыт ({src}). Проверьте данные и сохраните его.')
+
+    def _ai_changed_project(self) -> None:
+        self.comparison.refresh_history()
+        self.annotations.refresh()
+        self.refresh_shapes()
+        self.update_title()
+
+    def import_vector_any(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, 'Импорт векторных данных', '',
+                                              'Векторы (*.geojson *.json *.shp *.gpkg *.kml *.csv)')
+        if not path:
+            return
+        p = Path(path)
+        if p.suffix.lower() in ('.geojson', '.json'):
+            self._import(path)
+            return
+        from ..io_adapters import load_vector, save_vector
+        try:
+            fs = load_vector(p)
+            base = (self.project.path.parent / (self.project.path.stem + '_data') if self.project.path
+                    else self._autosave_dir().parent / 'converted')
+            base.mkdir(parents=True, exist_ok=True)
+            out = base / (p.stem + '.converted.geojson')
+            warn = save_vector(out, fs, overwrite=True)
+        except Exception as exc:  # noqa: BLE001 — ошибка формата показывается пользователю
+            QMessageBox.warning(self, 'Импорт', str(exc))
+            return
+        layer = self.project.add_layer(out, p.stem, 'other')
+        layer.info['converted_from'] = {'name': p.name, 'format': p.suffix.lower().lstrip('.')}
+        if warn:
+            self.log('warn', 'Импорт векторов: ' + '; '.join(map(str, warn))[:300])
+        if fs.crs is None:
+            self.log('warn', f'{p.name}: CRS не задана — измерения только в условных единицах')
+        self.log('info', f'Импортирован {p.name} → GeoJSON-копия (исходный файл не изменён)')
+        self.layers.refresh()
+        self._layers_changed()
+
+    def network_map_clicked(self) -> None:
+        dlg = TileSourceDialog(self)
+        if not dlg.exec():
+            return
+        from ..tiles import TileClient, TileError, TileSource
+        try:
+            v = dlg.values()
+            src = TileSource(name='Сетевая карта', kind=v['kind'], url_template=v['url'],
+                             attribution=v['attribution'], license=v['license'], allowed_cache=v['cache'],
+                             layer=v['layer'])
+            client = TileClient(src, cache_dir=self._autosave_dir().parent / 'tile_cache' if v['cache'] else None)
+        except (TileError, ValueError, TypeError) as exc:
+            QMessageBox.warning(self, 'Сетевая карта', f'Источник отклонён: {exc}')
+            return
+
+        def job(token, progress):
+            progress(0.1, 'Загрузка тайлов')
+            return client.mosaic(*v['bbox'], v['zoom'], cancel=token)
+
+        def done(mosaic: dict) -> None:
+            from ..io_raster import save_geotiff
+            img = mosaic['image']
+            minx, miny, maxx, maxy = mosaic['bounds']
+            geo = GeoRef.from_bounds(minx, miny, maxx, maxy, img.shape[1], img.shape[0], mosaic['crs'])
+            base = (self.project.path.parent / (self.project.path.stem + '_data') if self.project.path
+                    else self._autosave_dir().parent / 'tiles')
+            base.mkdir(parents=True, exist_ok=True)
+            out = base / f'network_map_z{mosaic["zoom"]}.tif'
+            save_geotiff(out, img, geo)
+            layer = self.project.add_layer(out, f'Сетевая карта · {v["attribution"][:40]}', 'other')
+            layer.info['attribution'] = v['attribution']
+            layer.info['license'] = v['license']
+            layer.info['network'] = mosaic['metadata']
+            if mosaic['errors']:
+                self.log('warn', f'Сетевая карта: ошибок тайлов {len(mosaic["errors"])}')
+            self.log('info', f'Сетевая карта загружена: тайлов {mosaic["tiles"]}; атрибуция: {v["attribution"]}')
+            self.layers.refresh()
+            self._layers_changed()
+
+        self.net_thread = TaskThread(job, self)
+        self.net_thread.succeeded.connect(done)
+        self.net_thread.failed.connect(lambda m: QMessageBox.warning(
+            self, 'Сетевая карта', f'Загрузка не выполнена: {m}. Остальные функции работают без сети.'))
+        self.net_thread.start()
 
     def update_title(self) -> None:
         name = self.project.path.name if self.project.path else self.project.name
@@ -887,11 +1129,13 @@ class MainWindow(QMainWindow):
         self.update_title()
 
     def _layers_changed(self) -> None:
+        self._record('Слои')
         self._enter_workspace()
         self.refresh_views()
         self.update_title()
 
     def _points_changed(self) -> None:
+        self._record('Контрольные точки')
         self.refresh_markers()
         self.update_title()
 
@@ -994,6 +1238,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(text, 15000)
 
     def _annotations_changed(self) -> None:
+        self._record('Аннотации')
         self.refresh_objects()
         self.annotations.refresh()
         self.refresh_shapes()
@@ -1054,7 +1299,8 @@ class MainWindow(QMainWindow):
 
     def _tab_changed(self, index: int) -> None:
         self.nav.blockSignals(True)
-        self.nav.setCurrentIndex({0: 0, 1: 0, 2: 1, 3: 2}.get(index, 0))
+        page_to_nav = {v: k for k, v in self.PAGE_FOR_NAV.items() if v is not None}   # страницы 0/1 — «Карта»
+        self.nav.setCurrentIndex(page_to_nav.get(index, 0))
         self.nav.blockSignals(False)
         if self.tabs.widget(index) is self.preview3d:
             self.update_3d()
@@ -1183,7 +1429,7 @@ class MainWindow(QMainWindow):
 
     def _save(self, path: Path, consolidate: bool = False) -> bool:
         try:
-            self.project.save(path, consolidate)
+            save_with_backup(self.project, path, consolidate)
         except (ProjectError, OSError) as exc:
             QMessageBox.critical(self, 'Сохранение', str(exc))
             return False
@@ -1229,31 +1475,21 @@ class MainWindow(QMainWindow):
             self._import(p)
 
     def make_demo(self) -> None:
-        """Демонстрационный проект: синтетические карты с условной привязкой (UTM 37N) и синтетическая DEM."""
+        """Демонстрационный проект 2.0: три эпохи (1950/1975/2000), DEM, векторы, эталоны — СИНТЕТИКА."""
         if not self.confirm_discard():
             return
-        from ..demo import make_dem, make_pair
-        from ..io_raster import save_geotiff
+        from ..demo_project import build_demo_project
         base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation) or str(Path.home())
-        out = Path(base) / 'cartalyze_demo'
         try:
-            out.mkdir(parents=True, exist_ok=True)
-            ref, mov, src, dst = make_pair()
-            h, w = ref.shape[:2]
-            geo = GeoRef.from_bounds(500000.0, 6000000.0, 500000.0 + 4.0 * w, 6000000.0 + 4.0 * h, w, h, 'EPSG:32637')
-            save_geotiff(out / 'demo_reference.tif', ref, geo)
-            save_geotiff(out / 'demo_moving.tif', mov, geo)
-            save_geotiff(out / 'demo_dem.tif', make_dem(h, w), geo)
-        except OSError as exc:
-            QMessageBox.critical(self, 'Демонстрационный проект', f'Не удалось записать файлы: {exc}')
+            proj = build_demo_project(Path(base) / 'Cartalyze Demo 2.0')
+        except (OSError, ProjectError, ValueError) as exc:
+            QMessageBox.critical(self, 'Демонстрационный проект', f'Не удалось создать проект: {exc}')
             return
-        self.project = Project('Демонстрация (синтетические данные)')
-        self.project.add_layer(out / 'demo_reference.tif', 'Эталон', 'reference')
-        self.project.add_layer(out / 'demo_moving.tif', 'Совмещаемая', 'moving')
-        self.project.add_layer(out / 'demo_dem.tif', 'Модель высот (синтетическая)', 'dem')
-        self.project.set_points(src.tolist(), dst.tolist())
+        self.project = proj
+        self._remember(proj.path)
         self._rebuild_project_state()
         self._enter_workspace()
+        self.log('info', 'Открыт демонстрационный проект (синтетические данные, см. LICENSE_DATA.txt)')
 
     # ---- анализ ---------------------------------------------------------
     def current_params(self) -> AnalysisParams:

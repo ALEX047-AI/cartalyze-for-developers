@@ -101,7 +101,7 @@ class DesignTests(GuiBase):
         w._pick_toggled(True, 'measure')
         w._ref_clicked(0, 0)
         w._ref_clicked(100, 0)
-        self.assertIn('400', w.statusBar().currentMessage().replace(' ', ''))   # 100 px * 4 м
+        self.assertIn('500', w.statusBar().currentMessage().replace(' ', ''))   # 100 px * 5 м (демо 2.0: 5 м/пикс)
         w.tabs.setCurrentIndex(2)
         self.assertTrue(w.preview3d.has_relief() if hasattr(w.preview3d, 'has_relief') else True)
 

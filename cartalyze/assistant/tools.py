@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import __version__
-from ..analysis import AnalysisParams, engine_status, run_analysis
+from ..analysis import METHODS, AnalysisParams, engine_status, run_analysis
 from ..benchmark import benchmark
 from ..demo import make_pair
 from ..export import export_result
@@ -235,7 +235,7 @@ def build_registry() -> dict[str, Tool]:
              _obj({'mode': {'type': 'string', 'enum': ['orb', 'sift']}}, ['mode']), _t_registration),
         Tool('run_comparison', 'Регистрация и сравнение слоёв reference/moving.',
              _obj({'registration': {'type': 'string', 'enum': ['manual', 'orb', 'sift']},
-                   'method': {'type': 'string', 'enum': ['baseline', 'refined', 'matched', 'adaptive']},
+                   'method': {'type': 'string', 'enum': list(METHODS)},
                    'threshold': {'type': 'number', 'minimum': 0, 'maximum': 255}}), _t_compare),
         Tool('compute_metrics', 'Метрики результата относительно слоя-эталона изменений.',
              _obj({'truth_layer_id': LAYER_ID}, ['truth_layer_id']), _t_metrics),

@@ -1,0 +1,27 @@
+# Сверка Native и QGIS (CT-35). Только ручной запуск в контейнере QGIS.
+name: QGIS tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qgis-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qgis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: qgis/qgis:release-3_40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Зависимости
+        run: python3 -m pip install --break-system-packages -r requirements.txt
+      - name: Тесты QGIS-исполнителя
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python3 -m unittest tests.test_qgis_runner -v

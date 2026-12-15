@@ -1,0 +1,29 @@
+# Проверки безопасности: секреты в дереве, аудит зависимостей. Только ручной запуск.
+name: Security
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Аудит зависимостей
+        run: |
+          python -m pip install pip-audit
+          pip-audit -r requirements-gui.txt
+      - name: Поиск ключей в дереве
+        run: |
+          ! grep -rEn --exclude-dir=.git '(sk-[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY)' .

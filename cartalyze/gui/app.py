@@ -1,4 +1,8 @@
-"""Точка входа GUI: ``python -m cartalyze.gui.app``."""
+"""Точка входа GUI: ``python -m cartalyze.gui.app``.
+
+Ключи: ``--selftest`` (протокол selftest.log), ``--screenshots КАТАЛОГ`` (реальные снимки окна на демо-проекте),
+``--demo`` (открыть демонстрационный проект), путь к ``*.czproj`` (открыть проект).
+"""
 from __future__ import annotations
 
 import sys
@@ -8,22 +12,47 @@ from pathlib import Path
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv[1:])
     if '--selftest' in args:
+        import tempfile
+        import traceback
+
         from ..selftest import run
-        text = '\n'.join(run())
-        Path('selftest.log').write_text(text + '\n', encoding='utf-8')     # у оконного exe на Windows нет stdout
+        code = 0
+        try:
+            text = '\n'.join(run())
+        except Exception:  # noqa: BLE001 — протокол должен содержать причину, а не окно с трассировкой
+            text, code = 'ОШИБКА самопроверки:\n' + traceback.format_exc(), 1
+        log = Path('selftest.log')
+        try:
+            log.write_text(text + '\n', encoding='utf-8')     # у оконного exe на Windows нет stdout
+        except OSError:                                        # каталог только для чтения
+            log = Path(tempfile.gettempdir()) / 'cartalyze_selftest.log'
+            log.write_text(text + '\n', encoding='utf-8')
         if sys.stdout is not None:
             print(text)
-        return 0
+        return code
     from PySide6.QtWidgets import QApplication
 
     from ..appcore import install_exception_hooks, setup_logging
-    from .main_window import MainWindow
     app = QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName('Cartalyze')
+    if '--screenshots' in args:
+        i = args.index('--screenshots')
+        target = Path(args[i + 1]) if i + 1 < len(args) else Path('screenshots')
+        from .screens import capture
+        shots = capture(target)
+        (target / 'done.txt').write_text(f'{len(shots)}\n', encoding='utf-8')
+        return 0
+    from .main_window import MainWindow
     setup_logging().info('Запуск Cartalyze')
     window = MainWindow()
     install_exception_hooks(lambda text: window.log('err', f'Непредвиденная ошибка: {text}. Подробности — в журнале.'))
     window.show()
+    if '--demo' in args:
+        window.make_demo()
+    else:
+        projects = [a for a in args if a.lower().endswith('.czproj')]
+        if projects:
+            window.open_project(projects[0])
     code = app.exec()
     setup_logging().info('Завершение работы, код %s', code)
     return code

@@ -1,6 +1,7 @@
 """Диалоги: «О программе» и настройки помощника."""
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -25,14 +26,19 @@ TEAM = ['Александр Сухарев', 'Егор Заводчиков', '�
 
 def about_text() -> str:
     return (f'<h2>Cartalyze {__version__}</h2>'
-            '<p>Настольное приложение для регистрации и сравнения исторических и современных карт: '
-            'контрольные точки, ORB/SIFT, поиск различий, области интереса, статистика, базовый 3D-просмотр, '
-            'эксперименты. Независимые движки: Native (OpenCV) и QGIS/GDAL (если установлен).</p>'
+            '<p>Русскоязычная настольная GIS-среда для картографических исследований: проекты и переносимые '
+            'архивы, импорт растров и векторов (GeoTIFF, GeoJSON, Shapefile, GeoPackage, KML, CSV), регистрация '
+            '(GCP, ORB/SIFT, affine/homography, независимый контроль), сравнение и поиск изменений (в т. ч. '
+            'устойчивый метод robust), блочная обработка больших растров, объекты и редактор разметки, '
+            'эпохи и трекинг, статистика, Research Studio, пакетная обработка, сетевые карты, AI Center. '
+            'Независимые движки: Native (OpenCV) и QGIS/GDAL (если установлен).</p>'
             f'<p><b>Команда:</b> {", ".join(TEAM)}.</p>'
-            '<p>ИИ-помощник — экспериментальный необязательный модуль: он работает только с настроенным '
-            'поставщиком и сетью, основное приложение полностью работает без него и без интернета. '
+            '<p>AI Center — необязательный модуль: облачные режимы работают только с ключом и согласием пользователя, '
+            'режим Offline — без сети и LLM; основное приложение полностью работает без AI и без интернета. '
             'Результаты сравнения — различия пикселей, а не подтверждённые изменения местности.</p>'
-            '<p>Сторонние компоненты и их лицензии: файл THIRD_PARTY_NOTICES.md.</p>')
+            '<p><b>Лицензии зависимостей:</b> PySide6/Qt — LGPLv3; NumPy, Shapely, pyproj — BSD/MIT; '
+            'OpenCV — Apache 2.0; Pillow — MIT-CMU (HPND); tifffile — BSD; PROJ — MIT; keyring — MIT. '
+            'Полный перечень — THIRD_PARTY_NOTICES.md. Лицензия самого продукта владельцем не назначена.</p>')
 
 
 class AboutDialog(QDialog):
@@ -179,11 +185,28 @@ class SettingsDialog(QDialog):
         self._engine.addItem('Native (OpenCV)', 'native')
         self._engine.addItem('QGIS/GDAL (если доступен)', 'qgis')
         self._engine.setCurrentIndex(max(0, self._engine.findData(str(settings.value('engine_default', 'native')))))
-        ai = QPushButton('Подключение ИИ-помощника…')
+        ai = QPushButton('Подключение ИИ-помощника (RC.4)…')
         ai.clicked.connect(self._ai)
+        self._memory = QDoubleSpinBox()
+        self._memory.setRange(0.25, 64.0)
+        self._memory.setSingleStep(0.25)
+        self._memory.setSuffix(' ГиБ')
+        self._memory.setValue(float(settings.value('memory_limit_gib', 4.0)))
+        from ..appcore import log_file, user_data_dir
+        paths = QLabel(f'Данные: {user_data_dir()}<br>Журнал: {log_file()}')
+        paths.setObjectName('muted')
+        paths.setWordWrap(True)
+        paths.setTextInteractionFlags(paths.textInteractionFlags() | Qt.TextInteractionFlag.TextSelectableByMouse)
+        diag = QLabel(self._diagnostics())
+        diag.setObjectName('mono')
+        diag.setWordWrap(True)
         form = QFormLayout()
         form.addRow('Тема', self._theme)
+        form.addRow('Язык', QLabel('Русский'))
         form.addRow('Движок по умолчанию', self._engine)
+        form.addRow('Лимит памяти анализа', self._memory)
+        form.addRow('Пути', paths)
+        form.addRow('Диагностика', diag)
         note = QLabel('Язык интерфейса — русский. Настройки хранятся в профиле пользователя; ключи API в проекты и журналы не попадают.')
         note.setWordWrap(True)
         note.setObjectName('muted')
@@ -200,6 +223,27 @@ class SettingsDialog(QDialog):
     def _ai(self) -> None:
         self.assistant_requested = True
         self.accept()
+
+    @staticmethod
+    def _diagnostics() -> str:
+        import platform
+
+        import cv2
+        import numpy
+        import PySide6
+        lines = [f'Cartalyze {__version__}; Python {platform.python_version()}; {platform.platform()}',
+                 f'Qt/PySide6 {PySide6.__version__}; NumPy {numpy.__version__}; OpenCV {cv2.__version__}']
+        try:
+            from ..qgis_runner import detect
+            q = detect(timeout=10.0)
+            lines.append('QGIS: ' + (f'найден ({q.root}) {q.versions}' if q.available
+                                     else 'недоступен — ' + q.reason[:160]))
+        except Exception as exc:  # noqa: BLE001 — диагностика не должна ломать окно настроек
+            lines.append(f'QGIS: проверка не выполнена ({exc})')
+        return '<br>'.join(lines)
+
+    def memory_limit_gib(self) -> float:
+        return float(self._memory.value())
 
     def theme(self) -> str:
         return str(self._theme.currentData())

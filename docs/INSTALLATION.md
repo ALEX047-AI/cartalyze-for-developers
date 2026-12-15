@@ -1,14 +1,73 @@
-# Установка
+# Установка Cartalyze 2.0.0-rc.1
 
-## Готовая сборка
-Распакуйте `Cartalyze-windows-x64.zip` или `Cartalyze-linux-x64.zip` в любую папку (пути с пробелами и кириллицей допустимы) и запустите `Cartalyze.exe` / `Cartalyze`. Python не нужен. Целостность: сравните SHA-256 с файлом `.sha256`.
+## Готовая сборка для Windows
+
+Сборка — PyInstaller onedir: в папке `Cartalyze\` два исполняемых файла — `Cartalyze.exe` (окно) и `cartalyze-cli.exe` (консоль). Python не нужен. Сборка не подписана: Windows SmartScreen может показать предупреждение. Целостность проверяйте по SHA-256 (`SHA256SUMS.txt` или файл `.sha256` рядом с архивом):
+
+```powershell
+Get-FileHash .\Cartalyze-2.0.0-rc.1-windows-x64-portable.zip -Algorithm SHA256
+```
+
+Имена артефактов зависят от способа сборки (см. [BUILD_GUIDE.md](BUILD_GUIDE.md)); размеры — в `Reports/BUILD_REPORT.md` комплекта поставки.
+
+### Вариант 1. Portable ZIP
+Распакуйте ZIP в любую папку (пробелы и кириллица в пути допустимы) и запустите `Cartalyze\Cartalyze.exe`.
+
+### Вариант 2. Setup.exe (IExpress)
+`Cartalyze-<версия>-Setup.exe` распаковывает portable-сборку и запускает `install.ps1`:
+
+- установка для текущего пользователя, без прав администратора: `%LOCALAPPDATA%\Programs\Cartalyze\app`;
+- ярлыки в меню «Пуск» и на рабочем столе, запись в «Программы и компоненты» (HKCU);
+- протокол `install.log` в каталоге установки;
+- обновление заменяет только каталог `app`.
+
+Ручная установка из ZIP тем же сценарием:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1 -Zip .\Cartalyze-portable.zip [-InstallDir D:\Apps\Cartalyze] [-NoShortcuts] [-NoRegistry] [-Quiet]
+```
+
+Коды выхода `install.ps1`: 0 — успех, 2 — не найден архив, 3 — в архиве нет `Cartalyze\Cartalyze.exe`.
+
+### Удаление
+«Программы и компоненты» или `uninstall.ps1` в каталоге установки. Удаляются программа (`app`), ярлыки и запись реестра. **Проекты пользователя и каталог данных приложения в `%APPDATA%` (журнал, автосохранения несохранённых проектов, кэш тайлов) сохраняются.**
+
+MSI-пакет не собирается (нет WiX).
+
+## Готовая сборка для Linux
+
+`build_linux.sh` создаёт `Cartalyze-linux-x64.zip` и `Cartalyze-<версия>-linux-x64.tar.gz` (tar сохраняет права на исполнение). Распакуйте и запустите `Cartalyze/Cartalyze` или `Cartalyze/cartalyze-cli`. Могут понадобиться `libegl1`, `libxkbcommon-x11-0`, `libxcb-cursor0`. **В 2.0 Linux-сборка не проверялась** (нет среды).
 
 ## Из исходников
+
 Требуется Python 3.10–3.13 x64.
-- Windows: `install_windows.bat`, затем `start_windows.bat`.
-- Ubuntu 22.04/24.04: `./install_linux.sh`, затем `./start_linux.sh`. Могут понадобиться `libegl1`, `libxkbcommon-x11-0`, `libxcb-cursor0`.
 
-QGIS/GDAL устанавливается отдельно (Ubuntu: `sudo apt install python3-qgis python3-gdal`, запуск `python3 -m cartalyze` системным Python; Windows — OSGeo4W/QGIS и его Python) и в сборку не входит; без него доступен только Native-движок, о чём приложение сообщает.
+- Windows: `install_windows.bat` (создаёт `.venv`), затем `start_windows.bat`.
+- Ubuntu 22.04/24.04: `./install_linux.sh`, затем `./start_linux.sh`.
+- Вручную:
+  ```text
+  python -m venv .venv
+  .venv\Scripts\python -m pip install -r requirements-gui.txt     (Linux: .venv/bin/python)
+  .venv\Scripts\python -m cartalyze                              окно
+  .venv\Scripts\python run_cli.py engines                         CLI
+  ```
 
-## Помощник
-Задайте `MISTRAL_API_KEY` (и при необходимости `MISTRAL_MODEL`, `MISTRAL_BASE_URL`) в окружении либо введите ключ в «Помощник → Настройки». См. [AI_ASSISTANT.md](AI_ASSISTANT.md).
+Зависимости: `requirements.txt` (numpy, opencv-python-headless, Pillow, shapely, pyproj, tifffile), `requirements-gui.txt` (+ PySide6-Essentials), `requirements-dev.txt` (+ ruff, pyinstaller, keyring). `psutil`, если установлен, используется для сведений о памяти в манифестах экспериментов.
+
+## Параметры запуска окна
+
+```text
+Cartalyze.exe                     обычный запуск
+Cartalyze.exe проект.czproj       открыть проект
+Cartalyze.exe --demo              открыть демонстрационный проект
+Cartalyze.exe --selftest          самопроверка, протокол selftest.log в текущем каталоге
+Cartalyze.exe --screenshots DIR   снимки окна на демо-проекте (PNG, 1366×768 и 1920×1080, обе темы)
+```
+
+## QGIS/GDAL (необязательно)
+
+QGIS в сборку не входит. Приложение ищет установку QGIS (`QGIS_PREFIX_PATH`, `C:\OSGeo4W*`, `C:\Program Files\QGIS*`, `qgis_process` в PATH; в Linux — `qgis_process` и системный `python3` с PyQGIS) и запускает вычисление в отдельном процессе интерпретатора QGIS. Без QGIS доступен Native-движок, о чём приложение сообщает (`cartalyze-cli engines`). Работа с QGIS в 2.0 не проверялась (на машине разработки QGIS нет).
+
+## AI Center (необязательно)
+
+Задайте ключ переменной окружения (`MISTRAL_API_KEY`, `CARTALYZE_API_KEY_GROQ`, `CARTALYZE_API_KEY_OPENROUTER`, `CARTALYZE_API_KEY_ANTHROPIC`, `CARTALYZE_API_KEY_GEMINI`, `CARTALYZE_API_KEY_CUSTOM`) или введите его в AI Center («Ключ на сеанс…»). Ollama работает локально без ключа; режимы Offline и Mock не требуют ни ключа, ни сети. См. [AI_ASSISTANT.md](AI_ASSISTANT.md).

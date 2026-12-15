@@ -31,7 +31,7 @@ class Feature:
 @dataclass
 class FeatureSet:
     features: list[Feature]
-    crs: str = 'EPSG:4326'
+    crs: str | None = 'EPSG:4326'      # None — CRS неизвестна (не назначается автоматически)
     source: str | None = None
     issues: list[str] = field(default_factory=list)
 
@@ -65,6 +65,9 @@ def _crs_from_member(member) -> str:
         raise VectorError(f'Не удалось распознать CRS GeoJSON: {member!r}') from exc
 
 
+UNKNOWN_CRS_MEMBER = 'x-cartalyze-crs-unknown'   # явная пометка «CRS неизвестна» (иначе GeoJSON = WGS 84)
+
+
 def parse_geojson(text: str, source: str | None = None, strict: bool = True) -> FeatureSet:
     try:
         data = json.loads(text, parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
@@ -81,7 +84,9 @@ def parse_geojson(text: str, source: str | None = None, strict: bool = True) -> 
         raw = [data]
     else:
         raw = [{'type': 'Feature', 'geometry': data, 'properties': {}}]
-    crs = _crs_from_member(data.get('crs'))
+    crs: str | None = _crs_from_member(data.get('crs'))
+    if data.get(UNKNOWN_CRS_MEMBER) is True and not data.get('crs'):
+        crs = None
     features: list[Feature] = []
     issues: list[str] = []
     for i, item in enumerate(raw):
@@ -134,7 +139,9 @@ def feature_set_to_dict(fs: FeatureSet) -> dict:
     out: dict = {'type': 'FeatureCollection', 'features': [
         {'type': 'Feature', **({'id': f.id} if f.id is not None else {}),
          'properties': f.properties, 'geometry': mapping(f.geometry)} for f in fs.features]}
-    if fs.crs.upper() not in ('EPSG:4326', 'OGC:CRS84'):
+    if fs.crs is None:
+        out[UNKNOWN_CRS_MEMBER] = True
+    elif fs.crs.upper() not in ('EPSG:4326', 'OGC:CRS84'):
         out['crs'] = {'type': 'name', 'properties': {'name': fs.crs}}
     return out
 

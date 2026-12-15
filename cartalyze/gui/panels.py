@@ -36,7 +36,8 @@ ROLE_TITLES = {'reference': 'Эталон', 'moving': 'Совмещаемая', 
 ROLE_SHORT = {'reference': 'Эталон', 'moving': 'Совмещ.', 'truth': 'Истина', 'dem': 'DEM', 'other': '—'}
 METHOD_TITLES = {'baseline': 'Базовый', 'refined': 'Уточнённый (P4.3)',
                  'matched': 'Компенсация интерполяции (P4.4, эксперим.)',
-                 'adaptive': 'Адаптивный (P4.5, эксперим.)'}
+                 'adaptive': 'Адаптивный (P4.5, эксперим.)',
+                 'robust': 'Устойчивый (2.0)'}
 
 
 def hbox(*widgets) -> QHBoxLayout:

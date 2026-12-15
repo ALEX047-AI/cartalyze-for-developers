@@ -25,6 +25,21 @@ def run(gui: bool = True) -> list[str]:
         for fmt, ext in (('png', 'png'), ('geotiff', 'tif'), ('geojson', 'geojson'), ('html', 'html')):
             assert export_result(res, ref, fmt, Path(d) / f'o.{ext}')['check']['verified']
     lines.append('экспорт PNG/GeoTIFF/GeoJSON/HTML с проверкой чтения: OK')
+    # 2.0: демо-проект, архив проекта с хешами, AI-инструмент без сети и ключа
+    from .ai.tools import ToolContext, ToolRegistry
+    from .demo_project import build_demo_project
+    from .project_ops import export_archive, import_archive
+    with tempfile.TemporaryDirectory() as d:
+        proj = build_demo_project(Path(d) / 'демо проект')
+        assert len(proj.layers) >= 7
+        pkg = export_archive(proj, Path(d) / 'архив.czpkg')
+        back = import_archive(pkg, Path(d) / 'распаковано')
+        assert len(back.layers) == len(proj.layers) and not back.missing_files()
+        out = ToolRegistry().call(ToolContext(project=proj), 'list_layers', {})
+        assert out.get('ok'), out
+        bad = ToolRegistry().call(ToolContext(project=proj), 'run_shell', {'cmd': 'dir'})
+        assert bad.get('rejected'), bad
+    lines.append('2.0: демо-проект, архив .czpkg (хеши), AI-инструмент офлайн, отказ неизвестной команде: OK')
     if gui:
         import os
         os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')

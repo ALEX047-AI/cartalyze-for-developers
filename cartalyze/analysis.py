@@ -23,7 +23,7 @@ from .refinement import refined_mask
 from .registration import transform_points
 from .tasks import CancelToken, ProgressFn, noop_progress
 
-METHODS = ('baseline', 'refined', 'matched', 'adaptive')
+METHODS = ('baseline', 'refined', 'matched', 'adaptive', 'robust')
 REGISTRATIONS = ('manual', 'orb', 'sift')
 ENGINES = ('native', 'qgis')
 
@@ -32,6 +32,8 @@ METHOD_NOTES = {
     'refined': 'P4.3: подавление малых остаточных различий (медиана, локальное сопоставление, min_area).',
     'matched': 'P4.4 (экспериментально): компенсация билинейной интерполяции; проверено на синтетике.',
     'adaptive': 'P4.5 (экспериментально): порог по оценке остаточного шума; слабоконтрастные изменения могут теряться.',
+    'robust': '2.0: признаки, не зависящие от перестановки каналов, робастная нормализация яркости, '
+              'допуск сдвига, порог Otsu с нижней границей; малые объекты (< 5 px) могут теряться.',
 }
 
 
@@ -143,7 +145,7 @@ def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisPara
     need = estimate_memory_bytes(reference, moving)
     if need > memory_limit:
         raise ValueError(f'Для анализа нужно примерно {need / 2**30:.1f} ГиБ памяти (лимит {memory_limit / 2**30:.1f} ГиБ); '
-                         'уменьшите растры: блочная обработка в этой версии не реализована')
+                         'уменьшите растры или используйте блочный режим (cartalyze.tiled) для сравнения больших растров')
     warnings: list[str] = []
     if params.photometric != 'none':
         from .photometric import normalize_to_reference
@@ -191,6 +193,11 @@ def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisPara
         elif params.method == 'adaptive':
             changes, diag = adaptive_mask(reference, out.registered, out.overlap, out.matrix,
                                           moving.shape[:2], params.threshold)
+        elif params.method == 'robust':
+            from .change2 import robust_change
+            rob = robust_change(reference, out.registered, out.overlap, params.threshold,
+                                int(params.radius), int(params.min_area), check=cancel.check)
+            changes, diag = rob.mask, rob.diagnostics
         cancel.check()
         progress(0.85, 'Статистика')
         overlap_px = int(out.overlap.sum())

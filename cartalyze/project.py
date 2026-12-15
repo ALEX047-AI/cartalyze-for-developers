@@ -106,6 +106,9 @@ class Project:
         self.annotations: list[dict] = []
         self.rois: list[dict] = []
         self.epochs: dict = {'a': None, 'b': None}   # идентификаторы слоёв эпох A и B
+        # 2.0: расширения формата 2 (аддитивно, старые версии их игнорируют): эпохи с метаданными,
+        # слои предсказаний и правок, эксперименты, профили отображения.
+        self.extra: dict = {}
         self.created = time.strftime('%Y-%m-%dT%H:%M:%S')
         self.dirty = False
         self.last_result: AnalysisResult | None = None
@@ -296,7 +299,7 @@ class Project:
                             'info': x.info, 'date': x.date} for x in self.layers],
                 'registration': self.registration, 'params': self.params.to_dict(),
                 'runs': [r.__dict__ for r in self.runs], 'annotations': self.annotations,
-                'rois': self.rois, 'epochs': self.epochs}
+                'rois': self.rois, 'epochs': self.epochs, 'extra': self.extra}
 
     def save(self, path: str | Path | None = None, consolidate: bool = False) -> Path:
         target = Path(path) if path else self.path
@@ -360,6 +363,8 @@ class Project:
             ep = data.get('epochs') or {}
             ids = {x.id for x in proj.layers}
             proj.epochs = {k: (ep.get(k) if ep.get(k) in ids else None) for k in ('a', 'b')}
+            extra = data.get('extra', {})
+            proj.extra = extra if isinstance(extra, dict) else {}
         except (KeyError, TypeError, ValueError) as exc:
             raise ProjectError(f'Структура проекта некорректна: {exc}') from exc
         proj.dirty = False
