@@ -25,7 +25,9 @@ if (Test-Path -LiteralPath $app) {
   Remove-Item -LiteralPath $app -Recurse -Force
 }
 $tmp = Join-Path $InstallDir ('.extract-' + [guid]::NewGuid().ToString('N'))
-Expand-Archive -LiteralPath $Zip -DestinationPath $tmp -Force
+# .NET напрямую: Expand-Archive в Windows PowerShell 5.1 ломается, если сессия унаследовала PSModulePath от PowerShell 7
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $tmp)
 $inner = Join-Path $tmp 'Cartalyze'
 if (-not (Test-Path -LiteralPath (Join-Path $inner 'Cartalyze.exe'))) { Remove-Item -LiteralPath $tmp -Recurse -Force; Say 'ОШИБКА: в архиве нет Cartalyze\Cartalyze.exe'; exit 3 }
 Move-Item -LiteralPath $inner -Destination $app
