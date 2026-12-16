@@ -57,6 +57,130 @@ def wrap_untrusted(text: str) -> str:
 
 Event = Callable[[str, dict], None]
 
+# ---- история диалога: сериализация без секретов -------------------------------------------------
+MAX_HISTORY_MESSAGES = 200
+MAX_MESSAGE_CHARS = 8000
+HISTORY_ROLES = ('system', 'user', 'assistant', 'tool')
+SECRET_PATTERNS = [
+    r'sk-(?:ant-|proj-|or-v1-)?[A-Za-z0-9_\-]{16,}', r'gsk_[A-Za-z0-9]{20,}', r'AIza[0-9A-Za-z_\-]{30,}',
+    r'(?i:bearer)\s+[A-Za-z0-9._\-]{16,}', r'hf_[A-Za-z0-9]{20,}', r'xai-[A-Za-z0-9]{20,}',
+    r'(?i:api[_ -]?key|access[_ -]?token|secret|password|пароль|ключ api)\s*[:=]\s*["\']?[^\s"\',;]{6,}',
+]
+_SECRET = re.compile('|'.join(f'(?:{p})' for p in SECRET_PATTERNS))
+SECRET_MASK = '[секрет скрыт]'
+
+
+def redact_secrets(text: str, extra: tuple[str, ...] = ()) -> str:
+    """Маскировать ключи API, токены и пароли (эвристика по известным форматам и «key=value»)."""
+    out = str(text)
+    for value in extra:
+        if value and len(value) >= 6:
+            out = out.replace(value, SECRET_MASK)
+    return _SECRET.sub(SECRET_MASK, out)
+
+
+def _clean_message(m, extra: tuple[str, ...] = ()) -> dict | None:
+    if not isinstance(m, dict) or m.get('role') not in HISTORY_ROLES:
+        return None
+    content = m.get('content')
+    content = '' if content is None else redact_secrets(str(content), extra)[:MAX_MESSAGE_CHARS]
+    out: dict = {'role': m['role'], 'content': content}
+    if m['role'] == 'tool':
+        out['tool_call_id'] = str(m.get('tool_call_id', ''))[:120]
+        out['name'] = str(m.get('name', ''))[:120]
+    calls = m.get('tool_calls')
+    if m['role'] == 'assistant' and isinstance(calls, list) and calls:
+        clean = []
+        for c in calls:
+            fn = (c or {}).get('function') or {}
+            if not isinstance(fn, dict) or not fn.get('name'):
+                continue
+            args = fn.get('arguments') or '{}'
+            args = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
+            clean.append({'id': str(c.get('id', ''))[:120], 'type': 'function',
+                          'function': {'name': str(fn['name'])[:120],
+                                       'arguments': redact_secrets(args, extra)[:MAX_MESSAGE_CHARS]}})
+        if clean:
+            out['tool_calls'] = clean
+    return out
+
+
+def clean_history(messages, extra_secrets: tuple[str, ...] = (), limit: int = MAX_HISTORY_MESSAGES) -> list[dict]:
+    """Проверить, очистить от секретов и ограничить историю; начало не может быть «висящим» ответом инструмента."""
+    if not isinstance(messages, list):
+        raise ValueError('История должна быть списком сообщений')
+    msgs = [c for c in (_clean_message(m, extra_secrets) for m in messages) if c is not None]
+    msgs = [m for m in msgs if m['role'] != 'system']          # системная подсказка формируется заново
+    msgs = msgs[-max(0, int(limit)):] if limit else []
+    while msgs and (msgs[0]['role'] == 'tool' or msgs[0].get('tool_calls')):
+        msgs.pop(0)
+    return msgs
+
+
+# ---- минимальная проверка по JSON Schema ---------------------------------------------------------
+_TYPES = {'object': dict, 'array': list, 'string': str, 'boolean': bool, 'null': type(None)}
+
+
+def _type_ok(value, t: str) -> bool:
+    if t == 'integer':
+        return isinstance(value, int) and not isinstance(value, bool)
+    if t == 'number':
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if t not in _TYPES:
+        raise ValueError(f'Неподдерживаемый тип схемы: {t}')
+    return isinstance(value, _TYPES[t])
+
+
+def validate_schema(value, schema: dict, path: str = '$') -> list[str]:
+    """Подмножество JSON Schema: type (строка или список), enum, required, properties, items,
+    additionalProperties=false. Возвращает список ошибок (пустой — соответствует)."""
+    if not isinstance(schema, dict):
+        raise ValueError('Схема должна быть объектом JSON')
+    errors: list[str] = []
+    t = schema.get('type')
+    if t is not None:
+        types = [t] if isinstance(t, str) else list(t)
+        if not any(_type_ok(value, x) for x in types):
+            return [f'{path}: ожидается тип {"|".join(types)}, получено {type(value).__name__}']
+    if 'enum' in schema and value not in schema['enum']:
+        errors.append(f'{path}: значение {value!r} не из допустимых {schema["enum"]!r}')
+    if isinstance(value, dict):
+        for key in schema.get('required', []):
+            if key not in value:
+                errors.append(f'{path}: нет обязательного поля «{key}»')
+        props = schema.get('properties', {})
+        for key, sub in props.items():
+            if key in value:
+                errors += validate_schema(value[key], sub, f'{path}.{key}')
+        if schema.get('additionalProperties') is False:
+            errors += [f'{path}: лишнее поле «{k}»' for k in value if k not in props]
+    if isinstance(value, list) and isinstance(schema.get('items'), dict):
+        for i, item in enumerate(value):
+            errors += validate_schema(item, schema['items'], f'{path}[{i}]')
+    return errors
+
+
+class StructuredOutputError(AIError):
+    """Ответ модели не является JSON или не соответствует схеме; ``errors`` — список нарушений."""
+
+    def __init__(self, message: str, errors: list[str] | None = None, raw: str = ''):
+        super().__init__('schema', message)
+        self.errors = list(errors or [])
+        self.raw = raw[:2000]
+
+
+def extract_json(text: str):
+    """Первый JSON-объект/массив в тексте (допускаются ```-ограждения и префикс [MOCK])."""
+    text = str(text or '')
+    dec = json.JSONDecoder()
+    for i, ch in enumerate(text):
+        if ch in '{[':
+            try:
+                return dec.raw_decode(text, i)[0]
+            except ValueError:
+                continue
+    raise ValueError('в ответе нет JSON')
+
 
 @dataclass
 class AgentSession:
@@ -207,3 +331,121 @@ class AgentSession:
         self.history.append({'role': 'assistant', 'content': answer})
         self._emit('done', text=answer, result_ids=[])
         return answer
+
+    # --- история
+    def _secrets(self) -> tuple[str, ...]:
+        key = getattr(self.provider, '_session_key', None)
+        return (key,) if key else ()
+
+    def history_to_list(self) -> list[dict]:
+        """История для сохранения: без секретов (ключи, токены), не длиннее MAX_HISTORY_MESSAGES."""
+        return clean_history(self.history, self._secrets())
+
+    def load_history(self, messages: list) -> int:
+        """Заменить историю сохранённой (после проверки и очистки); возвращает число сообщений."""
+        self.history = clean_history(messages, self._secrets())
+        self.transcript = [{'role': m['role'], 'text': m['content']} for m in self.history
+                           if m['role'] in ('user', 'assistant') and m['content']]
+        return len(self.history)
+
+    # --- потоковый ответ
+    def stream_turn(self, text: str, on_chunk: Callable[[str], None], cancel: CancelToken | None = None) -> str:
+        """Ответ потоком, если провайдер его поддерживает (без инструментов); иначе — обычный цикл
+        с инструментами (:meth:`ask`) и один фрагмент с полным ответом. Сбой ``on_chunk`` не прерывает ответ."""
+        def deliver(piece: str) -> None:
+            try:
+                on_chunk(piece)
+            except Exception:  # noqa: BLE001 — сбой UI-обработчика не ломает ответ
+                pass
+        streaming = bool(self.provider.capabilities().get('stream'))
+        if streaming:
+            sub = self.on_event
+
+            def relay(kind: str, data: dict) -> None:
+                if kind == 'text_delta':
+                    deliver(data.get('text', ''))
+                sub(kind, data)
+            self.on_event = relay
+            try:
+                answer = self.stream_reply(text, cancel)
+            finally:
+                self.on_event = sub
+            self.transcript.append({'role': 'user', 'text': str(text).strip()[:4000]})
+            self.transcript.append({'role': 'assistant', 'text': answer, 'result_ids': []})
+        else:
+            answer = self.ask(text, cancel)
+            deliver(answer)
+        _publish_ai(answer, streaming)
+        return answer
+
+    # --- структурированный ответ
+    def ask_structured(self, text: str, schema: dict, cancel: CancelToken | None = None, retries: int = 1) -> dict:
+        """Попросить модель вернуть JSON по схеме и проверить его (type/required/properties/enum/items).
+
+        При несоответствии модель один раз (``retries``) получает список ошибок для исправления; затем —
+        :class:`StructuredOutputError` с перечнем нарушений. Офлайн-режим без LLM такие ответы не строит.
+        """
+        if not isinstance(schema, dict) or not schema:
+            raise AIError('config', 'Схема ответа должна быть непустым объектом JSON Schema')
+        if self.provider.capabilities().get('llm') is False:
+            raise AIError('unsupported', 'Структурированный ответ требует языковой модели; '
+                                         'офлайн-режим работает только по ключевым словам')
+        text = str(text).strip()[:4000]
+        if not text:
+            raise AIError('config', 'Пустой запрос')
+        cancel = cancel or CancelToken()
+        instruction = ('Ответь ТОЛЬКО одним JSON-значением без пояснений и без markdown, строго по JSON Schema:\n'
+                       + json.dumps(schema, ensure_ascii=False))
+        messages = [{'role': 'system', 'content': SYSTEM_PROMPT + '\n\n' + instruction},
+                    {'role': 'user', 'content': text}]
+        self.history.append({'role': 'user', 'content': text})
+        errors: list[str] = []
+        raw = ''
+        for _attempt in range(max(0, int(retries)) + 1):
+            cancel.check()
+            msg = self.provider.chat(messages, None, cancel)
+            raw = msg.get('content') or ''
+            try:
+                value = extract_json(raw)
+            except ValueError:
+                errors = ['ответ не содержит JSON']
+            else:
+                errors = validate_schema(value, schema)
+                if not errors:
+                    self.history.append({'role': 'assistant', 'content': json.dumps(value, ensure_ascii=False)})
+                    self._emit('done', text=json.dumps(value, ensure_ascii=False), result_ids=[])
+                    return value
+            messages += [{'role': 'assistant', 'content': raw},
+                         {'role': 'user', 'content': 'Ответ не соответствует схеме: ' + '; '.join(errors[:10])
+                                                     + '. Верни исправленный JSON.'}]
+        err = StructuredOutputError('Ответ модели не соответствует схеме: ' + '; '.join(errors[:10]), errors, raw)
+        self._emit('error', kind='schema', text=str(err))
+        raise err
+
+
+def _publish_ai(text: str, streamed: bool) -> None:
+    try:
+        from ..events import publish
+        publish('ai.message', role='assistant', text=text, streamed=streamed)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def save_history(project, session: AgentSession) -> int:
+    """Сохранить историю диалога в ``project.extra['ai_history']`` (без секретов, с ограничением длины)."""
+    import time
+    msgs = session.history_to_list()
+    project.extra['ai_history'] = {'saved': time.strftime('%Y-%m-%dT%H:%M:%S'), 'messages': msgs,
+                                   'provider': getattr(session.provider, 'name', ''), 'limit': MAX_HISTORY_MESSAGES}
+    project.dirty = True
+    return len(msgs)
+
+
+def load_history(project) -> list:
+    """Сохранённая история диалога проекта (очищенная); пустой список, если её нет или она повреждена."""
+    data = project.extra.get('ai_history') if isinstance(getattr(project, 'extra', None), dict) else None
+    msgs = data.get('messages') if isinstance(data, dict) else data
+    try:
+        return clean_history(msgs if isinstance(msgs, list) else [])
+    except ValueError:
+        return []

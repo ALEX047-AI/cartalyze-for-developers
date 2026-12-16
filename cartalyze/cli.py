@@ -5,11 +5,14 @@
 
   cartalyze-cli selftest                     самопроверка ядра (и окна, если есть графика)
   cartalyze-cli demo --output DIR            создать демонстрационный проект (синтетика)
-  cartalyze-cli analyze --project P.czproj   анализ пары эталон/совмещаемая проекта
+  cartalyze-cli analyze --project P.czproj [--export F [--format FMT]]   анализ пары эталон/совмещаемая
   cartalyze-cli batch --pairs pairs.json --output DIR
   cartalyze-cli replay --manifest manifest.json
   cartalyze-cli info --project P.czproj      сводка проекта (JSON)
   cartalyze-cli engines                      доступность Native/QGIS
+  cartalyze-cli manifest-create --output M.json (--synthetic CASE | --reference R --moving M) [...]
+  cartalyze-cli research --experiment NAME [--repeats N] [--report out.html] [--json out.json] [--project P]
+  cartalyze-cli reproject --input in.tif --output out.tif --dst-crs EPSG:XXXX [--resolution R]
 
 Совместимость с RC.4: вызов без подкоманды (--demo/--reference/--moving/--points) работает как раньше.
 """
@@ -23,7 +26,8 @@ import tracemalloc
 from pathlib import Path
 
 EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_TOLERANCE, EXIT_UNAVAILABLE = 0, 1, 2, 3, 4
-SUBCOMMANDS = ('selftest', 'demo', 'analyze', 'batch', 'replay', 'info', 'engines')
+SUBCOMMANDS = ('selftest', 'demo', 'analyze', 'batch', 'replay', 'info', 'engines', 'manifest-create', 'research',
+               'reproject')
 
 
 def _print(obj) -> None:
@@ -114,18 +118,27 @@ def _cmd_engines(_a) -> int:
 
 def _cmd_analyze(a) -> int:
     from .analysis import AnalysisParams, run_analysis
-    from .export import export_result
+    from .export import EXPORT_FORMATS, export_result
     from .io_raster import RasterData, to_rgb_u8
     from .project import Project
     from .project_ops import save_with_backup
     fmt = None
+    if a.format and not a.export:
+        _print({'error': '--format задаётся вместе с --export'})
+        return EXIT_USAGE
     if a.export:
-        fmt = Path(a.export).suffix.lower().lstrip('.')
-        fmt = {'tif': 'geotiff', 'tiff': 'geotiff', 'jpg': 'jpeg', 'htm': 'html'}.get(fmt, fmt)
-        if fmt not in ('png', 'jpeg', 'geotiff', 'geojson', 'csv', 'json', 'html'):
-            _print({'error': 'Формат экспорта определяется расширением --export: '
-                             '.png .jpg .tif .geojson .csv .json .html'})
-            return EXIT_USAGE
+        if a.format:
+            fmt = a.format.lower()
+            if fmt not in EXPORT_FORMATS:
+                _print({'error': f'--format: один из {", ".join(EXPORT_FORMATS)}'})
+                return EXIT_USAGE
+        else:
+            fmt = Path(a.export).suffix.lower().lstrip('.')
+            fmt = {'tif': 'geotiff', 'tiff': 'geotiff', 'jpg': 'jpeg', 'htm': 'html'}.get(fmt, fmt)
+            if fmt not in EXPORT_FORMATS or fmt in ('difference', 'heatmap'):
+                _print({'error': 'Формат экспорта определяется расширением --export (.png .jpg .tif .geojson '
+                                 '.csv .json .html) или явно --format (' + ', '.join(EXPORT_FORMATS) + ')'})
+                return EXIT_USAGE
     proj = Project.load(a.project)
     ref, mov = proj.layer_by_role('reference'), proj.layer_by_role('moving')
     if ref is None or mov is None:
@@ -168,6 +181,99 @@ def _cmd_replay(a) -> int:
     return EXIT_OK if ok else EXIT_TOLERANCE
 
 
+def _cmd_manifest_create(a) -> int:
+    from . import manifest
+    out = Path(a.output).expanduser().resolve()
+    base = out.parent
+    points = None
+    if a.synthetic:
+        if a.reference or a.moving:
+            _print({'error': '--synthetic нельзя сочетать с --reference/--moving'})
+            return EXIT_USAGE
+        syn = manifest.write_synthetic_inputs(base / 'inputs', a.synthetic, a.seed)
+        paths = syn['paths']
+        reference, moving = paths['reference'], paths['moving']
+        truth, domain = paths.get('truth'), paths.get('domain')
+        points = syn['points']
+        data_kind = 'synthetic'
+    else:
+        if not (a.reference and a.moving):
+            _print({'error': 'Нужны --reference и --moving либо --synthetic CASE'})
+            return EXIT_USAGE
+        reference, moving, truth, domain = a.reference, a.moving, a.truth, a.domain
+        data_kind = a.data_kind
+    if a.points:
+        points = json.loads(Path(a.points).read_text(encoding='utf-8'))
+        if not isinstance(points, dict):
+            _print({'error': '--points: ожидается JSON-объект {"source": [...], "target": [...]}'})
+            return EXIT_USAGE
+    try:
+        params = json.loads(a.params) if a.params else {}
+    except ValueError:
+        _print({'error': '--params: некорректный JSON'})
+        return EXIT_USAGE
+    if not isinstance(params, dict):
+        _print({'error': '--params: ожидается JSON-объект'})
+        return EXIT_USAGE
+    methods = [m.strip() for m in a.methods.split(',') if m.strip()] if a.methods else None
+    tolerances = json.loads(a.tolerances) if a.tolerances else None
+    m = manifest.create_manifest(a.name, reference, moving, base, truth=truth, domain=domain, points=points,
+                                 methods=methods, params=params, repeats=a.repeats, seed=a.seed,
+                                 tolerances=tolerances, data_kind=data_kind, notes=a.notes)
+    path = manifest.save_manifest(m, out)
+    saved = manifest.load_manifest(path)
+    _print({'manifest': str(path), 'id': saved['id'], 'frozen_sha256': saved['frozen_sha256'],
+            'methods': saved['methods'], 'repeats': saved['repeats'], 'seed': saved['seed'],
+            'data_kind': saved['data_kind'], 'inputs': {k: v['sha256'] for k, v in saved['inputs'].items()}})
+    return EXIT_OK
+
+
+def _cmd_research(a) -> int:
+    from . import research
+    if a.experiment not in research.EXPERIMENTS:
+        _print({'error': f'Неизвестный эксперимент: {a.experiment}; доступны: {", ".join(research.EXPERIMENTS)}'})
+        return EXIT_USAGE
+    if not 1 <= a.repeats <= 10:
+        _print({'error': 'Число повторов: от 1 до 10'})
+        return EXIT_USAGE
+    result = research.run_experiment(a.experiment, a.repeats)
+    out: dict = {'experiment': result.spec.key, 'title': result.spec.title, 'repeats': result.repeats,
+                 'rows': len(result.rows), 'summary': result.summary, 'data': research.DATA_NOTE}
+    if a.report:
+        out['report'] = str(research.export_report_html([result], a.report))
+    if a.json:
+        out['json'] = str(research.export_research(result, a.json, 'json'))
+    if a.project:
+        from .project import Project
+        from .project_ops import save_with_backup
+        proj = Project.load(a.project)
+        out['saved_result_id'] = research.save_result(proj, result)
+        save_with_backup(proj)
+    _print(out)
+    return EXIT_OK
+
+
+def _cmd_reproject(a) -> int:
+    from . import geo
+    fn = getattr(geo, 'reproject_raster', None)
+    if fn is None:
+        _print({'error': 'Перепроецирование недоступно: в этой сборке нет geo.reproject_raster'})
+        return EXIT_UNAVAILABLE
+    from .io_raster import load_raster, save_geotiff
+    data = load_raster(a.input)
+    if data.geo is None:
+        _print({'error': f'У растра нет географической привязки: {Path(a.input).name}'})
+        return EXIT_ERROR
+    array, georef = fn(data.array, data.geo, a.dst_crs, a.resolution)
+    out = Path(a.output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    save_geotiff(out, array, georef)
+    check = load_raster(out)
+    _print({'output': str(out), 'crs': getattr(georef, 'crs', None), 'width': int(check.array.shape[1]),
+            'height': int(check.array.shape[0])})
+    return EXIT_OK
+
+
 def _utf8_when_redirected() -> None:
     """При выводе в канал/файл пишем UTF-8 (а не кодовую страницу ANSI), в консоли Windows — как есть."""
     for stream in (sys.stdout, sys.stderr):
@@ -201,19 +307,50 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument('--project', required=True)
     s.add_argument('--method')
     s.add_argument('--threshold', type=float)
-    s.add_argument('--export')
+    s.add_argument('--export', help='файл результата; формат — по расширению или --format')
+    s.add_argument('--format', help='формат экспорта явно (в т.ч. difference, heatmap — PNG со шкалой)')
     s = sub.add_parser('batch')
     s.add_argument('--pairs', required=True, help='JSON: [{"name", "reference", "moving", "source_points"?, "target_points"?}]')
     s.add_argument('--output', required=True)
     s.add_argument('--method')
     s = sub.add_parser('replay')
     s.add_argument('--manifest', required=True)
+    s = sub.add_parser('manifest-create', help='создать и зафиксировать manifest эксперимента')
+    s.add_argument('--output', required=True, help='путь manifest.json (пути входов — относительно его каталога)')
+    s.add_argument('--name', default='Эксперимент Cartalyze')
+    s.add_argument('--synthetic', metavar='CASE', help='сгенерировать синтетические входы (experiments.make_case)')
+    s.add_argument('--reference')
+    s.add_argument('--moving')
+    s.add_argument('--truth')
+    s.add_argument('--domain')
+    s.add_argument('--points', help='JSON: {"source", "target", "validation_source"?, "validation_target"?}')
+    s.add_argument('--methods', help='через запятую; по умолчанию все')
+    s.add_argument('--params', help='JSON-объект параметров AnalysisParams')
+    s.add_argument('--tolerances', help='JSON-объект допусков')
+    s.add_argument('--repeats', type=int, default=2)
+    s.add_argument('--seed', type=int, default=17)
+    s.add_argument('--data-kind', choices=['synthetic', 'real'], default='real')
+    s.add_argument('--notes', default='')
+    s = sub.add_parser('research', help='исследовательский эксперимент и научный отчёт')
+    s.add_argument('--experiment', required=True, help='stress, benchmark, interpolation, adaptive, photometric, '
+                                                       'refinement')
+    s.add_argument('--repeats', type=int, default=1)
+    s.add_argument('--report', help='HTML-отчёт (самодостаточный)')
+    s.add_argument('--json', help='полный отчёт JSON')
+    s.add_argument('--project', help='сохранить результат в проект (extra.research)')
+    s = sub.add_parser('reproject', help='перепроецировать растр в другую CRS')
+    s.add_argument('--input', required=True)
+    s.add_argument('--output', required=True)
+    s.add_argument('--dst-crs', required=True)
+    s.add_argument('--resolution', type=float)
     try:
         args = p.parse_args(argv)
     except SystemExit as exc:
         return EXIT_USAGE if exc.code else EXIT_OK
     handler = {'selftest': _cmd_selftest, 'demo': _cmd_demo, 'info': _cmd_info, 'engines': _cmd_engines,
-               'analyze': _cmd_analyze, 'batch': _cmd_batch, 'replay': _cmd_replay}[args.cmd]
+               'analyze': _cmd_analyze, 'batch': _cmd_batch, 'replay': _cmd_replay,
+               'manifest-create': _cmd_manifest_create, 'research': _cmd_research,
+               'reproject': _cmd_reproject}[args.cmd]
     try:
         return handler(args)
     except (ImportError, ModuleNotFoundError) as exc:

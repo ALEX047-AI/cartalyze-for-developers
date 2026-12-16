@@ -91,3 +91,60 @@ def forecast_series(dates, values, horizon: int = 1, min_points: int = 4, holdou
             'step_years': step,
             'warnings': ['Экспериментальный режим: интервал — грубая оценка по ошибкам holdout',
                          'Корреляция во времени не доказывает причинность']}
+
+
+MAX_STORED_FORECASTS = 50
+
+
+def save_forecast(project, forecast_result: dict, label: str = '', metric: str = '') -> str:
+    """Сохранить прогноз в ``project.extra['forecasts']`` вместе с интервалом неопределённости; вернуть id.
+
+    Принимается результат :func:`forecast_series`; каждая точка обязана иметь границы ``low``/``high``
+    (прогноз без интервала не сохраняется).
+    """
+    import copy
+    import time
+    import uuid
+    if not isinstance(forecast_result, dict) or not isinstance(forecast_result.get('forecast'), list) \
+            or not forecast_result['forecast']:
+        raise ValueError('Ожидается результат forecast_series с непустым списком forecast')
+    points = []
+    for pt in forecast_result['forecast']:
+        try:
+            t, v, lo, hi = (float(pt[k]) for k in ('t', 'value', 'low', 'high'))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError('Точка прогноза должна содержать t, value, low, high') from exc
+        if not all(np.isfinite([t, v, lo, hi])) or not lo <= v <= hi:
+            raise ValueError('Интервал прогноза некорректен: нужно low ≤ value ≤ high')
+        points.append({'t': t, 'value': v, 'low': lo, 'high': hi})
+    rec = {'id': 'fc-' + uuid.uuid4().hex[:10], 'saved': time.strftime('%Y-%m-%dT%H:%M:%S'),
+           'label': str(label)[:200], 'metric': str(metric)[:120],
+           'mode': forecast_result.get('mode', 'experimental'), 'model': forecast_result.get('model'),
+           'forecast': points,
+           'interval': {'method': '±1.96·σ ошибок holdout', 'calibrated': False,
+                        'note': 'грубая оценка неопределённости при малых выборках'},
+           'models': copy.deepcopy(forecast_result.get('models', {})),
+           'split': copy.deepcopy(forecast_result.get('split', {})),
+           'step_years': forecast_result.get('step_years'),
+           'warnings': list(forecast_result.get('warnings', []))}
+    import json
+    json.dumps(rec, ensure_ascii=False, allow_nan=False)
+    store = project.extra.get('forecasts')
+    if not isinstance(store, list):
+        store = []
+    store.append(rec)
+    project.extra['forecasts'] = store[-MAX_STORED_FORECASTS:]
+    project.dirty = True
+    try:
+        from .events import publish
+        publish('project.changed', project=project, reason='forecast.saved', forecast_id=rec['id'])
+    except Exception:  # noqa: BLE001
+        pass
+    return rec['id']
+
+
+def list_forecasts(project) -> list[dict]:
+    """Сохранённые прогнозы проекта (копии, от старых к новым)."""
+    import copy
+    store = project.extra.get('forecasts') if isinstance(getattr(project, 'extra', None), dict) else None
+    return [copy.deepcopy(r) for r in store if isinstance(r, dict)] if isinstance(store, list) else []

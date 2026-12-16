@@ -1,6 +1,10 @@
 """Операции над проектом Cartalyze 2.0: Undo/Redo, автосохранение, восстановление, переносимый архив, relink.
 
-Формат проекта не меняется (версия 2): все функции работают поверх ``Project.to_dict``/``Project.load``.
+Все функции работают поверх ``Project.to_dict``/``Project.load`` (миграции формата — в ``project.migrate_data``).
+
+Undo/Redo — снимковые: снимок хранит редактируемые сущности, параметры анализа, эпохи, extra и ПОЛНЫЕ записи
+слоёв, поэтому отмена добавления слоя удаляет его, а отмена удаления — возвращает слой с прежними свойствами.
+Исходные файлы и сохранённые результаты анализа Undo не затрагивает.
 """
 from __future__ import annotations
 
@@ -12,10 +16,11 @@ import stat
 import tempfile
 import time
 import zipfile
+from dataclasses import fields
 from pathlib import Path
 
 from .analysis import AnalysisParams
-from .project import PROJECT_SUFFIX, Project, ProjectError, _sha256
+from .project import PROJECT_SUFFIX, Layer, Project, ProjectError, _publish, _sha256
 
 AUTOSAVE_SUFFIX = '.autosave'
 BACKUP_SUFFIX = '.bak'
@@ -25,7 +30,7 @@ MAX_ARCHIVE_MEMBERS = 20000
 
 # Редактируемые сущности, охватываемые Undo/Redo (исходные файлы и результаты анализа не входят).
 _EDITABLE = ('name', 'registration', 'annotations', 'rois', 'epochs')
-_LAYER_FIELDS = ('name', 'role', 'visible', 'opacity', 'date')
+_LAYER_FIELDS = tuple(f.name for f in fields(Layer) if f.name != 'id')
 
 
 def snapshot(project: Project) -> dict:
@@ -35,26 +40,46 @@ def snapshot(project: Project) -> dict:
 def _snapshot(project: Project) -> dict:
     state = {k: copy.deepcopy(getattr(project, k)) for k in _EDITABLE}
     state['params'] = project.params.to_dict()
-    state['layers'] = [(x.id, {f: getattr(x, f) for f in _LAYER_FIELDS}) for x in project.layers]
+    state['layers'] = [(x.id, copy.deepcopy({f: getattr(x, f) for f in _LAYER_FIELDS})) for x in project.layers]
     state['extra'] = copy.deepcopy(getattr(project, 'extra', {}))
     return state
 
 
 def _restore(project: Project, state: dict) -> None:
+    """Вернуть проект к снимку: свойства слоёв, их состав и порядок, параметры, эпохи, extra."""
     for k in _EDITABLE:
         setattr(project, k, copy.deepcopy(state[k]))
     project.params = AnalysisParams.from_dict(state['params'])
     by_id = {x.id: x for x in project.layers}
-    order = []
+    order, added = [], []
     for lid, props in state['layers']:
-        if lid in by_id:
+        layer = by_id.pop(lid, None)
+        if layer is None:
+            if not {'name', 'kind', 'path'} <= set(props):
+                continue                        # неполный снимок старого формата: слой не воссоздать
+            layer = Layer(lid, **{k: copy.deepcopy(v) for k, v in props.items() if k in _LAYER_FIELDS})
+            added.append(lid)
+        else:
+            if props.get('path', layer.path) != layer.path:
+                project._cache.pop(lid, None)
             for f, v in props.items():
-                setattr(by_id[lid], f, v)
-            order.append(by_id.pop(lid))
-    project.layers = order + list(by_id.values())   # слой, добавленный после снимка, не теряется
+                if f in _LAYER_FIELDS:
+                    setattr(layer, f, copy.deepcopy(v))
+        order.append(layer)
+    removed = list(by_id)                       # слои, добавленные после снимка, отменяются
+    for lid in removed:
+        project._cache.pop(lid, None)
+    project.layers = order
+    ids = {x.id for x in order}
+    project.epochs = {k: (v if v in ids else None) for k, v in dict(project.epochs).items()}
     project.extra = copy.deepcopy(state.get('extra', {}))
     project.invalidate_result()
     project.dirty = True
+    for lid in removed:
+        _publish('layer.removed', project=project, layer_id=lid)
+    for lid in added:
+        _publish('layer.added', project=project, layer_id=lid)
+    _publish('project.changed', project=project, reason='undo')
 
 
 class UndoStack:
@@ -70,6 +95,31 @@ class UndoStack:
 
     def record(self, project: Project, label: str) -> None:
         self.push(label, _snapshot(project))
+
+    def apply(self, project: Project, label: str, fn, *args, **kwargs):
+        """Выполнить ``fn(*args, **kwargs)`` как одну отменяемую операцию; при ошибке проект возвращается
+        к состоянию до вызова, а запись Undo не создаётся. Возвращает результат ``fn``."""
+        state = _snapshot(project)
+        try:
+            value = fn(*args, **kwargs)
+        except BaseException:
+            if _snapshot(project) != state:     # частично выполненная операция откатывается
+                _restore(project, state)
+            raise
+        self.push(label, state)
+        return value
+
+    def add_layer(self, project: Project, path, name: str | None = None, role: str = 'other') -> Layer:
+        return self.apply(project, 'Добавление слоя', project.add_layer, path, name, role)
+
+    def remove_layer(self, project: Project, layer_id: str) -> None:
+        return self.apply(project, 'Удаление слоя', project.remove_layer, layer_id)
+
+    def set_params(self, project: Project, params: AnalysisParams) -> None:
+        return self.apply(project, 'Параметры анализа', project.set_params, params)
+
+    def set_epochs(self, project: Project, a: str | None, b: str | None) -> None:
+        return self.apply(project, 'Эпохи', project.set_epochs, a, b)
 
     def push(self, label: str, state: dict) -> None:
         """Положить готовый снимок состояния ДО изменения (для GUI, где сигнал приходит после правки)."""
@@ -181,18 +231,25 @@ def recovery_candidates(project_path: str | Path) -> dict:
 def load_recovered(project_path: str | Path, source: str = 'auto') -> Project:
     """Открыть проект с восстановлением: source = auto | autosave | backup.
 
-    auto: исправный проект; если он повреждён — автосохранение, затем резервная копия.
-    Восстановленный проект помечается dirty и сохраняется пользователем явно.
+    auto: автосохранение, если оно НОВЕЕ исправного файла проекта (несохранённые правки после сбоя);
+    иначе исправный проект; если он повреждён — автосохранение, затем резервная копия.
+    Восстановленный проект помечается dirty и сохраняется пользователем явно; источник — в ``recovered_from``.
     """
     p = Path(project_path).expanduser().resolve()
+    if source not in ('auto', 'autosave', 'backup'):
+        raise ProjectError("Источник восстановления: 'auto', 'autosave' или 'backup'")
     cand = recovery_candidates(p)
     order = {'auto': ['project', 'autosave', 'backup'], 'autosave': ['autosave'], 'backup': ['backup']}[source]
+    if source == 'auto' and cand['project_ok'] and cand['autosave'] and _newer(Path(cand['autosave']), p):
+        order = ['autosave', 'project', 'backup']
     errors = []
     for kind in order:
         try:
             if kind == 'project':
                 if cand['project_ok']:
-                    return Project.load(p)
+                    proj = Project.load(p)
+                    proj.recovered_from = 'project'
+                    return proj
                 continue
             src = cand.get(kind)
             if not src:
@@ -206,10 +263,119 @@ def load_recovered(project_path: str | Path, source: str = 'auto') -> Project:
                 tmp.unlink(missing_ok=True)
             proj.path = p
             proj.dirty = True
+            proj.recovered_from = kind
             return proj
         except ProjectError as exc:
             errors.append(f'{kind}: {exc}')
     raise ProjectError('Восстановить проект не удалось: ' + ('; '.join(errors) or 'нет копий'))
+
+
+def _newer(a: Path, b: Path) -> bool:
+    try:
+        return a.stat().st_mtime > b.stat().st_mtime
+    except OSError:
+        return False
+
+
+def default_autosave_dirs() -> list[Path]:
+    """Каталоги автосохранений несохранённых проектов: данные приложения (как в GUI) и QStandardPaths."""
+    dirs: list[Path] = []
+    try:
+        from .appcore import user_data_dir
+        dirs.append(user_data_dir() / 'autosave')
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from PySide6.QtCore import QCoreApplication, QStandardPaths
+        if QCoreApplication.instance() is not None:
+            base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+            if base:
+                dirs.append(Path(base) / 'autosave')
+    except Exception:  # noqa: BLE001
+        pass
+    out: list[Path] = []
+    for d in dirs:
+        if d not in out:
+            out.append(d)
+    return out
+
+
+def _entry(project_path: Path | None, autosave_file: Path) -> dict:
+    return {'project_path': str(project_path) if project_path else None, 'autosave_path': str(autosave_file),
+            'autosave_mtime': autosave_file.stat().st_mtime,
+            'project_mtime': project_path.stat().st_mtime if project_path and project_path.is_file() else None,
+            'untitled': project_path is None}
+
+
+def find_recoverable(paths: list[Path] | None = None, autosave_dirs: list[Path] | None = None) -> list[dict]:
+    """Найти несохранённую работу после сбоя.
+
+    ``paths`` — файлы проектов (например, недавние) или каталоги с ними: для каждого проекта, у которого
+    автосохранение новее файла (или файл отсутствует/повреждён), возвращается запись. Дополнительно
+    просматриваются каталоги автосохранений несохранённых проектов (``autosave_dirs``; по умолчанию —
+    :func:`default_autosave_dirs`). Запись: {project_path, autosave_path, autosave_mtime, project_mtime,
+    untitled}; список отсортирован от новых к старым.
+    """
+    out: list[dict] = []
+    seen: set[str] = set()
+    projects: list[Path] = []
+    for raw in paths or []:
+        p = Path(raw).expanduser()
+        if p.is_dir():
+            projects += [f.with_name(f.name[:-len(AUTOSAVE_SUFFIX)])
+                         for f in sorted(p.glob('*' + PROJECT_SUFFIX + AUTOSAVE_SUFFIX))]
+        else:
+            if p.name.endswith(AUTOSAVE_SUFFIX):
+                p = p.with_name(p.name[:-len(AUTOSAVE_SUFFIX)])
+            projects.append(p)
+    for p in projects:
+        p = p.resolve()
+        a = autosave_path(p)
+        if str(a) in seen or not a.is_file():
+            continue
+        broken = not p.is_file()
+        if not broken:
+            try:
+                Project.load(p)
+            except ProjectError:
+                broken = True
+        if broken or _newer(a, p):
+            seen.add(str(a))
+            out.append(_entry(p, a))
+    for d in (default_autosave_dirs() if autosave_dirs is None else autosave_dirs):
+        d = Path(d)
+        if not d.is_dir():
+            continue
+        for a in sorted(d.glob('untitled*' + PROJECT_SUFFIX + AUTOSAVE_SUFFIX)):
+            if str(a.resolve()) in seen or not a.is_file():
+                continue
+            seen.add(str(a.resolve()))
+            out.append(_entry(None, a.resolve()))
+    out.sort(key=lambda e: e['autosave_mtime'], reverse=True)
+    return out
+
+
+def recover(entry: dict) -> Project:
+    """Открыть запись :func:`find_recoverable`. Проект помечен dirty; несохранённый остаётся без пути
+    (пользователь выбирает «Сохранить как»). Файл автосохранения не удаляется до явного сохранения."""
+    a = Path(entry['autosave_path'])
+    if not a.is_file():
+        raise ProjectError(f'Автосохранение не найдено: {a.name}')
+    if entry.get('untitled') or not entry.get('project_path'):
+        proj = Project.load(a)                 # относительные пути — от каталога автосохранения
+        proj.path = None
+        proj.dirty = True
+        proj.recovered_from = 'autosave'
+        proj.recovered_autosave = str(a)
+        return proj
+    proj = load_recovered(entry['project_path'], 'autosave')
+    proj.recovered_autosave = str(a)
+    return proj
+
+
+def discard_recoverable(entry: dict) -> None:
+    """Отказаться от восстановления: удалить файл автосохранения записи."""
+    Path(entry['autosave_path']).unlink(missing_ok=True)
 
 
 # ---- переносимый архив ----------------------------------------------------------------------

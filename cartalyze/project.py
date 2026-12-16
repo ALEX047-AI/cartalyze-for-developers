@@ -24,7 +24,7 @@ from .io_raster import RASTER_EXTENSIONS, RasterData, RasterError, load_raster, 
 from .io_vector import FeatureSet, VectorError, load_geojson
 
 PROJECT_FORMAT = 'cartalyze-project'
-PROJECT_VERSION = 2          # 2: даты слоёв и выбранные эпохи; проекты версии 1 читаются без потерь
+PROJECT_VERSION = 3          # 2: даты слоёв и эпохи; 3: группы слоёв. Старые версии мигрируют при загрузке
 PROJECT_SUFFIX = '.czproj'
 MAX_PROJECT_BYTES = 64 * 2**20
 VECTOR_EXTENSIONS = {'.geojson', '.json'}
@@ -56,6 +56,53 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _publish(topic: str, **payload) -> None:
+    """Событие в общую шину (cartalyze.events); сбой шины не влияет на операции проекта."""
+    try:
+        from .events import publish
+        publish(topic, **payload)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _migrate_1_to_2(data: dict) -> str:
+    data.setdefault('epochs', {'a': None, 'b': None})
+    data.setdefault('extra', {})
+    for raw in data.get('layers', []):
+        if isinstance(raw, dict):
+            raw.setdefault('date', '')
+    return 'добавлены даты слоёв (пусто), эпохи A/B (не выбраны) и раздел extra'
+
+
+def _migrate_2_to_3(data: dict) -> str:
+    for raw in data.get('layers', []):
+        if isinstance(raw, dict):
+            raw.setdefault('group', '')
+    return 'добавлено поле group слоёв (пусто — без группы)'
+
+
+# Явные шаги миграции формата: (из версии, в версию, функция). Шаги аддитивны и не теряют данных.
+MIGRATIONS = ((1, 2, _migrate_1_to_2), (2, 3, _migrate_2_to_3))
+
+
+def migrate_data(data: dict) -> tuple[dict, list[dict]]:
+    """Привести словарь проекта к PROJECT_VERSION. Возвращает (данные, список применённых шагов).
+
+    Шаг: {'from': int, 'to': int, 'changes': str, 'time': ISO}. Исходный словарь не изменяется.
+    """
+    import copy
+    out = copy.deepcopy(data)
+    version = int(out.get('version', 1) or 1)
+    applied = []
+    for src, dst, fn in MIGRATIONS:
+        if version == src:
+            applied.append({'from': src, 'to': dst, 'changes': fn(out),
+                            'time': time.strftime('%Y-%m-%dT%H:%M:%S'), 'app_version': __version__})
+            version = dst
+    out['version'] = version
+    return out, applied
+
+
 def layer_kind_for(path: Path) -> str:
     ext = path.suffix.lower()
     if ext in RASTER_EXTENSIONS:
@@ -78,6 +125,7 @@ class Layer:
     size: int = 0
     info: dict = field(default_factory=dict)
     date: str = ''                 # дата источника: ГГГГ, ГГГГ-ММ или ГГГГ-ММ-ДД; пусто — не указана
+    group: str = ''                # группа слоя в панели слоёв (формат 3); пусто — без группы
 
     def exists(self) -> bool:
         return Path(self.path).is_file()
@@ -114,6 +162,9 @@ class Project:
         self.last_result: AnalysisResult | None = None
         self._cache: dict[str, RasterData | FeatureSet] = {}
         self._pending: dict[str, AnalysisResult] = {}   # результаты ещё не сохранённого проекта
+        # миграции формата, применённые при загрузке; записываются в extra['migrations'] при сохранении
+        self.applied_migrations: list[dict] = []
+        self.loaded_version: int = PROJECT_VERSION
 
     # ---- слои -------------------------------------------------------
     def layer(self, layer_id: str) -> Layer:
@@ -153,6 +204,8 @@ class Project:
                       sha256=_sha256(p), size=p.stat().st_size, info=data_info)
         self.layers.append(layer)
         self.dirty = True
+        _publish('layer.added', project=self, layer_id=layer.id)
+        _publish('project.changed', project=self, reason='layer.added')
         return layer
 
     def remove_layer(self, layer_id: str) -> None:
@@ -160,6 +213,8 @@ class Project:
         self.layers.remove(layer)
         self._cache.pop(layer_id, None)
         self.dirty = True
+        _publish('layer.removed', project=self, layer_id=layer_id)
+        _publish('project.changed', project=self, reason='layer.removed')
 
     def move_layer(self, layer_id: str, new_index: int) -> None:
         layer = self.layer(layer_id)
@@ -182,6 +237,14 @@ class Project:
         if not name or len(name) > 120:
             raise ProjectError('Имя слоя: от 1 до 120 символов')
         self.layer(layer_id).name = name
+        self.dirty = True
+
+    def set_group(self, layer_id: str, group: str) -> None:
+        """Группа слоя (до 80 символов); пустая строка — без группы."""
+        group = str(group).strip()
+        if len(group) > 80:
+            raise ProjectError('Имя группы: не более 80 символов')
+        self.layer(layer_id).group = group
         self.dirty = True
 
     def set_date(self, layer_id: str, date: str) -> None:
@@ -296,10 +359,18 @@ class Project:
                 'layers': [{'id': x.id, 'name': x.name, 'kind': x.kind, 'role': x.role,
                             'path': self._rel(x.path, base), 'visible': x.visible,
                             'opacity': x.opacity, 'sha256': x.sha256, 'size': x.size,
-                            'info': x.info, 'date': x.date} for x in self.layers],
+                            'info': x.info, 'date': x.date, 'group': x.group} for x in self.layers],
                 'registration': self.registration, 'params': self.params.to_dict(),
                 'runs': [r.__dict__ for r in self.runs], 'annotations': self.annotations,
-                'rois': self.rois, 'epochs': self.epochs, 'extra': self.extra}
+                'rois': self.rois, 'epochs': self.epochs, 'extra': self._extra_for_save()}
+
+    def _extra_for_save(self) -> dict:
+        if not self.applied_migrations:
+            return self.extra
+        out = dict(self.extra)
+        history = out.get('migrations')
+        out['migrations'] = (list(history) if isinstance(history, list) else []) + list(self.applied_migrations)
+        return out
 
     def save(self, path: str | Path | None = None, consolidate: bool = False) -> Path:
         target = Path(path) if path else self.path
@@ -325,8 +396,13 @@ class Project:
         tmp.write_text(text, encoding='utf-8')
         os.replace(tmp, target)          # атомарная замена: сбой не портит прежний файл
         self.path = target
+        if self.applied_migrations:      # миграция зафиксирована в файле (формат поднят до текущего)
+            self.extra = self._extra_for_save()
+            self.applied_migrations = []
+            self.loaded_version = PROJECT_VERSION
         self._flush_pending()
         self.dirty = False
+        _publish('project.changed', project=self, reason='saved')
         return target
 
     @classmethod
@@ -342,8 +418,13 @@ class Project:
             raise ProjectError(f'Файл проекта повреждён: {exc}') from exc
         if not isinstance(data, dict) or data.get('format') != PROJECT_FORMAT:
             raise ProjectError('Файл не является проектом Cartalyze')
-        if int(data.get('version', 0)) > PROJECT_VERSION:
+        try:
+            version = int(data.get('version', 1))
+        except (TypeError, ValueError) as exc:
+            raise ProjectError('Структура проекта некорректна: версия формата') from exc
+        if version > PROJECT_VERSION:
             raise ProjectError('Проект создан более новой версией Cartalyze')
+        data, migrations = migrate_data(data)
         try:
             proj = cls(str(data['name']))
             proj.path = p
@@ -354,7 +435,8 @@ class Project:
                 proj.layers.append(Layer(raw['id'], raw['name'], raw['kind'], str(abs_path),
                                          raw.get('role', 'other'), raw.get('visible', True),
                                          float(raw.get('opacity', 1.0)), raw.get('sha256', ''),
-                                         int(raw.get('size', 0)), raw.get('info', {}), str(raw.get('date', ''))))
+                                         int(raw.get('size', 0)), raw.get('info', {}), str(raw.get('date', '')),
+                                         str(raw.get('group', '') or '')))
             proj.registration = data.get('registration', proj.registration)
             proj.params = AnalysisParams.from_dict(data.get('params', {}))
             proj.runs = [RunRecord(**r) for r in data.get('runs', [])]
@@ -367,6 +449,8 @@ class Project:
             proj.extra = extra if isinstance(extra, dict) else {}
         except (KeyError, TypeError, ValueError) as exc:
             raise ProjectError(f'Структура проекта некорректна: {exc}') from exc
+        proj.loaded_version = version
+        proj.applied_migrations = migrations
         proj.dirty = False
         return proj
 
@@ -423,12 +507,22 @@ class Project:
     def _write_result(self, rec: RunRecord, result: AnalysisResult) -> None:
         folder = self.results_dir() / rec.directory
         folder.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(folder / 'result.npz', registered=result.registered,
-                            overlap=result.overlap, changes=result.changes, matrix=result.matrix)
+        arrays = {'registered': result.registered, 'overlap': result.overlap, 'changes': result.changes,
+                  'matrix': result.matrix}
+        difference = getattr(result, 'difference', None)
+        if difference is not None:
+            arrays['difference'] = np.asarray(difference)
+        np.savez_compressed(folder / 'result.npz', **arrays)
+        inliers = getattr(result, 'gcp_inliers', None)
+        roi = getattr(result, 'roi', None)
         (folder / 'meta.json').write_text(json.dumps(
             {'metadata': result.metadata, 'statistics': result.statistics,
              'warnings': result.warnings, 'fit_rmse_px': result.fit_rmse_px,
-             'validation_rmse_px': result.validation_rmse_px, 'regions': result.regions},
+             'validation_rmse_px': result.validation_rmse_px, 'regions': result.regions,
+             'gcp_inliers': None if inliers is None else [bool(x) for x in inliers],
+             'used_tiled': bool(getattr(result, 'used_tiled', False)),
+             'transform_model': str(getattr(result, 'transform_model', 'affine')),
+             'roi': None if roi is None else [float(v) for v in roi]},
             ensure_ascii=False, indent=2, allow_nan=False), encoding='utf-8')
 
     def store_result(self, result: AnalysisResult) -> RunRecord:
@@ -472,10 +566,18 @@ class Project:
             raise ProjectError(f'Результат запуска повреждён или отсутствует: {exc}') from exc
         geo = self.georef_of(rec.reference_layer) if rec.reference_layer and \
             self.layer(rec.reference_layer).exists() else None
-        return AnalysisResult(AnalysisParams.from_dict(rec.params), arrays['matrix'],
-                              arrays['registered'], arrays['overlap'], arrays['changes'],
-                              meta['fit_rmse_px'], meta['validation_rmse_px'], meta['statistics'],
-                              meta['metadata'], geo, meta['warnings'], meta.get('regions', []))
+        res = AnalysisResult(AnalysisParams.from_dict(rec.params), arrays['matrix'],
+                             arrays['registered'], arrays['overlap'], arrays['changes'],
+                             meta['fit_rmse_px'], meta['validation_rmse_px'], meta['statistics'],
+                             meta['metadata'], geo, meta['warnings'], meta.get('regions', []))
+        # поля A1 (2.0): в старых результатах отсутствуют — остаются значения по умолчанию
+        extra = {'difference': arrays['difference'] if 'difference' in arrays.files else None,
+                 'gcp_inliers': meta.get('gcp_inliers'), 'used_tiled': bool(meta.get('used_tiled', False)),
+                 'transform_model': meta.get('transform_model') or 'affine', 'roi': meta.get('roi')}
+        for k, v in extra.items():
+            if hasattr(res, k):
+                setattr(res, k, v)
+        return res
 
     def summary(self) -> dict:
         return {'name': self.name, 'file': str(self.path) if self.path else None,

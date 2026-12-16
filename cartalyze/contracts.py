@@ -244,6 +244,16 @@ class AnalysisJob:
 JobFunc = Callable[[AnalysisJob, CancelToken, Callable[[float, str], None]], Any]
 
 
+def _register_job(job: AnalysisJob):
+    """Зарегистрировать задание в общем реестре (cartalyze.jobs); сбой реестра не мешает заданию."""
+    try:
+        from .jobs import JobRegistry
+        return JobRegistry.instance().start(job.type, 'analysis-job', cancel_token=job.cancel_token,
+                                            job_id=job.id)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class JobRunner:
     """Исполнитель заданий: отдельный поток на задание, ограничение параллелизма, хранение результатов.
 
@@ -266,8 +276,15 @@ class JobRunner:
                     if on_done:
                         on_done(job)
                     return
+                handle = _register_job(job)
+
+                def progress(fraction: float, message: str = '') -> None:
+                    job.set_progress(fraction, message)
+                    if handle is not None:
+                        handle.update(job.progress, job.message)
+
                 try:
-                    value = func(job, job.cancel_token, job.set_progress)
+                    value = func(job, job.cancel_token, progress)
                     if job.cancel_token.cancelled:
                         raise Cancelled('Операция отменена')
                 except Cancelled:
@@ -283,6 +300,9 @@ class JobRunner:
                     if not job._transition(JobState.SUCCEEDED, {JobState.RUNNING}):
                         self.results.pop(rid, None)
                         job.result_id = ''
+                if handle is not None:
+                    handle.finish(job.state == JobState.SUCCEEDED, job.error or job.message,
+                                  status=job.state.value if job.state in TERMINAL else 'failed')
             if on_done:
                 on_done(job)
 

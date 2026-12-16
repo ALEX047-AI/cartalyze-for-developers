@@ -38,7 +38,7 @@ class AIError(RuntimeError):
     """Ошибка провайдера; ``kind`` — машинная категория для UI и тестов."""
 
     KINDS = ('auth', 'forbidden', 'billing', 'rate_limit', 'server', 'http', 'timeout', 'network',
-             'bad_json', 'stream_broken', 'cancelled', 'redirect', 'config', 'no_key', 'unsupported')
+             'bad_json', 'stream_broken', 'cancelled', 'redirect', 'config', 'no_key', 'unsupported', 'schema')
 
     def __init__(self, kind: str, message: str, status: int | None = None):
         super().__init__(message)
