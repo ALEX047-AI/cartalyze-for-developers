@@ -75,7 +75,9 @@ def dem_summary(dem: np.ndarray | None, source: str | None = None, units: str | 
 
 
 def _rotation(cam: Camera) -> np.ndarray:
-    y, p = np.radians(cam.yaw), np.radians(90 - cam.pitch)
+    # наклон на -(90 - pitch): камера над плоскостью с южной стороны, высота уходит вверх экрана (при +p камера
+    # оказывалась под плоскостью и холмы выглядели ямами — дефект 5 полевых испытаний)
+    y, p = np.radians(cam.yaw), -np.radians(90 - cam.pitch)
     rz = np.array([[np.cos(y), -np.sin(y), 0], [np.sin(y), np.cos(y), 0], [0, 0, 1]])
     rx = np.array([[1, 0, 0], [0, np.cos(p), -np.sin(p)], [0, np.sin(p), np.cos(p)]])
     return rx @ rz
@@ -92,11 +94,13 @@ def _project(points: np.ndarray, cam: Camera, size: tuple[int, int]) -> tuple[np
     return np.column_stack([w / 2 + focal * p[:, 0] / z_cam, h / 2 - focal * p[:, 1] / z_cam]), z_cam
 
 
-def prepare_heights(dem: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
+def prepare_heights(dem: np.ndarray, shape: tuple[int, int], nodata: float | None = None) -> np.ndarray:
     """Привести DEM к размеру карты и нормировать в [0, 1]; NaN/NoData -> минимум."""
     d = np.asarray(dem, dtype=np.float64)
     if d.ndim != 2 or not d.size:
         raise PreviewError('DEM должен быть одноканальным растром')
+    if nodata is not None and not np.isnan(nodata):
+        d = np.where(d == nodata, np.nan, d)            # NoData (−9999 и т.п.) не участвует в нормировке
     finite = np.isfinite(d)
     if not finite.any():
         raise PreviewError('DEM не содержит конечных значений')

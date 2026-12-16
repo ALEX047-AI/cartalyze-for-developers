@@ -119,3 +119,34 @@ class WidgetInteractionTests(unittest.TestCase):
         w.reset_view()
         self.assertEqual((w.camera.yaw, w.camera.pan_x, w.camera.distance), (c0.yaw, 0.0, c0.distance))
         del app
+
+
+class FieldTrialRegressionTests(unittest.TestCase):
+    """Полевые испытания rc.3: дефекты 5 (холм как яма) и 4 (NoData DEM)."""
+
+    def test_hill_rises_above_plane(self):
+        import numpy as np
+
+        from cartalyze.preview3d import _project, preset_camera
+        for name in ('low', 'perspective'):
+            cam = preset_camera(name)
+            base, top = _project(np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.25]]), cam, (400, 300))[0]
+            self.assertLess(top[1], base[1] - 5, name)        # вершина выше основания на экране
+
+    def test_south_edge_nearer_than_north(self):
+        import numpy as np
+
+        from cartalyze.preview3d import Camera, _project
+        _, depth = _project(np.array([[0.0, -0.5, 0.0], [0.0, 0.5, 0.0]]), Camera(yaw=0.0, pitch=30.0), (400, 300))
+        self.assertLess(depth[0], depth[1])
+
+    def test_nodata_excluded_from_normalisation(self):
+        import numpy as np
+
+        from cartalyze.preview3d import prepare_heights
+        dem = np.full((20, 20), 400.0)
+        dem[5:15, 5:15] = 480.0
+        dem[0, :] = -9999.0
+        h = prepare_heights(dem, (20, 20), nodata=-9999.0)
+        self.assertAlmostEqual(float(h[10, 10]), 1.0)
+        self.assertAlmostEqual(float(h[2, 2]), 0.0)

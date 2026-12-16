@@ -2545,6 +2545,8 @@ class MainWindow(QMainWindow):
             try:
                 data = self.project.get_data(dem_layer.id)
                 dem = data.array if data.array.ndim == 2 else data.array[:, :, 0]
+                if data.nodata is not None:                 # NoData DEM — в NaN, иначе рельеф сплющивается
+                    dem = np.where(data.valid_mask(), dem.astype(np.float64), np.nan)
             except ProjectError as exc:
                 self.statusBar().showMessage(str(exc), 8000)
         res = self.project.last_result
