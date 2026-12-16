@@ -518,6 +518,27 @@ def _register(reference, moving, params: AnalysisParams, source_points, target_p
                          registered, overlap, None, 'homography', info)
 
 
+def nodata_kwargs(params: AnalysisParams, reference_data, moving_data) -> dict:
+    """Маски NoData растров (RasterData) для run_analysis — единое правило для GUI, CLI, пакета и manifest.
+
+    Маска передаётся, только если ``params.use_nodata`` и у растра задано NoData."""
+    kw = {}
+    if getattr(params, 'use_nodata', False):
+        for name, d in (('reference_valid', reference_data), ('moving_valid', moving_data)):
+            if getattr(d, 'nodata', None) is not None and callable(getattr(d, 'valid_mask', None)):
+                kw[name] = d.valid_mask()
+    return kw
+
+
+def project_saved_matrix(project) -> np.ndarray | None:
+    """Сохранённая матрица 3×3 проекта (``extra['saved_transform']['matrix']``, формат GUI) или None."""
+    st = (getattr(project, 'extra', None) or {}).get('saved_transform') or {}
+    vals = st.get('matrix')
+    if not vals or len(vals) != 9:
+        return None
+    return np.asarray(vals, float).reshape(3, 3)
+
+
 def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisParams,
                  source_points=None, target_points=None, validation=None,
                  reference_geo: GeoRef | None = None, cancel: CancelToken | None = None,

@@ -187,7 +187,7 @@ def run_manifest(path: str | Path, cancel=None, progress=None) -> dict:
     """Выполнить все методы × повторы; каждый запуск сохраняется в ``runs/<run_id>/``."""
     import cv2
 
-    from .analysis import AnalysisParams, run_analysis
+    from .analysis import AnalysisParams, nodata_kwargs, run_analysis
     from .metrics import mask_metrics
     p = Path(path).resolve()
     m = load_manifest(p)
@@ -201,7 +201,9 @@ def run_manifest(path: str | Path, cancel=None, progress=None) -> dict:
         if _sha256(f) != rec['sha256']:
             raise ManifestError(f'Хеш входа {key} не совпадает с manifest')
         files[key] = f
-    ref, mov = _read_rgb(files['reference']), _read_rgb(files['moving'])
+    from .io_raster import load_raster, to_rgb_u8
+    ref_data, mov_data = load_raster(files['reference']), load_raster(files['moving'])
+    ref, mov = to_rgb_u8(ref_data), to_rgb_u8(mov_data)
     truth = _read_mask(files['truth']) if 'truth' in files else None
     domain = _read_mask(files['domain']) if 'domain' in files else None
     pts = m.get('points') or {}
@@ -224,7 +226,7 @@ def run_manifest(path: str | Path, cancel=None, progress=None) -> dict:
             res = run_analysis(ref, mov, params,
                                np.asarray(src, float) if src is not None else None,
                                np.asarray(dst, float) if dst is not None else None,
-                               validation=validation)
+                               validation=validation, **nodata_kwargs(params, ref_data, mov_data))
             dt = time.perf_counter() - t0
             row = {'method': method, 'repeat': rep, 'seed': m['seed'], 'wall_seconds': dt,
                    'changed_pixels': res.statistics['changed_pixels'],

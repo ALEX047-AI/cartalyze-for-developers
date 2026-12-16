@@ -188,10 +188,13 @@ def pair_func(pair: dict, params, out: Path):
 
     def func(cancel: CancelToken, progress):
         progress(0.02, 'Чтение')
-        ref, mov = _load_rgb(pair['reference']), _load_rgb(pair['moving'])
+        from .analysis import nodata_kwargs
+        from .io_raster import load_raster, to_rgb_u8
+        rd, md = load_raster(pair['reference']), load_raster(pair['moving'])
+        ref, mov = to_rgb_u8(rd), to_rgb_u8(md)
         cancel.check()
         res = run_analysis(ref, mov, params, pair.get('source_points'), pair.get('target_points'),
-                           cancel=cancel, progress=progress)
+                           reference_geo=rd.geo, cancel=cancel, progress=progress, **nodata_kwargs(params, rd, md))
         folder = out / str(pair['name'])
         folder.mkdir(parents=True, exist_ok=True)
         ok, buf = cv2.imencode('.png', res.changes.astype(np.uint8) * 255)

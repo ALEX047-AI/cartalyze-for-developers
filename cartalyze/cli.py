@@ -117,7 +117,7 @@ def _cmd_engines(_a) -> int:
 
 
 def _cmd_analyze(a) -> int:
-    from .analysis import AnalysisParams, run_analysis
+    from .analysis import AnalysisParams, nodata_kwargs, project_saved_matrix, run_analysis
     from .export import EXPORT_FORMATS, export_result
     from .io_raster import RasterData, to_rgb_u8
     from .project import Project
@@ -150,7 +150,14 @@ def _cmd_analyze(a) -> int:
         raise ValueError('Для анализа нужны растровые слои')
     reg = proj.registration
     val = (reg['validation_source'], reg['validation_target']) if reg.get('validation_source') else None
-    res = run_analysis(to_rgb_u8(r), to_rgb_u8(m), params, reg['source'] or None, reg['target'] or None, val, r.geo)
+    kw = nodata_kwargs(params, r, m)              # как в GUI: NoData исключается, сохранённая матрица применяется
+    if params.registration == 'saved':
+        saved = project_saved_matrix(proj)
+        if saved is None:
+            raise ValueError('Режим «saved»: в проекте нет сохранённого преобразования (extra.saved_transform)')
+        kw['saved_matrix'] = saved
+    res = run_analysis(to_rgb_u8(r), to_rgb_u8(m), params, reg['source'] or None, reg['target'] or None, val, r.geo,
+                       **kw)
     rec = proj.store_result(res)
     save_with_backup(proj)
     out = {'run_id': rec.id, 'statistics': {k: v for k, v in res.statistics.items() if k != 'diagnostics'},
