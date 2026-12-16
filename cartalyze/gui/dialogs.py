@@ -1,19 +1,33 @@
-"""Диалоги: «О программе» и настройки помощника."""
+"""Диалоги: «О программе», подключение ИИ-помощника и настройки приложения (7 разделов)."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+import json
+import sys
+import time
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
+    QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
+    QListWidget,
     QMessageBox,
     QPushButton,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
 from .. import __version__
@@ -22,6 +36,9 @@ from ..assistant.mistral import AssistantError, MistralClient, MistralConfig
 from ..assistant.profiles import PRESETS, consent_given, load_profile, preset, save_profile, set_consent
 
 TEAM = ['Александр Сухарев', 'Егор Заводчиков', 'Даниил Кулаков']
+
+KEY_SOURCE_TEXT = {'environment': 'переменная окружения', 'session': 'память сеанса (до закрытия программы)',
+                   'keyring': 'системное хранилище', 'none': 'не задан'}
 
 
 def about_text() -> str:
@@ -41,6 +58,19 @@ def about_text() -> str:
             'Полный перечень — THIRD_PARTY_NOTICES.md. Лицензия самого продукта владельцем не назначена.</p>')
 
 
+def third_party_notices() -> Path | None:
+    """Файл THIRD_PARTY_NOTICES.md рядом с программой (исходники или собранный пакет), если он есть."""
+    roots = [Path(__file__).resolve().parents[2]]
+    if getattr(sys, '_MEIPASS', None):
+        roots.insert(0, Path(sys._MEIPASS))
+    roots.append(Path(sys.executable).resolve().parent)
+    for r in roots:
+        f = r / 'THIRD_PARTY_NOTICES.md'
+        if f.is_file():
+            return f
+    return None
+
+
 class AboutDialog(QDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -55,14 +85,15 @@ class AboutDialog(QDialog):
         lay.addWidget(box)
 
 
-class AssistantSettingsDialog(QDialog):
-    """Профили подключения к OpenAI-совместимым API: поставщик, адрес, модель, ключ, тайм-аут, согласие."""
+class AssistantSettingsPanel(QWidget):
+    """Профиль подключения ИИ-помощника к OpenAI-совместимому API: поставщик, адрес, модель, ключ, тайм-аут,
+    согласие. Используется в отдельном окне и в разделе «Помощник ИИ» настроек."""
 
     def __init__(self, settings, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle('Подключение ИИ-помощника')
         self.settings = settings
-        self.setMinimumWidth(520)
+        self.touched = False
+        self.config: MistralConfig | None = None
         self.provider = QComboBox()
         for pid, p in PRESETS.items():
             self.provider.addItem(p.title, pid)
@@ -84,8 +115,8 @@ class AssistantSettingsDialog(QDialog):
         self.state.setWordWrap(True)
         self.test = QPushButton('Проверить связь')
         self.test.clicked.connect(self._test)
-        self.note = QLabel('Профили — заготовка для OpenAI-совместимых API. Реальная работа проверена только '
-                           'для списка моделей Mistral; Groq, OpenRouter, Ollama и Custom не проверялись.')
+        self.note = QLabel('Проверка связи с реальным ключом выполнялась только для списка моделей Mistral; '
+                           'подключения Groq, OpenRouter, Ollama и произвольного API не проверялись.')
         self.note.setObjectName('muted')
         self.note.setWordWrap(True)
         form = QFormLayout()
@@ -95,6 +126,7 @@ class AssistantSettingsDialog(QDialog):
         form.addRow('Тайм-аут', self.timeout)
         form.addRow('Ключ API', self.key)
         lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
         lay.addLayout(form)
         lay.addWidget(self.key_state)
         lay.addWidget(self.persist)
@@ -103,15 +135,21 @@ class AssistantSettingsDialog(QDialog):
         lay.addWidget(self.test)
         lay.addWidget(self.state)
         lay.addWidget(self.note)
-        lay.addWidget(QLabel('Ключ не записывается в проект, файлы настроек и журналы.'))
-        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        box.accepted.connect(self._accept)
-        box.rejected.connect(self.reject)
-        lay.addWidget(box)
+        secure = QLabel('Ключ не записывается в проект, файлы настроек и журналы.')
+        secure.setObjectName('muted')
+        lay.addWidget(secure)
         self.provider.currentIndexChanged.connect(self._load)
         current = str(settings.value('assistant/provider', 'mistral'))
         self.provider.setCurrentIndex(max(0, self.provider.findData(current)))
         self._load()
+        for w in (self.model, self.url, self.key):
+            w.textEdited.connect(self._touch)
+        self.timeout.valueChanged.connect(self._touch)
+        self.consent.toggled.connect(self._touch)
+        self.provider.currentIndexChanged.connect(self._touch)
+
+    def _touch(self, *_a) -> None:
+        self.touched = True
 
     @property
     def provider_id(self) -> str:
@@ -128,7 +166,8 @@ class AssistantSettingsDialog(QDialog):
         self.key.setEnabled(p.needs_key)
         self.key.setPlaceholderText('Ключ не требуется' if not p.needs_key else 'Оставьте пустым, чтобы не менять')
         self.key_state.setText('Ключ: не нужен для локального сервера' if not p.needs_key
-                               else f'Источник текущего ключа: {keystore.key_source(pid)}')
+                               else 'Источник текущего ключа: '
+                               + KEY_SOURCE_TEXT.get(keystore.key_source(pid), keystore.key_source(pid)))
         self.consent.setChecked(consent_given(self.settings, pid))
         self.consent.setEnabled(not p.local)
         self.state.setText('')
@@ -157,90 +196,428 @@ class AssistantSettingsDialog(QDialog):
         except (AssistantError, ValueError) as exc:
             self.state.setText(str(exc))
 
-    def _accept(self) -> None:
-        try:
-            cfg = self._config()
-            self._apply_key()
-        except (AssistantError, ValueError) as exc:
-            QMessageBox.warning(self, 'Настройки', str(exc))
-            return
+    def apply(self) -> MistralConfig:
+        """Проверить и сохранить профиль (без ключа) и согласие; ключ — в keystore. Ошибки — ValueError/AssistantError."""
+        cfg = self._config()
+        self._apply_key()
         save_profile(self.settings, cfg)
         set_consent(self.settings, cfg.provider, self.consent.isChecked())
         self.config = cfg
+        self.touched = False
+        return cfg
+
+
+class AssistantSettingsDialog(QDialog):
+    """Отдельное окно подключения ИИ-помощника (те же поля, что в разделе «Помощник ИИ» настроек)."""
+
+    def __init__(self, settings, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle('Подключение ИИ-помощника')
+        self.settings = settings
+        self.setMinimumWidth(520)
+        self.panel = AssistantSettingsPanel(settings, self)
+        for name in ('provider', 'model', 'url', 'timeout', 'key', 'persist', 'consent', 'consent_note',
+                     'key_state', 'state', 'test', 'note'):
+            setattr(self, name, getattr(self.panel, name))
+        lay = QVBoxLayout(self)
+        lay.addWidget(self.panel)
+        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        box.accepted.connect(self._accept)
+        box.rejected.connect(self.reject)
+        lay.addWidget(box)
+
+    @property
+    def provider_id(self) -> str:
+        return self.panel.provider_id
+
+    def _test(self) -> None:
+        self.panel._test()
+
+    def _accept(self) -> None:
+        try:
+            self.config = self.panel.apply()
+        except (AssistantError, ValueError) as exc:
+            QMessageBox.warning(self, 'Настройки', str(exc))
+            return
         self.accept()
 
 
-class SettingsDialog(QDialog):
-    """Настройки приложения: тема, движок по умолчанию, переход к подключению помощника."""
+# ------------------------------------------------------------------------------------------------- настройки
 
-    def __init__(self, settings, theme: str, parent=None) -> None:
+SECTIONS = ('Интерфейс', 'Карта и координаты', 'Вычисления', 'Модели CV', 'Помощник ИИ', 'Пути данных',
+            'О программе')
+PATH_TITLES = {'projects': 'Папка проектов', 'data': 'Данные программы', 'autosave': 'Автосохранение',
+               'cache': 'Промежуточные данные (кэш)', 'logs': 'Журналы'}
+
+
+def _muted(text: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setObjectName('muted')
+    lab.setWordWrap(True)
+    return lab
+
+
+def _head(text: str) -> QLabel:
+    lab = QLabel(text)
+    lab.setObjectName('h2')
+    return lab
+
+
+def cv_models() -> list[dict]:
+    """Фактически доступные в программе методы выделения объектов (обученных моделей в поставке нет)."""
+    rows = []
+    try:
+        from ..semantics import CLASSES, METHOD
+        rows.append({'name': f'Цветовая сегментация ({METHOD})', 'purpose': 'Выделение объектов карты по цвету',
+                     'kind': 'Эвристика (пороги HSV и морфология), не обученная модель',
+                     'classes': ', '.join({'building': 'здания', 'road': 'дороги', 'water': 'вода',
+                                           'forest': 'лес'}.get(c, c) for c in CLASSES)})
+    except ImportError:
+        pass
+    rows.append({'name': 'Связные области маски различий', 'purpose': 'Объекты изменений: площадь, форма, соседство',
+                 'kind': 'Геометрический анализ маски, без распознавания', 'classes': '—'})
+    rows.append({'name': 'Классы из атрибутов векторов', 'purpose': 'Классы объектов по полям class/type/landuse',
+                 'kind': 'Правила по атрибутам', 'classes': 'по данным слоя'})
+    return rows
+
+
+def diagnostics(check_qgis: bool = False) -> dict:
+    """Сведения для диагностики (без ключей API, текстов запросов и содержимого карт)."""
+    import platform
+
+    import numpy
+    import PySide6
+    info: dict = {'cartalyze': __version__, 'python': platform.python_version(), 'platform': platform.platform(),
+                  'pyside6': PySide6.__version__, 'numpy': numpy.__version__,
+                  'created': time.strftime('%Y-%m-%dT%H:%M:%S')}
+    try:
+        import cv2
+        info['opencv'] = cv2.__version__
+    except ImportError:
+        info['opencv'] = 'не установлен'
+    try:
+        import pyproj
+        info['pyproj'] = pyproj.__version__
+        info['proj'] = pyproj.proj_version_str
+    except ImportError:
+        pass
+    try:
+        import keyring  # noqa: F401
+        info['keyring'] = 'доступен'
+    except ImportError:
+        info['keyring'] = 'не установлен — ключи хранятся только в памяти сеанса'
+    from .. import settings as cz
+    info['settings'] = cz.as_dict()
+    info['paths'] = {k: str(v) for k, v in cz.data_paths().items()}
+    if check_qgis:
+        try:
+            from ..qgis_runner import detect
+            q = detect(timeout=10.0)
+            info['qgis'] = f'найден ({q.root}) {q.versions}' if q.available else 'недоступен — ' + q.reason[:200]
+        except Exception as exc:  # noqa: BLE001 — диагностика не должна ломать окно настроек
+            info['qgis'] = f'проверка не выполнена ({exc})'
+    return info
+
+
+class SettingsDialog(QDialog):
+    """Настройки приложения: 7 разделов с навигацией слева. Значения пишутся в переданный QSettings
+    (в программе — QSettings('Cartalyze', 'Cartalyze')) и читаются через ``cartalyze.settings``."""
+
+    def __init__(self, settings, theme: str | None = None, parent=None, section: str | int | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle('Настройки')
-        self.assistant_requested = False
+        self.settings = settings
+        self.assistant_requested = False          # совместимость: подключение помощника теперь встроено
+        self.assistant_config: MistralConfig | None = None
+        self.setMinimumSize(760, 520)
+        val = lambda k, d: settings.value(k, d)   # noqa: E731
+
+        self.nav = QListWidget()
+        self.nav.setObjectName('settingsnav')
+        self.nav.setFixedWidth(210)
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.nav.addItems(SECTIONS)
+        self.pages = QStackedWidget()
+
+        # 1. Интерфейс
         self._theme = QComboBox()
         self._theme.addItem('Тёмная', 'dark')
         self._theme.addItem('Светлая', 'light')
-        self._theme.setCurrentIndex(max(0, self._theme.findData(theme)))
+        self._theme.setCurrentIndex(max(0, self._theme.findData(theme or str(val('theme', 'dark')))))
+        self._language = QComboBox()
+        self._language.addItem('Русский', 'ru')
+        self._scale = QComboBox()
+        for title, key in (('Как в системе', 'auto'), ('100 %', '1.0'), ('125 %', '1.25'), ('150 %', '1.5')):
+            self._scale.addItem(title, key)
+        self._scale.setCurrentIndex(max(0, self._scale.findData(str(val('ui_scale', 'auto')))))
+        f1 = QFormLayout()
+        f1.addRow('Тема', self._theme)
+        f1.addRow('Язык', self._language)
+        f1.addRow('', _muted('Доступен только русский язык интерфейса: переводы на другие языки не выполнены.'))
+        f1.addRow('Масштаб интерфейса', self._scale)
+        f1.addRow('', _muted('Масштаб применяется при следующем запуске программы.'))
+        self._add_page(SECTIONS[0], 'Применяется ко всем проектам этого пользователя', f1)
+
+        # 2. Карта и координаты
+        self._crs = QLineEdit(str(val('default_crs', 'EPSG:4326')))
+        self._crs.setPlaceholderText('Например, EPSG:4326 или EPSG:32637')
+        self._crs_state = _muted('')
+        self._crs.textChanged.connect(self._check_crs)
+        self._coord = QComboBox()
+        for title, key in (('Десятичные градусы (55.7512°)', 'decimal'), ('Градусы, минуты, секунды (55°45′04″)', 'dms'),
+                           ('Единицы CRS проекта (метры)', 'projected')):
+            self._coord.addItem(title, key)
+        self._coord.setCurrentIndex(max(0, self._coord.findData(str(val('coord_format', 'decimal')))))
+        f2 = QFormLayout()
+        f2.addRow('CRS новых проектов', self._crs)
+        f2.addRow('', self._crs_state)
+        f2.addRow('Формат координат', self._coord)
+        f2.addRow('', _muted('Растры без геопривязки показываются в пиксельных координатах; метры для них '
+                             'не выводятся.'))
+        self._add_page(SECTIONS[1], 'Системы координат и отображение', f2)
+        self._check_crs()
+
+        # 3. Вычисления
         self._engine = QComboBox()
         self._engine.addItem('Native (OpenCV)', 'native')
-        self._engine.addItem('QGIS/GDAL (если доступен)', 'qgis')
-        self._engine.setCurrentIndex(max(0, self._engine.findData(str(settings.value('engine_default', 'native')))))
-        ai = QPushButton('Подключение ИИ-помощника (RC.4)…')
-        ai.clicked.connect(self._ai)
+        self._engine.addItem('QGIS/GDAL', 'qgis')
+        self._qgis_reason = ''
+        try:
+            from ..analysis import engine_status
+            st = engine_status()['qgis']
+            if not st.get('available'):
+                self._qgis_reason = str(st.get('reason') or 'QGIS не найден')
+        except Exception as exc:  # noqa: BLE001
+            self._qgis_reason = str(exc)
+        if self._qgis_reason:
+            item = self._engine.model().item(1)
+            item.setEnabled(False)
+            self._engine.setItemText(1, 'QGIS/GDAL — недоступен')
+            self._engine.setItemData(1, self._qgis_reason[:300], Qt.ItemDataRole.ToolTipRole)
+        eng = str(val('engine_default', 'native'))
+        self._engine.setCurrentIndex(max(0, self._engine.findData(eng)))
         self._memory = QDoubleSpinBox()
         self._memory.setRange(0.25, 64.0)
         self._memory.setSingleStep(0.25)
         self._memory.setSuffix(' ГиБ')
-        self._memory.setValue(float(settings.value('memory_limit_gib', 4.0)))
-        from ..appcore import log_file, user_data_dir
-        paths = QLabel(f'Данные: {user_data_dir()}<br>Журнал: {log_file()}')
-        paths.setObjectName('muted')
-        paths.setWordWrap(True)
-        paths.setTextInteractionFlags(paths.textInteractionFlags() | Qt.TextInteractionFlag.TextSelectableByMouse)
-        diag = QLabel(self._diagnostics())
-        diag.setObjectName('mono')
-        diag.setWordWrap(True)
-        form = QFormLayout()
-        form.addRow('Тема', self._theme)
-        form.addRow('Язык', QLabel('Русский'))
-        form.addRow('Движок по умолчанию', self._engine)
-        form.addRow('Лимит памяти анализа', self._memory)
-        form.addRow('Пути', paths)
-        form.addRow('Диагностика', diag)
-        note = QLabel('Язык интерфейса — русский. Настройки хранятся в профиле пользователя; ключи API в проекты и журналы не попадают.')
-        note.setWordWrap(True)
-        note.setObjectName('muted')
-        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        box.accepted.connect(self.accept)
-        box.rejected.connect(self.reject)
-        lay = QVBoxLayout(self)
-        lay.addLayout(form)
-        lay.addWidget(ai)
-        lay.addWidget(note)
-        lay.addWidget(box)
-        self.setMinimumWidth(420)
-
-    def _ai(self) -> None:
-        self.assistant_requested = True
-        self.accept()
-
-    @staticmethod
-    def _diagnostics() -> str:
-        import platform
-
-        import cv2
-        import numpy
-        import PySide6
-        lines = [f'Cartalyze {__version__}; Python {platform.python_version()}; {platform.platform()}',
-                 f'Qt/PySide6 {PySide6.__version__}; NumPy {numpy.__version__}; OpenCV {cv2.__version__}']
         try:
-            from ..qgis_runner import detect
-            q = detect(timeout=10.0)
-            lines.append('QGIS: ' + (f'найден ({q.root}) {q.versions}' if q.available
-                                     else 'недоступен — ' + q.reason[:160]))
-        except Exception as exc:  # noqa: BLE001 — диагностика не должна ломать окно настроек
-            lines.append(f'QGIS: проверка не выполнена ({exc})')
-        return '<br>'.join(lines)
+            self._memory.setValue(float(val('memory_limit_gib', 4.0)))
+        except (TypeError, ValueError):
+            self._memory.setValue(4.0)
+        self._tiled = QComboBox()
+        for title, key in (('Автоматически (по лимиту памяти)', 'auto'), ('Всегда целиком', 'off'),
+                           ('Всегда блоками', 'on')):
+            self._tiled.addItem(title, key)
+        self._tiled.setCurrentIndex(max(0, self._tiled.findData(str(val('tiled_default', 'auto')))))
+        f3 = QFormLayout()
+        f3.addRow('Движок по умолчанию', self._engine)
+        if self._qgis_reason:
+            f3.addRow('', _muted('QGIS недоступен: ' + self._qgis_reason[:200]))
+        f3.addRow('Лимит памяти анализа', self._memory)
+        f3.addRow('Крупные растры', self._tiled)
+        f3.addRow('', _muted('Блочная обработка снижает расход памяти для больших карт; режим можно изменить '
+                             'для каждого сравнения.'))
+        self._add_page(SECTIONS[2], 'Движок и ресурсы', f3)
+
+        # 4. Модели CV
+        models = cv_models()
+        self.models_table = QTableWidget(len(models), 4)
+        self.models_table.setHorizontalHeaderLabels(['Метод', 'Назначение', 'Тип', 'Классы'])
+        for r, m in enumerate(models):
+            for c, k in enumerate(('name', 'purpose', 'kind', 'classes')):
+                it = QTableWidgetItem(m[k])
+                it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                self.models_table.setItem(r, c, it)
+        self.models_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.models_table.verticalHeader().setVisible(False)
+        w4 = QVBoxLayout()
+        w4.addWidget(self.models_table)
+        w4.addWidget(_muted('Обученные нейросетевые модели распознавания в поставку не входят, подключение внешних '
+                            'моделей не реализовано. Все методы выше работают на CPU и записывают название метода '
+                            'в результаты.'))
+        self._add_page(SECTIONS[3], 'Методы выделения объектов', w4)
+
+        # 5. Помощник ИИ
+        self.assistant = AssistantSettingsPanel(settings, self)
+        w5 = QVBoxLayout()
+        w5.addWidget(self.assistant)
+        w5.addWidget(_muted('Профили AI Center (Offline, облачные и локальные) настраиваются в самом AI Center. '
+                            'Помощник формирует только команды из реестра операций; код не генерируется и '
+                            'не исполняется.'))
+        w5.addStretch(1)
+        self._add_page(SECTIONS[4], 'Подключение к OpenAI-совместимому API', w5)
+
+        # 6. Пути данных
+        from .. import settings as cz
+        paths = cz.data_paths()
+        self.path_edits: dict[str, QLineEdit] = {}
+        f6 = QFormLayout()
+        for key, title in PATH_TITLES.items():
+            edit = QLineEdit(str(paths[key]))
+            edit.setReadOnly(key != 'projects')
+            self.path_edits[key] = edit
+            row = QHBoxLayout()
+            row.addWidget(edit, 1)
+            if key == 'projects':
+                b = QPushButton('Обзор…')
+                b.clicked.connect(self._browse_projects)
+                row.addWidget(b)
+            ob = QPushButton('Открыть папку')
+            ob.clicked.connect(lambda _c=False, k=key: self.open_folder(k))
+            row.addWidget(ob)
+            f6.addRow(title, row)
+        f6.addRow('', _muted('Папка проектов предлагается при создании нового проекта. Остальные каталоги '
+                             'определяются системой; временные файлы удаляются после задачи.'))
+        self._add_page(SECTIONS[5], 'Где программа хранит данные', f6)
+
+        # 7. О программе
+        about = QLabel(about_text())
+        about.setWordWrap(True)
+        self._notices = third_party_notices()
+        b_lic = QPushButton('Сторонние компоненты и лицензии')
+        b_lic.setEnabled(self._notices is not None)
+        b_lic.setToolTip(str(self._notices) if self._notices else 'Файл THIRD_PARTY_NOTICES.md не найден рядом с программой')
+        b_lic.clicked.connect(self.open_notices)
+        b_diag = QPushButton('Экспорт диагностики…')
+        b_diag.clicked.connect(self._export_diagnostics_clicked)
+        d = diagnostics()
+        self.diag = QLabel(f'Cartalyze {d["cartalyze"]}; Python {d["python"]}; {d["platform"]}<br>'
+                           f'PySide6 {d["pyside6"]}; NumPy {d["numpy"]}; OpenCV {d["opencv"]}')
+        self.diag.setObjectName('mono')
+        self.diag.setWordWrap(True)
+        self.diag.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        w7 = QVBoxLayout()
+        w7.addWidget(about)
+        w7.addWidget(self.diag)
+        row7 = QHBoxLayout()
+        row7.addWidget(b_lic)
+        row7.addWidget(b_diag)
+        row7.addStretch(1)
+        w7.addLayout(row7)
+        w7.addWidget(_muted('Файл диагностики содержит версии, настройки и пути; ключи API и содержимое карт '
+                            'в него не попадают.'))
+        self._add_page(SECTIONS[6], f'Версия {__version__}', w7)
+
+        self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
+        self.nav.setCurrentRow(0)
+        if section is not None:
+            self.show_section(section)
+
+        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        box.button(QDialogButtonBox.StandardButton.Ok).setText('Применить')
+        box.button(QDialogButtonBox.StandardButton.Ok).setProperty('primary', True)
+        box.button(QDialogButtonBox.StandardButton.Cancel).setText('Отмена')
+        box.accepted.connect(self._accept)
+        box.rejected.connect(self.reject)
+        body = QHBoxLayout()
+        body.addWidget(self.nav)
+        body.addWidget(self.pages, 1)
+        lay = QVBoxLayout(self)
+        lay.addLayout(body, 1)
+        lay.addWidget(_muted('Настройки хранятся в профиле пользователя; ключи API в проекты, настройки и журналы '
+                             'не попадают.'))
+        lay.addWidget(box)
+
+    # ---- построение -------------------------------------------------------------------------------
+    def _add_page(self, title: str, subtitle: str, content) -> None:
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.addWidget(_head(title))
+        v.addWidget(_muted(subtitle))
+        if isinstance(content, QFormLayout | QVBoxLayout | QHBoxLayout):
+            v.addLayout(content)
+        else:
+            v.addWidget(content)
+        v.addStretch(1)
+        self.pages.addWidget(page)
+
+    def show_section(self, section: str | int) -> None:
+        idx = section if isinstance(section, int) else (SECTIONS.index(section) if section in SECTIONS else 0)
+        self.nav.setCurrentRow(idx)
+
+    # ---- действия ---------------------------------------------------------------------------------
+    def _check_crs(self) -> bool:
+        text = self._crs.text().strip()
+        try:
+            from ..geo import parse_crs
+            crs = parse_crs(text)
+        except Exception as exc:  # noqa: BLE001
+            self._crs_state.setText(f'Не распознано: {exc}')
+            self._crs_state.setObjectName('err')
+            self._crs_state.style().polish(self._crs_state)
+            return False
+        epsg = crs.to_epsg()
+        self._crs_state.setText(f'{crs.name}' + (f' · EPSG:{epsg}' if epsg else ''))
+        self._crs_state.setObjectName('muted')
+        self._crs_state.style().polish(self._crs_state)
+        return True
+
+    def _browse_projects(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, 'Папка проектов', self.path_edits['projects'].text())
+        if d:
+            self.path_edits['projects'].setText(d)
+
+    def open_folder(self, key: str) -> bool:
+        p = Path(self.path_edits[key].text())
+        try:
+            p.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            QMessageBox.warning(self, 'Пути данных', f'Каталог недоступен: {exc}')
+            return False
+        return QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
+
+    def open_notices(self) -> bool:
+        if self._notices is None:
+            return False
+        return QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._notices)))
+
+    def export_diagnostics(self, path: str | Path, check_qgis: bool = True) -> Path:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(diagnostics(check_qgis), ensure_ascii=False, indent=2, default=str), encoding='utf-8')
+        return p
+
+    def _export_diagnostics_clicked(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, 'Экспорт диагностики', 'cartalyze_diagnostics.json',
+                                              'JSON (*.json)')
+        if not path:
+            return
+        try:
+            p = self.export_diagnostics(path)
+        except OSError as exc:
+            QMessageBox.warning(self, 'Диагностика', str(exc))
+            return
+        QMessageBox.information(self, 'Диагностика', f'Записано: {p}')
+
+    def save(self) -> bool:
+        """Проверить и записать все значения. False — есть ошибка (показан нужный раздел)."""
+        if not self._check_crs():
+            self.show_section('Карта и координаты')
+            return False
+        if self.assistant.touched or self.assistant.key.text().strip():
+            try:
+                self.assistant_config = self.assistant.apply()
+            except (AssistantError, ValueError) as exc:
+                self.show_section('Помощник ИИ')
+                self.assistant.state.setText(str(exc))
+                return False
+        s = self.settings
+        s.setValue('theme', self.theme())
+        s.setValue('language', 'ru')
+        s.setValue('ui_scale', str(self._scale.currentData()))
+        s.setValue('default_crs', self._crs.text().strip())
+        s.setValue('coord_format', str(self._coord.currentData()))
+        s.setValue('engine_default', self.engine())
+        s.setValue('memory_limit_gib', self.memory_limit_gib())
+        s.setValue('tiled_default', str(self._tiled.currentData()))
+        s.setValue('paths/projects', self.path_edits['projects'].text().strip())
+        if hasattr(s, 'sync'):
+            s.sync()
+        return True
+
+    def _accept(self) -> None:
+        if self.save():
+            self.accept()
 
     def memory_limit_gib(self) -> float:
         return float(self._memory.value())
@@ -250,3 +627,6 @@ class SettingsDialog(QDialog):
 
     def engine(self) -> str:
         return str(self._engine.currentData())
+
+    def tiled(self) -> str:
+        return str(self._tiled.currentData())

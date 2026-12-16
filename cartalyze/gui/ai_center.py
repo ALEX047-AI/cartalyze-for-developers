@@ -1,15 +1,19 @@
-"""AI Center (GUI): профиль и модель, статус соединения, чат, поток текста, остановка, карточки инструментов,
-подтверждения изменений, источники чисел (result_id) и предупреждения.
+"""AI Center (GUI): именованные профили, модель, статус соединения, чат с потоковым ответом, остановка,
+карточки инструментов, подтверждения изменений, таблица результатов инструментов (result_id), предупреждения
+и сохраняемая в проекте история диалога.
 
-Ключ API не сохраняется в проекте и журнале: системное хранилище (keyring), переменная окружения или память
-сеанса. Режим Mock явно помечен и не выдаётся за живую модель; Offline работает без LLM.
+Ключ API не сохраняется в проекте, настройках и журнале: системное хранилище (keyring, по флажку), переменная
+окружения или память сеанса. Режим Mock явно помечен и не выдаётся за живую модель; Offline работает без LLM.
+Запрос выполняется в рабочем потоке; фрагменты ответа приходят в окно сигналами, интерфейс не блокируется.
 """
 from __future__ import annotations
 
 import html
+import inspect
 import json
 
 from PySide6.QtCore import QObject, QSettings, Qt, Signal
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -19,6 +23,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QMessageBox,
     QPushButton,
     QSplitter,
     QTextBrowser,
@@ -36,10 +41,27 @@ PROVIDER_TITLES = {
     'ollama': 'Local · Ollama', 'custom': 'Custom · OpenAI-совместимый',
     'anthropic': 'Cloud · Anthropic (расширение)', 'gemini': 'Cloud · Gemini (расширение)',
 }
+CAPS_TITLES = {'tools': 'инструменты', 'stream': 'потоковый ответ', 'list_models': 'список моделей',
+               'live': 'живая модель', 'llm': 'языковая модель'}
+MODE_TITLES = {'offline': 'офлайн', 'mock': 'тестовый', 'cloud': 'облачный', 'local': 'локальный',
+               'custom': 'произвольный API'}
+NO_PROFILE = '— без имени —'
+PROFILES_KEY = 'ai/profiles'
+CURRENT_PROFILE_KEY = 'ai/profile_current'
 
 
 class _EventBridge(QObject):
     event = Signal(str, object)
+
+
+def caps_text(caps: dict) -> str:
+    parts = []
+    if caps.get('mode'):
+        parts.append('режим: ' + MODE_TITLES.get(str(caps['mode']), str(caps['mode'])))
+    for k, title in CAPS_TITLES.items():
+        if k in caps:
+            parts.append(f'{title}: {"да" if caps[k] else "нет"}')
+    return 'Возможности — ' + '; '.join(parts)
 
 
 class AICenter(QWidget):
@@ -54,6 +76,13 @@ class AICenter(QWidget):
         self.session = None
         self.thread: TaskThread | None = None
         self._session_keys: dict[str, str] = {}
+        self._history: list = []
+        self._applying_profile = False
+        self._stream_start: int | None = None
+        self._stream_text = ''
+        self._turn_done = False
+        self._turn_tools: list[dict] = []
+        self._use_stream_turn = False
         self.bridge = _EventBridge()
         self.bridge.event.connect(self._on_event)
 
@@ -62,6 +91,20 @@ class AICenter(QWidget):
         head = QLabel('ПРОФИЛЬ')
         head.setObjectName('panelhead')
         ll.addWidget(head)
+        prow = QHBoxLayout()
+        self.profile = QComboBox()
+        self.profile.setToolTip('Именованные профили хранят провайдера, адрес и модель; ключи в них не хранятся')
+        b_new, b_ren, b_del = QPushButton('Создать…'), QPushButton('Переименовать…'), QPushButton('Удалить')
+        b_new.clicked.connect(self._create_profile_clicked)
+        b_ren.clicked.connect(self._rename_profile_clicked)
+        b_del.clicked.connect(self._delete_profile_clicked)
+        self.b_ren, self.b_del = b_ren, b_del
+        prow.addWidget(self.profile, 1)
+        ll.addLayout(prow)
+        brow = QHBoxLayout()
+        for b in (b_new, b_ren, b_del):
+            brow.addWidget(b)
+        ll.addLayout(brow)
         form = QFormLayout()
         self.provider = QComboBox()
         for k, t in PROVIDER_TITLES.items():
@@ -77,11 +120,16 @@ class AICenter(QWidget):
         form.addRow('Модель', self.model)
         form.addRow('Ключ', self.key_status)
         ll.addLayout(form)
-        b_key, b_models, b_check = QPushButton('Ключ на сеанс…'), QPushButton('Список моделей'), \
+        self.persist_key = QCheckBox('Сохранить ключ в системном хранилище')
+        self.persist_key.setToolTip('Ключ записывается в хранилище учётных данных ОС (keyring); без флажка — '
+                                    'только в памяти до закрытия программы. В проект и настройки ключ не попадает.')
+        ll.addWidget(self.persist_key)
+        b_key, b_models, b_check = QPushButton('Ввести ключ…'), QPushButton('Список моделей'), \
             QPushButton('Проверить соединение')
         b_key.clicked.connect(self.ask_key)
         b_models.clicked.connect(self.load_models)
         b_check.clicked.connect(self.check_connection)
+        self.b_key = b_key
         for b in (b_key, b_models, b_check):
             ll.addWidget(b)
         self.consent = QCheckBox('Разрешаю передавать внешнему API сведения проекта\n(имена слоёв, координаты, результаты)')
@@ -123,9 +171,13 @@ class AICenter(QWidget):
         self.stop_btn = QPushButton('Стоп')
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.stop)
+        self.clear_btn = QPushButton('Очистить')
+        self.clear_btn.setToolTip('Очистить чат и сохранённую в проекте историю диалога')
+        self.clear_btn.clicked.connect(self.clear_chat)
         row.addWidget(self.input, 1)
         row.addWidget(self.send_btn)
         row.addWidget(self.stop_btn)
+        row.addWidget(self.clear_btn)
         rl.addLayout(row)
 
         split = QSplitter()
@@ -143,9 +195,135 @@ class AICenter(QWidget):
         idx = self.provider.findData(saved)
         self.provider.setCurrentIndex(idx if idx >= 0 else 0)
         self._provider_changed()
+        self._fill_profiles()
+        cur = str(self.settings.value(CURRENT_PROFILE_KEY, '') or '')
+        if cur and any(p['name'] == cur for p in self.profiles()):
+            self.select_profile(cur)
+        self.profile.currentIndexChanged.connect(self._profile_combo_changed)
+        self._welcome()
+        self._load_history()
+
+    def _welcome(self) -> None:
         self._append('system', 'AI Center готов. Режим Offline работает без сети и ключа: он вызывает те же '
                                'инструменты GIS по ключевым словам. Облачные режимы требуют ключ и согласие '
                                'на передачу данных.')
+
+    # ---- именованные профили -------------------------------------------------------------------
+    def profiles(self) -> list[dict]:
+        raw = self.settings.value(PROFILES_KEY, '[]')
+        try:
+            data = json.loads(raw) if isinstance(raw, str) else list(raw or [])
+        except (TypeError, ValueError):
+            return []
+        return [p for p in data if isinstance(p, dict) and p.get('name')]
+
+    def _store_profiles(self, items: list[dict]) -> None:
+        clean = [{k: str(p.get(k, '')) for k in ('name', 'provider', 'endpoint', 'model')} for p in items]
+        self.settings.setValue(PROFILES_KEY, json.dumps(clean, ensure_ascii=False))
+
+    def current_profile_name(self) -> str:
+        return str(self.profile.currentData() or '')
+
+    def _fill_profiles(self, select: str = '') -> None:
+        self.profile.blockSignals(True)
+        self.profile.clear()
+        self.profile.addItem(NO_PROFILE, '')
+        for p in self.profiles():
+            self.profile.addItem(f'{p["name"]} · {PROVIDER_TITLES.get(p["provider"], p["provider"]).split(" — ")[0]}',
+                                 p['name'])
+        self.profile.setCurrentIndex(max(0, self.profile.findData(select)))
+        self.profile.blockSignals(False)
+        named = bool(select)
+        self.b_ren.setEnabled(named)
+        self.b_del.setEnabled(named)
+
+    def _fields(self) -> dict:
+        return {'provider': self.provider_key(), 'endpoint': self.endpoint.text().strip(),
+                'model': self.model.currentText().strip()}
+
+    def create_profile(self, name: str) -> bool:
+        name = name.strip()
+        if not name or any(p['name'] == name for p in self.profiles()):
+            return False
+        self._store_profiles(self.profiles() + [{'name': name, **self._fields()}])
+        self.settings.setValue(CURRENT_PROFILE_KEY, name)
+        self._fill_profiles(name)
+        return True
+
+    def rename_profile(self, old: str, new: str) -> bool:
+        new = new.strip()
+        items = self.profiles()
+        if not new or any(p['name'] == new for p in items) or not any(p['name'] == old for p in items):
+            return False
+        for p in items:
+            if p['name'] == old:
+                p['name'] = new
+        self._store_profiles(items)
+        if self.current_profile_name() == old:
+            self.settings.setValue(CURRENT_PROFILE_KEY, new)
+            self._fill_profiles(new)
+        else:
+            self._fill_profiles(self.current_profile_name())
+        return True
+
+    def delete_profile(self, name: str) -> bool:
+        items = self.profiles()
+        if not any(p['name'] == name for p in items):
+            return False
+        self._store_profiles([p for p in items if p['name'] != name])
+        if self.current_profile_name() == name:
+            self.settings.setValue(CURRENT_PROFILE_KEY, '')
+            self._fill_profiles('')
+        else:
+            self._fill_profiles(self.current_profile_name())
+        return True
+
+    def select_profile(self, name: str) -> bool:
+        prof = next((p for p in self.profiles() if p['name'] == name), None)
+        if prof is None or prof.get('provider') not in PROVIDER_TITLES:
+            return False
+        self._applying_profile = True
+        try:
+            self.provider.setCurrentIndex(self.provider.findData(prof['provider']))
+            self._provider_changed()
+            if prof.get('endpoint') and self.endpoint.isEnabled():
+                self.endpoint.setText(prof['endpoint'])
+            if prof.get('model'):
+                self.model.clear()
+                self.model.addItem(prof['model'])
+            self.session = None
+        finally:
+            self._applying_profile = False
+        self.settings.setValue(CURRENT_PROFILE_KEY, name)
+        self._fill_profiles(name)
+        return True
+
+    def _profile_combo_changed(self) -> None:
+        name = self.current_profile_name()
+        if name:
+            self.select_profile(name)
+        else:
+            self.settings.setValue(CURRENT_PROFILE_KEY, '')
+            self._fill_profiles('')
+
+    def _create_profile_clicked(self) -> None:
+        name, ok = QInputDialog.getText(self, 'Новый профиль', 'Название профиля (текущие провайдер, адрес и модель):')
+        if ok and not self.create_profile(name):
+            QMessageBox.warning(self, 'Профиль', 'Название пустое или уже занято.')
+
+    def _rename_profile_clicked(self) -> None:
+        old = self.current_profile_name()
+        if not old:
+            return
+        new, ok = QInputDialog.getText(self, 'Переименовать профиль', 'Новое название:', text=old)
+        if ok and new.strip() != old and not self.rename_profile(old, new):
+            QMessageBox.warning(self, 'Профиль', 'Название пустое или уже занято.')
+
+    def _delete_profile_clicked(self) -> None:
+        name = self.current_profile_name()
+        if name and QMessageBox.question(self, 'Профиль', f'Удалить профиль «{name}»? Ключи не затрагиваются.') \
+                == QMessageBox.StandardButton.Yes:
+            self.delete_profile(name)
 
     # ---- профиль -------------------------------------------------------------------------------
     def provider_key(self) -> str:
@@ -174,10 +352,17 @@ class AICenter(QWidget):
         self._refresh_key_status()
         self.session = None
         self.conn.setText('Соединение не проверялось')
+        needs_key = p not in ('offline', 'mock', 'ollama')
+        self.b_key.setEnabled(needs_key)
+        self.persist_key.setEnabled(needs_key)
+        if not self._applying_profile and hasattr(self, 'profile') and self.current_profile_name():
+            prof = next((x for x in self.profiles() if x['name'] == self.current_profile_name()), None)
+            if prof is not None and prof.get('provider') != p:
+                self.settings.setValue(CURRENT_PROFILE_KEY, '')
+                self._fill_profiles('')
         try:
             prov = self._provider()
-            caps = prov.capabilities()
-            self.caps.setText('Возможности: ' + ', '.join(f'{k}={v}' for k, v in caps.items()))
+            self.caps.setText(caps_text(prov.capabilities()))
         except Exception as exc:  # noqa: BLE001
             self.caps.setText(f'Профиль: {exc}')
 
@@ -190,23 +375,56 @@ class AICenter(QWidget):
             self.key_status.setText('задан на сеанс (в памяти, не сохраняется)')
             return
         from ..ai.providers import resolve_key
+        from ..assistant import keystore
         try:
-            src = 'найден (переменная окружения или системное хранилище)' if resolve_key(self._profile()) else \
-                'НЕ задан — облачный режим недоступен (live validation: BLOCKED)'
+            if resolve_key(self._profile()):
+                src = keystore.key_source(p)
+                src = {'environment': 'найден (переменная окружения)', 'keyring': 'найден (системное хранилище)',
+                       'session': 'задан на сеанс (в памяти, не сохраняется)'}.get(
+                    src, 'найден (переменная окружения или системное хранилище)')
+            else:
+                src = 'не задан — облачный режим недоступен, пока не введён ключ. Проверка с реальным ключом ' \
+                      'не выполнялась'
         except Exception as exc:  # noqa: BLE001
             src = f'не определён: {exc}'
         self.key_status.setText(src)
+
+    def set_api_key(self, key: str, persist: bool | None = None) -> str:
+        """Задать ключ текущего провайдера. persist — в системное хранилище (keyring), иначе в память сеанса.
+        Возвращает 'keyring' или 'session'. Ключ не пишется в проект, настройки и журнал."""
+        p = self.provider_key()
+        key = key.strip()
+        if p in ('offline', 'mock') or not key:
+            return ''
+        persist = self.persist_key.isChecked() if persist is None else persist
+        where = 'session'
+        if persist:
+            from ..assistant import keystore
+            where = keystore.set_key(key, True, p)
+        if where == 'keyring':
+            self._session_keys.pop(p, None)
+        else:
+            self._session_keys[p] = key
+        self.session = None
+        self._refresh_key_status()
+        if persist and where != 'keyring':
+            self.key_status.setText('Системное хранилище недоступно: ключ задан только на сеанс (в памяти)')
+        self.log.emit('info', f'AI Center: ключ {p} задан ({"системное хранилище" if where == "keyring" else "сеанс"})')
+        return where
 
     def ask_key(self) -> None:
         p = self.provider_key()
         if p in ('offline', 'mock'):
             return
-        key, ok = QInputDialog.getText(self, 'Ключ API', f'Ключ {p} (хранится только в памяти до закрытия программы):',
+        where = ('в системном хранилище' if self.persist_key.isChecked()
+                 else 'только в памяти до закрытия программы')
+        key, ok = QInputDialog.getText(self, 'Ключ API', f'Ключ {p} (будет храниться {where}):',
                                        QLineEdit.EchoMode.Password)
         if ok and key.strip():
-            self._session_keys[p] = key.strip()
-            self.session = None
-            self._refresh_key_status()
+            try:
+                self.set_api_key(key)
+            except Exception as exc:  # noqa: BLE001 — ошибка хранилища показывается без текста ключа
+                QMessageBox.warning(self, 'Ключ API', f'Ключ не сохранён: {type(exc).__name__}')
 
     def _consent_changed(self, on: bool) -> None:
         self.settings.setValue(f'ai/{self.provider_key()}/consent', bool(on))
@@ -221,6 +439,13 @@ class AICenter(QWidget):
         p = self.provider_key()
         self.settings.setValue(f'ai/{p}/endpoint', self.endpoint.text().strip())
         self.settings.setValue(f'ai/{p}/model', self.model.currentText().strip())
+        name = self.current_profile_name()
+        if name:
+            items = self.profiles()
+            for it in items:
+                if it['name'] == name:
+                    it.update(self._fields())
+            self._store_profiles(items)
 
     # ---- проверки ------------------------------------------------------------------------------
     def _run(self, func, done, label: str) -> None:
@@ -237,6 +462,8 @@ class AICenter(QWidget):
     def _finish(self, text: str, error: bool = False) -> None:
         self.send_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
+        if self._stream_start is not None and not self._turn_done:
+            self._end_stream(self._stream_text + ('\n[ответ прерван]' if self._stream_text else ''), [])
         if text:
             self.conn.setText(text)
             if error:
@@ -261,11 +488,68 @@ class AICenter(QWidget):
             self._finish('Соединение: ' + json.dumps(info, ensure_ascii=False, default=str)[:300])
         self._run(lambda _t: self._provider().validate_connection(), done, 'Проверка соединения')
 
-    # ---- чат -----------------------------------------------------------------------------------
+    # ---- история -------------------------------------------------------------------------------
     def set_project(self, project: Project) -> None:
         self.project = project
         self.session = None
+        self.chat.clear()
+        self.cards.clear()
+        self.warn.setText('')
+        self._welcome()
+        self._load_history()
 
+    def _load_history(self) -> None:
+        from ..ai import agent as agent_mod
+        self._history = []
+        if not hasattr(agent_mod, 'load_history'):
+            return
+        try:
+            self._history = list(agent_mod.load_history(self.project) or [])
+        except Exception as exc:  # noqa: BLE001 — повреждённая история не ломает AI Center
+            self._append('error', f'История диалога не загружена: {exc}')
+            return
+        shown = [m for m in self._history if isinstance(m, dict) and m.get('role') in ('user', 'assistant')
+                 and (m.get('content') or m.get('text'))]
+        if shown:
+            self._append('system', f'Восстановлена история диалога проекта: {len(shown)} сообщений.')
+            for m in shown:
+                self._append(m['role'], m.get('content') or m.get('text'))
+
+    def _save_history(self) -> None:
+        from ..ai import agent as agent_mod
+        if self.session is None or not hasattr(agent_mod, 'save_history'):
+            return
+        try:
+            agent_mod.save_history(self.project, self.session)
+            if hasattr(self.session, 'history_to_list'):
+                self._history = self.session.history_to_list()
+        except Exception as exc:  # noqa: BLE001
+            self.log.emit('warn', f'AI Center: история не сохранена ({exc})')
+
+    def clear_chat(self) -> None:
+        """Очистить чат, карточки и историю диалога (в сеансе и в проекте)."""
+        if self.thread is not None and self.thread.isRunning():
+            return
+        self.chat.clear()
+        self.cards.clear()
+        self.warn.setText('')
+        self._history = []
+        self._stream_start = None
+        if self.session is not None:
+            self.session.history.clear()
+            self.session.transcript.clear()
+        extra = getattr(self.project, 'extra', None)
+        if isinstance(extra, dict) and 'ai_history' in extra:
+            from ..ai import agent as agent_mod
+            if self.session is not None and hasattr(agent_mod, 'save_history'):
+                self._save_history()
+            else:
+                extra.pop('ai_history', None)
+                self.project.dirty = True
+            self.project_changed.emit()
+        self._append('system', 'Чат очищен.')
+
+    # ---- чат -----------------------------------------------------------------------------------
     def _session(self):
         if self.session is None:
             from ..ai import AgentSession, ToolContext
@@ -273,6 +557,11 @@ class AICenter(QWidget):
             self.session = AgentSession(self._provider(), ctx,
                                         on_event=lambda k, d: self.bridge.event.emit(k, d),
                                         confirm=self.confirm, consent_external=self.consent.isChecked())
+            if self._history and hasattr(self.session, 'load_history'):
+                try:
+                    self.session.load_history(self._history)
+                except Exception:  # noqa: BLE001
+                    pass
         return self.session
 
     def send(self) -> None:
@@ -290,11 +579,33 @@ class AICenter(QWidget):
         self.input.clear()
         self._append('user', text)
         self.warn.setText('')
+        self._turn_done = False
+        self._turn_tools = []
+        self._stream_start = None
+        self._stream_text = ''
+        stream_turn = getattr(sess, 'stream_turn', None)
+        self._use_stream_turn = callable(stream_turn)
+
+        def on_chunk(piece: str) -> None:            # рабочий поток -> сигнал в GUI-поток
+            self.bridge.event.emit('chunk', {'text': piece})
+
+        if self._use_stream_turn:
+            takes_cancel = 'cancel' in inspect.signature(stream_turn).parameters
+
+            def work(token):
+                return stream_turn(text, on_chunk, token) if takes_cancel else stream_turn(text, on_chunk)
+        else:
+            def work(token):
+                return sess.ask(text, token)
 
         def done(answer):
+            if not self._turn_done:
+                self._end_stream(str(answer if not isinstance(answer, dict) else answer.get('text', '')),
+                                 [], answer if isinstance(answer, dict) else None)
             self._finish('')
+            self._save_history()
             self.project_changed.emit()
-        self._run(lambda token: sess.ask(text, token), done, 'Запрос')
+        self._run(work, done, 'Запрос')
         self.log.emit('info', f'AI Center: запрос ({self.provider_key()})')
 
     def stop(self) -> None:
@@ -302,14 +613,22 @@ class AICenter(QWidget):
             self.thread.cancel()
 
     def _on_event(self, kind: str, data: dict) -> None:
-        if kind == 'done':
-            self._append('assistant', data.get('text', ''), data.get('result_ids'))
+        if kind == 'chunk':
+            if not self._turn_done:
+                self._stream_chunk(str(data.get('text', '')))
+        elif kind == 'text_delta':
+            if not self._use_stream_turn and not self._turn_done:
+                self._stream_chunk(str(data.get('text', '')))
+        elif kind == 'done':
+            self._end_stream(data.get('text', ''), data.get('result_ids'), data)
         elif kind == 'tool_card':
             st = data.get('status')
             tool = data.get('tool')
             if st == 'started':
                 self.cards.addItem(f'▶ {tool} {str(data.get("args"))[:80]}')
             else:
+                self._turn_tools.append({'tool': tool, 'ok': bool(data.get('ok')),
+                                         'result_id': data.get('result_id'), 'error': data.get('error')})
                 res = f'result_id={data.get("result_id")}' if data.get('result_id') else (data.get('error') or '')
                 self.cards.addItem(f'{"✓" if data.get("ok") else "✗"} {tool} {res}'[:200])
             self.cards.scrollToBottom()
@@ -321,13 +640,77 @@ class AICenter(QWidget):
         elif kind == 'error':
             self._append('error', f'{data.get("kind")}: {data.get("text")}')
 
-    def _append(self, who: str, text: str, result_ids=None) -> None:
+    # ---- отображение ---------------------------------------------------------------------------
+    @staticmethod
+    def _who_html(who: str) -> tuple[str, str]:
         names = {'user': 'Вы', 'assistant': 'Помощник', 'system': 'Cartalyze', 'error': 'Ошибка'}
         color = {'error': '#db6268', 'system': '#929ca9'}.get(who, '')
+        return names.get(who, who), (f' style="color:{color}"' if color else '')
+
+    def _message_html(self, who: str, text: str, result_ids=None, tools=None) -> str:
+        name, style = self._who_html(who)
         body = html.escape(str(text)).replace('\n', '<br>')
-        src = f'<br><small>Источники чисел: {", ".join(map(html.escape, result_ids))}</small>' if result_ids else ''
-        style = f' style="color:{color}"' if color else ''
-        self.chat.append(f'<p{style}><b>{names.get(who, who)}:</b> {body}{src}</p>')
+        src = f'<br><small>Источники чисел: {", ".join(map(html.escape, map(str, result_ids)))}</small>' \
+            if result_ids else ''
+        return f'<p{style}><b>{name}:</b> {body}{src}</p>' + (self._tools_table(tools) if tools else '')
+
+    @staticmethod
+    def _tools_table(rows: list[dict]) -> str:
+        cells = ''.join(
+            f'<tr><td>{html.escape(str(r.get("tool") or ""))}</td>'
+            f'<td>{"готово" if r.get("ok") else "ошибка"}</td>'
+            f'<td>{html.escape(str(r.get("result_id") or "—"))}</td>'
+            f'<td>{html.escape(str(r.get("error") or ""))[:160]}</td></tr>' for r in rows)
+        return ('<table border="1" cellspacing="0" cellpadding="3">'
+                '<tr><th>Инструмент</th><th>Статус</th><th>result_id</th><th>Ошибка</th></tr>'
+                f'{cells}</table>')
+
+    def _structured_rows(self, result_ids, data: dict | None) -> list[dict]:
+        rows = list(self._turn_tools)
+        if isinstance(data, dict):
+            for r in data.get('tool_results') or []:
+                if isinstance(r, dict):
+                    rows.append({'tool': r.get('tool') or r.get('name'), 'ok': r.get('ok', True),
+                                 'result_id': r.get('result_id'), 'error': r.get('error')})
+        known = {r.get('result_id') for r in rows}
+        rows += [{'tool': '', 'ok': True, 'result_id': rid, 'error': ''} for rid in result_ids or []
+                 if rid not in known]
+        return rows
+
+    def _stream_chunk(self, piece: str) -> None:
+        if not piece:
+            return
+        doc = self.chat.document()
+        if self._stream_start is None:
+            self.chat.append('')
+            self._stream_start = doc.lastBlock().position()
+            self._stream_text = ''
+        self._stream_text += piece
+        self._replace_stream(self._message_html('assistant', self._stream_text + ' ▌'))
+
+    def _replace_stream(self, html_text: str) -> None:
+        cur = QTextCursor(self.chat.document())
+        cur.setPosition(self._stream_start)
+        cur.movePosition(QTextCursor.MoveOperation.End, QTextCursor.MoveMode.KeepAnchor)
+        cur.removeSelectedText()
+        cur.insertHtml(html_text)
+        self.chat.verticalScrollBar().setValue(self.chat.verticalScrollBar().maximum())
+
+    def _end_stream(self, text: str, result_ids=None, data: dict | None = None) -> None:
+        """Завершить ответ: текст, источники чисел и таблица результатов инструментов."""
+        self._turn_done = True
+        rows = self._structured_rows(result_ids, data)
+        final = self._message_html('assistant', text or self._stream_text, result_ids, rows)
+        if self._stream_start is not None:
+            self._replace_stream(final)
+        else:
+            self.chat.append(final)
+            self.chat.verticalScrollBar().setValue(self.chat.verticalScrollBar().maximum())
+        self._stream_start = None
+        self._stream_text = ''
+
+    def _append(self, who: str, text: str, result_ids=None) -> None:
+        self.chat.append(self._message_html(who, text, result_ids))
         self.chat.verticalScrollBar().setValue(self.chat.verticalScrollBar().maximum())
 
     def keyPressEvent(self, e) -> None:
