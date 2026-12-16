@@ -52,8 +52,8 @@ class MapHeader(QWidget):
         f.setBold(True)
         self.year.setFont(f)
         self.title = QLabel('')
-        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.title.setMinimumWidth(40)
+        self.title.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+        self.title.setMaximumWidth(240)
         self.crs = QLabel('')
         self.crs.setObjectName('crs')
         for w in (self.badge, self.year, self.title, self.crs):
@@ -106,7 +106,7 @@ class MapHeader(QWidget):
         self.year.setVisible(bool(year))
         self.title.setText(title)
         self.title.setToolTip(title)
-        self.title.setMinimumWidth(min(self.title.fontMetrics().horizontalAdvance(title) + 6, 220))
+        self.title.setText(self.title.fontMetrics().elidedText(title, Qt.TextElideMode.ElideMiddle, 232))
         self.crs.setText(crs)
         self.crs.setVisible(bool(crs))
 

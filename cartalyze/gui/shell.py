@@ -527,6 +527,7 @@ class EpochTrack(QWidget):
         self.setMinimumHeight(56)
         self.setMouseTracking(True)
         self._marks: list[tuple[float, str]] = []
+        self.card_rects: list = []
 
     def set_entries(self, entries: list[dict]) -> None:
         self.entries = sorted(entries, key=lambda e: e['year'])
@@ -595,22 +596,48 @@ class EpochTrack(QWidget):
             p.setBrush(QColor(pal['bg']))
             p.drawEllipse(QPointF(x, axis_y), 3.5, 3.5)
             self._marks.append((x, e['layer_id']))
-        # карточки эпох над осью, привязанные внутренним краем к году
+        # карточки эпох над осью, привязанные внутренним краем к году; при сближении — без наложения
         ui = QFont(self.font())
         ui.setPointSizeF(8)
+        p.setFont(mono)
+        dtxt = f'Δ {abs(b["year"] - a["year"]):.0f} лет' if a and b else ''
+        dw = p.fontMetrics().horizontalAdvance(dtxt) + 12 if dtxt else 0
+        p.setFont(ui)
+        fm = p.fontMetrics()
+        cards = []
         for e, letter in ((a, 'A'), (b, 'B')):
             if not e:
                 continue
-            p.setFont(ui)
-            fm = p.fontMetrics()
             text = f'{e["label"]}'
             tw = min(fm.horizontalAdvance(text), 180)
-            cw = 18 + 6 + tw + 10
             x = X(e['year'])
             other = b if letter == 'A' else a
             left_side = other is not None and X(other['year']) > x
-            cx = x - cw + 8 if not left_side else x - 8
-            cx = max(2.0, min(w - cw - 2, cx))
+            cards.append({'e': e, 'letter': letter, 'text': text, 'tw': tw, 'x': x, 'left': left_side})
+        for c in cards:
+            cw = 34 + c['tw']
+            cx = c['x'] - 8 if c['left'] else c['x'] - cw + 8
+            c['cx'] = max(2.0, min(w - cw - 2, cx))
+        show_delta = bool(dtxt)
+        if len(cards) == 2:
+            lc, rc = sorted(cards, key=lambda c: c['cx'])
+            gap = 6.0
+            need = lc['cx'] + 34 + lc['tw'] + gap + (dw + gap if dtxt else 0)
+            if need > rc['cx']:                     # карточки сталкиваются: делим ширину и укорачиваем подписи
+                mid = (lc['x'] + rc['x']) / 2
+                room = dw / 2 + gap if dtxt else gap / 2
+                lc_right, rc_left = mid - room, mid + room
+                lc['tw'] = max(28.0, min(lc['tw'], lc_right - 34 - max(2.0, lc['cx'])))
+                lc['cx'] = max(2.0, min(lc['cx'], lc_right - 34 - lc['tw']))
+                rc['cx'] = max(rc['cx'], rc_left)
+                rc['tw'] = max(28.0, min(rc['tw'], w - 2 - 34 - rc['cx']))
+                if lc['cx'] + 34 + lc['tw'] + gap > rc['cx']:
+                    show_delta = False
+                    rc['cx'] = lc['cx'] + 34 + lc['tw'] + gap
+                    rc['tw'] = max(20.0, min(rc['tw'], w - 2 - 34 - rc['cx']))
+        for c in cards:
+            cx, tw, letter = c['cx'], c['tw'], c['letter']
+            cw = 34 + tw
             rect = QRectF(cx, 4, cw, 20)
             p.setPen(QPen(QColor(pal['accent_line']), 1))
             p.setBrush(QColor(pal['accent_soft']))
@@ -627,17 +654,17 @@ class EpochTrack(QWidget):
             p.setFont(ui)
             p.setPen(QColor(pal['text']))
             p.drawText(QRectF(cx + 24, 4, tw + 4, 20), Qt.AlignmentFlag.AlignVCenter,
-                       fm.elidedText(text, Qt.TextElideMode.ElideRight, int(tw)))
-        if a and b:
-            d = abs(b['year'] - a['year'])
-            mid = (X(a['year']) + X(b['year'])) / 2
+                       fm.elidedText(c['text'], Qt.TextElideMode.ElideRight, int(tw)))
+        self.card_rects = [QRectF(c['cx'], 4, 34 + c['tw'], 20) for c in cards]
+        self.setToolTip(dtxt)
+        if show_delta:
+            lc_end = min((c['cx'] + 34 + c['tw'] for c in cards), default=0)
+            rc_start = max((c['cx'] for c in cards), default=w)
+            mid = (lc_end + rc_start) / 2 if len(cards) == 2 else (X(a['year']) + X(b['year'])) / 2
             p.setFont(mono)
             p.setPen(QColor(pal['dim']))
-            fm = p.fontMetrics()
-            txt = f'Δ {d:.0f} лет'
-            tw = fm.horizontalAdvance(txt) + 10
-            p.fillRect(QRectF(mid - tw / 2, 8, tw, 14), QColor(pal['bg']))
-            p.drawText(QRectF(mid - tw / 2, 8, tw, 14), Qt.AlignmentFlag.AlignCenter, txt)
+            p.fillRect(QRectF(mid - dw / 2, 8, dw, 14), QColor(pal['bg']))
+            p.drawText(QRectF(mid - dw / 2, 8, dw, 14), Qt.AlignmentFlag.AlignCenter, dtxt)
 
     def mousePressEvent(self, event) -> None:
         x = event.position().x()

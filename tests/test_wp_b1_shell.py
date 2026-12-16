@@ -313,6 +313,40 @@ class ShellTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    # ---- полировка ----------------------------------------------------------------
+    def test_batch_compute_starts_batch(self) -> None:
+        from unittest import mock
+        w = self.win
+        w.set_workspace('batch')
+        self.assertTrue(w.header.compute.isEnabled())
+        with mock.patch.object(w.batch_studio, 'run') as run:
+            w.compute_clicked()
+        run.assert_called_once()
+        w.set_workspace('data')
+
+    def test_layer_panel_compact_and_readable(self) -> None:
+        lp = self.win.layers
+        self.assertTrue(lp.buttons['Карта…'].isHidden())          # через меню «Добавить»
+        self.assertEqual([a.text() for a in lp.add_btn.menu().actions()], ['Растровая карта…', 'Векторы GeoJSON…'])
+        grp = lp.tree.topLevelItem(0)
+        self.assertTrue(lp.tree.isFirstColumnSpanned(0, lp.tree.rootIndex()))
+        self.assertIn(grp.text(0).split('  (')[0], grp.toolTip(0))
+        self.assertTrue(lp.meta_btn.isHidden())                  # свойства — в правой панели
+
+    def test_epoch_cards_do_not_overlap(self) -> None:
+        from cartalyze.gui.shell import EpochTrack
+        t = EpochTrack()
+        t.resize(420, 56)
+        t.set_entries([{'year': 1950.0, 'label': '1950 Очень длинное название карты эпохи A', 'layer_id': 'a',
+                        'ep': 'a'},
+                       {'year': 1953.0, 'label': '1953 Очень длинное название карты эпохи B', 'layer_id': 'b',
+                        'ep': 'b'}])
+        t.grab()
+        r1, r2 = t.card_rects
+        self.assertFalse(r1.intersects(r2))
+        self.assertGreaterEqual(min(r1.left(), r2.left()), 0)
+        self.assertLessEqual(max(r1.right(), r2.right()), 420)
+
 
 class StartScreenTests(unittest.TestCase):
     def test_start_screen_recent_search_and_hidden_chrome(self) -> None:

@@ -12,6 +12,7 @@ from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -91,16 +92,19 @@ class ChangesPanel(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.table.itemSelectionChanged.connect(self._selected)
         self.status_buttons: dict[str, QPushButton] = {}
-        row = QHBoxLayout()
-        for key, title in STATUSES:
+        row = QGridLayout()                       # 2×2: помещается в правую панель при 1366 пикс.
+        row.setHorizontalSpacing(6)
+        row.setVerticalSpacing(6)
+        for i, (key, title) in enumerate(STATUSES):
             b = QPushButton(title)
             b.clicked.connect(lambda _c=False, k=key: self.set_status(self.current_index(), k))
             self.status_buttons[key] = b
-            row.addWidget(b)
+            row.addWidget(b, i // 2, i % 2)
         self.reset_btn = QPushButton('Сбросить')
         self.reset_btn.setToolTip('Снять статус проверки выбранной области')
         self.reset_btn.clicked.connect(lambda: self.set_status(self.current_index(), None))
-        row.addWidget(self.reset_btn)
+        n = len(STATUSES)
+        row.addWidget(self.reset_btn, n // 2, n % 2)
         self.zoom_btn = QPushButton('Показать на карте')
         self.zoom_btn.clicked.connect(self._zoom)
         self.thumb_a, self.thumb_b = QLabel('A'), QLabel('B')

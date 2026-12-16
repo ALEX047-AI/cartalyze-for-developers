@@ -176,12 +176,13 @@ class LayerPanel(QWidget):
         self.tree.setHeaderLabels(['Слой', 'Роль', 'Непр.'])
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for col, width in ((1, 64), (2, 44)):
+        for col, width in ((1, 62), (2, 40)):
             self.tree.header().setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
             self.tree.header().resizeSection(col, width)
         self.tree.setRootIsDecorated(True)
-        self.tree.setIndentation(12)
-        self.tree.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.tree.setIndentation(10)
+        self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.tree.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.tree.itemChanged.connect(self._item_changed)
         self.tree.itemSelectionChanged.connect(self._selection_changed)
         self.role = QComboBox()
@@ -195,16 +196,38 @@ class LayerPanel(QWidget):
         self.info = QLabel('')
         self.info.setObjectName('muted')
         self.info.setWordWrap(True)
-        buttons = {
-            'Карта…': self.add_raster.emit, 'GeoJSON…': self.add_vector.emit,
-            'Убрать': self._remove, '▲': lambda: self._move(-1), '▼': lambda: self._move(1)}
+        # компактные кнопки (помещаются в панель шириной 200 пикс.): «Добавить» с меню, убрать, выше, ниже
         row = QHBoxLayout()
+        row.setSpacing(4)
+        self.add_btn = QToolButton()
+        self.add_btn.setText('Добавить')
+        self.add_btn.setToolTip('Добавить слой: растровая карта или GeoJSON')
+        self.add_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        add_menu = QMenu(self.add_btn)
+        add_menu.addAction('Растровая карта…', self.add_raster.emit)
+        add_menu.addAction('Векторы GeoJSON…', self.add_vector.emit)
+        self.add_btn.setMenu(add_menu)
+        row.addWidget(self.add_btn)
+        row.addStretch(1)
+        buttons = {
+            'Карта…': (self.add_raster.emit, 'Добавить растровую карту', None),
+            'GeoJSON…': (self.add_vector.emit, 'Добавить векторы GeoJSON', None),
+            'Убрать': (self._remove, 'Убрать выбранный слой из проекта (файл на диске не удаляется)', 'x'),
+            '▲': (lambda: self._move(-1), '', None), '▼': (lambda: self._move(1), '', None)}
         self.buttons = {}
-        for title, fn in buttons.items():
-            b = QPushButton(title)
+        for title, (fn, tip, ic) in buttons.items():
+            b = QToolButton()
+            b.setText('' if ic else title)
+            if ic:
+                b.setIcon(icon(ic, self.icon_color, 16))
+            b.setToolTip(tip or title)
+            b.setFixedSize(28, 26)
             b.clicked.connect(fn)
-            row.addWidget(b)
             self.buttons[title] = b
+            if title in ('Карта…', 'GeoJSON…'):
+                b.hide()                          # доступны через меню «Добавить»; объекты оставлены для совместимости
+            else:
+                row.addWidget(b)
         self.buttons['▲'].setToolTip('Выше внутри группы (на границе группы — выше в порядке отрисовки)')
         self.buttons['▼'].setToolTip('Ниже внутри группы (на границе группы — ниже в порядке отрисовки)')
         form = QFormLayout()
@@ -232,7 +255,29 @@ class LayerPanel(QWidget):
         lay.addLayout(props)
         lay.addWidget(self.meta_btn)
         lay.addWidget(self.info)
+        self._details = [head, self.meta_btn, self.info, *self.props.values()]
+        self._props_form = props
         self.refresh()
+
+    NARROW_WIDTH = 300
+
+    def resizeEvent(self, event) -> None:
+        """В узкой панели столбцы «Роль»/«Непр.» скрываются, чтобы имя слоя читалось целиком
+        (роль видна в названии группы, роль и непрозрачность — в подсказке и под списком)."""
+        super().resizeEvent(event)
+        narrow = self.width() < self.NARROW_WIDTH
+        for col in (1, 2):
+            if self.tree.isColumnHidden(col) != narrow:
+                self.tree.setColumnHidden(col, narrow)
+
+    def set_details_visible(self, on: bool) -> None:
+        """Скрыть блок «Свойства слоя» (в оболочке 2.0 свойства показываются в правой панели)."""
+        for w in self._details:
+            w.setVisible(on)
+        for i in range(self._props_form.rowCount()):
+            lab = self._props_form.itemAt(i, QFormLayout.ItemRole.LabelRole)
+            if lab is not None and lab.widget() is not None:
+                lab.widget().setVisible(on)
 
     def selected_id(self) -> str | None:
         items = self.tree.selectedItems()
@@ -250,7 +295,9 @@ class LayerPanel(QWidget):
             grp.setFont(0, bold)
             grp.setData(0, Qt.ItemDataRole.UserRole, None)
             grp.setData(0, Qt.ItemDataRole.UserRole + 1, name)
+            grp.setToolTip(0, name)
             self.tree.addTopLevelItem(grp)
+            grp.setFirstColumnSpanned(True)               # имя группы — на всю ширину, без «…»
             for layer in layers:
                 it = QTreeWidgetItem([layer.name + ('' if layer.exists() else '  (нет файла)'),
                                       ROLE_SHORT.get(layer.role, layer.role), f'{round(layer.opacity * 100)}%'])
@@ -258,7 +305,7 @@ class LayerPanel(QWidget):
                 it.setCheckState(0, Qt.CheckState.Checked if layer.visible else Qt.CheckState.Unchecked)
                 it.setData(0, Qt.ItemDataRole.UserRole, layer.id)
                 it.setIcon(0, icon('raster' if layer.kind == 'raster' else 'vector', self.icon_color, 16))
-                it.setToolTip(0, f'{layer.path}\nФлажок — видимость слоя')
+                it.setToolTip(0, f'{layer.name} · {ROLE_SHORT.get(layer.role, layer.role)} · {round(layer.opacity * 100)}%\n{layer.path}\nФлажок — видимость слоя')
                 grp.addChild(it)
                 if layer.id == keep:
                     it.setSelected(True)
@@ -915,6 +962,7 @@ class ComparisonPanel(QWidget):
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setTextVisible(True)
+        self.progress.setObjectName('labeled')          # высота под подпись «Ожидание» / этап
         self.output = QTextEdit()
         self.output.setReadOnly(True)
         self.history = QListWidget()
@@ -1062,7 +1110,7 @@ class ComparisonPanel(QWidget):
         if getattr(result, 'roi', None):
             lines.append('Анализ ограничен областью интереса: ' + ', '.join(f'{v:.0f}' for v in result.roi))
         lines.append('')
-        lines += [f'⚠ {w}' for w in result.warnings]
+        lines += [f'Внимание: {w}' for w in result.warnings]
         lines.append('Красные области — различия пикселей, а не подтверждённые изменения местности.')
         self.output.setPlainText('\n'.join(lines))
 

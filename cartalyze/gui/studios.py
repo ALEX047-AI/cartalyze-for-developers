@@ -922,7 +922,7 @@ class EpochsStudio(QWidget):
         self.recon_info.setText(f'{recon.get("year")}: объектов {len(rows)}; режим {recon.get("mode", "—")}; '
                                 f'основание: {basis or "—"}. Метод: {recon.get("method", "—")}. '
                                 'Доверие — эвристическая оценка, не калиброванная вероятность.'
-                                + (f' ⚠ {warn}' if warn else ''))
+                                + (f' — внимание: {warn}' if warn else ''))
         self.recon_save.setEnabled(bool(rows))
         self.out_tabs.setCurrentIndex(1)
 

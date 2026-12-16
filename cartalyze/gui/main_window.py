@@ -212,6 +212,8 @@ class MainWindow(QMainWindow):
     # =========================================================================== построение
     def _build(self) -> None:
         self.layers = LayerPanel(self.project)
+        if hasattr(self.layers, 'set_details_visible'):
+            self.layers.set_details_visible(False)      # свойства слоя — в правой панели «Данные»
         self.registration = RegistrationPanel(self.project)
         self.comparison = ComparisonPanel(self.project)
         self.research = ResearchPanel()

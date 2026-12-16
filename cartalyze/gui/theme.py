@@ -127,6 +127,7 @@ QSplitter::handle:hover {{ background-color: {accent}; }}
 QGraphicsView {{ background-color: {map_bg}; border: 0; }}
 QProgressBar {{ background-color: {raised}; border: 0; border-radius: 2px; text-align: center; min-height: 4px; max-height: 6px; }}
 QProgressBar::chunk {{ background-color: {accent}; border-radius: 2px; }}
+QProgressBar#labeled {{ min-height: 16px; max-height: 18px; font-size: 11px; color: {text}; }}
 QSlider::groove:horizontal {{ height: 3px; background: {line2}; }}
 QSlider::sub-page:horizontal {{ background: {accent}; height: 3px; }}
 QSlider::handle:horizontal {{ background: {accent}; width: 12px; margin: -5px 0; border-radius: 6px; }}
