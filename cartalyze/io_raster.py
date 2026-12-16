@@ -136,7 +136,15 @@ def load_raster(path: str | Path, max_pixels: int = MAX_PIXELS_DEFAULT) -> Raste
                 im = im.convert('RGB' if im.mode != '1' else 'L')
             else:
                 notes = []
-            return RasterData(np.asarray(im).copy(), source=str(p), notes=notes)
+            geo = None
+            if world_file_path(p).is_file():
+                try:
+                    geo = read_world_file(world_file_path(p))
+                    notes.append('Привязка прочитана из world-файла' +
+                                 ('' if geo.crs else ' (CRS не задана: нет .prj или он не распознан)'))
+                except (GeoError, RasterError) as exc:
+                    notes.append(f'World-файл проигнорирован: {exc}')
+            return RasterData(np.asarray(im).copy(), geo, source=str(p), notes=notes)
     except RasterError:
         raise
     except Exception as exc:
@@ -219,3 +227,64 @@ def save_geotiff(path: str | Path, array: np.ndarray, geo: GeoRef | None = None,
         extra.append((_TAG_NODATA, 's', 0, str(nodata) + '\x00', True))
     photometric = 'rgb' if a.ndim == 3 and a.shape[2] == 3 else 'minisblack'
     tifffile.imwrite(path, a, photometric=photometric, extratags=extra, compression='deflate')
+
+
+WORLD_FILE_EXT = {'.png': '.pgw', '.jpg': '.jgw', '.jpeg': '.jgw', '.tif': '.tfw', '.tiff': '.tfw'}
+
+
+def world_file_path(image_path: str | Path) -> Path:
+    """Путь world-файла: .pgw/.jgw/.tfw; для прочих расширений — первая и последняя буква + 'w'."""
+    p = Path(image_path)
+    ext = p.suffix.lower()
+    if ext in WORLD_FILE_EXT:
+        return p.with_suffix(WORLD_FILE_EXT[ext])
+    if len(ext) >= 3:
+        return p.with_suffix(f'.{ext[1]}{ext[-1]}w')
+    return p.with_suffix('.wld')
+
+
+def write_world_file(image_path: str | Path, georef: GeoRef, write_prj: bool = True) -> Path:
+    """Записать world-файл (6 строк: A, D, B, E, C, F; C/F — центр верхнего левого пикселя).
+
+    При ``write_prj`` и заданной CRS рядом пишется .prj (WKT ESRI). Возвращает путь world-файла.
+    """
+    if georef is None:
+        raise RasterError('Нет привязки для записи world-файла')
+    a, b, c, d, e, f = (float(v) for v in georef.transform)
+    lines = [a, d, b, e, c + 0.5 * a + 0.5 * b, f + 0.5 * d + 0.5 * e]
+    out = world_file_path(image_path)
+    out.write_text(''.join(f'{v:.12f}\n' for v in lines), encoding='ascii')
+    back = read_world_file(out, georef.crs)
+    if not np.allclose(back.transform, georef.transform, rtol=1e-9, atol=1e-6):
+        raise RasterError('Проверка world-файла: значения не совпадают после чтения')
+    if write_prj and georef.crs:
+        crs = parse_crs(georef.crs)
+        try:
+            wkt = crs.to_wkt('WKT1_ESRI')
+        except Exception:  # noqa: BLE001 — не все CRS выражаются в ESRI WKT
+            wkt = None
+        if wkt:
+            Path(image_path).with_suffix('.prj').write_text(wkt, encoding='utf-8')
+    return out
+
+
+def read_world_file(path: str | Path, crs: str | None = None) -> GeoRef:
+    """Прочитать world-файл; CRS — из аргумента или из соседнего .prj (если распознаётся)."""
+    p = Path(path)
+    try:
+        vals = [float(x) for x in p.read_text(encoding='ascii', errors='replace').split()]
+    except ValueError as exc:
+        raise RasterError(f'World-файл повреждён: {p.name}') from exc
+    if len(vals) != 6:
+        raise RasterError(f'World-файл должен содержать 6 чисел: {p.name}')
+    a, d, b, e, cx, cy = vals
+    if crs is None:
+        prj = p.with_suffix('.prj')
+        if prj.is_file():
+            try:
+                c = parse_crs(prj.read_text(encoding='utf-8', errors='replace'))
+                epsg = c.to_epsg()
+                crs = f'EPSG:{epsg}' if epsg else c.to_wkt()
+            except GeoError:
+                crs = None
+    return GeoRef((a, b, cx - 0.5 * a - 0.5 * b, d, e, cy - 0.5 * d - 0.5 * e), crs)

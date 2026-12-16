@@ -44,6 +44,7 @@ class TiledResult:
     halo: int
     seconds: float
     stats: dict = field(default_factory=dict)
+    difference: np.ndarray | None = None   # uint8 HxW модуль различия (при with_difference=True)
 
 
 def choose_rows(width: int, budget_bytes: int, halo: int = 0) -> int:
@@ -132,10 +133,12 @@ def tiled_difference(reference, moving_registered, valid, method: str = 'baselin
                      budget_bytes: int = 256 * 2**20, radius: int = 1, min_area: int = 9,
                      out_path: str | Path | None = None, temp_dir: str | Path | None = None,
                      cancel: CancelToken | None = None, progress: ProgressFn = noop_progress,
-                     rows: int | None = None) -> TiledResult:
+                     rows: int | None = None, with_difference: bool = False) -> TiledResult:
     """Маска различий по полосам. Результат — memmap .npy в ``out_path`` (или во временном каталоге).
 
     ``rows`` задаёт высоту полосы явно (для тестов); иначе она выбирается по ``budget_bytes``.
+    ``with_difference`` — дополнительно вернуть карту модуля различия (uint8 HxW в памяти; вне ``valid`` — 0):
+    для baseline — максимум |a−b| по каналам, для robust — признаковая разность d (как в ``change2``).
     """
     if method not in TILED_METHODS:
         raise ValueError(f'Блочный режим поддерживает методы: {TILED_METHODS}')
@@ -156,12 +159,13 @@ def tiled_difference(reference, moving_registered, valid, method: str = 'baselin
     final = Path(out_path) if out_path else tmp.dir / 'mask.npy'
     strips = list(_strips(h, rows))
     error: BaseException | None = None
+    dmap = np.zeros((h, w), np.uint8) if with_difference else None
     try:
         if method == 'baseline':
-            t, otsu = _baseline_passes(ref, mov, valid, final, strips, threshold, cancel, progress)
+            t, otsu = _baseline_passes(ref, mov, valid, final, strips, threshold, cancel, progress, dmap)
         else:
             t, otsu = _robust_passes(ref, mov, valid, final, strips, threshold, radius, min_area, rows,
-                                     tmp, cancel, progress)
+                                     tmp, cancel, progress, dmap)
     except BaseException as exc:  # noqa: BLE001 — освобождаем memmap и удаляем незавершённые файлы
         error = exc.with_traceback(None)
     import gc
@@ -178,22 +182,26 @@ def tiled_difference(reference, moving_registered, valid, method: str = 'baselin
     if final.parent != tmp.dir:
         shutil.rmtree(tmp.dir, ignore_errors=True)
     mask = np.load(final, mmap_mode='r')
-    return TiledResult(mask, final, t, otsu, rows, len(strips), halo, time.perf_counter() - started)
+    return TiledResult(mask, final, t, otsu, rows, len(strips), halo, time.perf_counter() - started,
+                       difference=dmap)
 
 
-def _baseline_passes(ref, mov, valid, final, strips, threshold, cancel, progress):
+def _baseline_passes(ref, mov, valid, final, strips, threshold, cancel, progress, dmap=None):
     h, w = ref.shape[:2]
     mask = np.lib.format.open_memmap(final, mode='w+', dtype=bool, shape=(h, w))
     for i, (y0, y1) in enumerate(strips):
         cancel.check()
-        mask[y0:y1] = difference_mask(np.asarray(ref[y0:y1]), np.asarray(mov[y0:y1]),
-                                      _valid_rows(valid, y0, y1), threshold)
+        a, b, v = np.asarray(ref[y0:y1]), np.asarray(mov[y0:y1]), _valid_rows(valid, y0, y1)
+        mask[y0:y1] = difference_mask(a, b, v, threshold)
+        if dmap is not None:
+            dmap[y0:y1] = np.where(v, cv2.absdiff(a, b).max(axis=2), 0)
         progress((i + 1) / len(strips), f'Блок {i + 1}/{len(strips)}')
     mask.flush()
     return float(threshold), None
 
 
-def _robust_passes(ref, mov, valid, final, strips, threshold, radius, min_area, rows, tmp, cancel, progress):
+def _robust_passes(ref, mov, valid, final, strips, threshold, radius, min_area, rows, tmp, cancel, progress,
+                   dmap=None):
     h, w = ref.shape[:2]
     # --- проход 1: признаки + медиана (halo = MEDIAN_K//2), глобальные гистограммы
     hm = c2.MEDIAN_K // 2
@@ -224,7 +232,10 @@ def _robust_passes(ref, mov, valid, final, strips, threshold, radius, min_area, 
         ds = [c2.local_min_diff(block[..., c], luts[c][block[..., 2 + c]], radius) for c in range(2)]
         d = np.maximum(ds[0], ds[1])[y0 - a0:y1 - a0]
         diff[y0:y1] = d
-        hist_d += c2.histogram(d, _valid_rows(valid, y0, y1))
+        vd = _valid_rows(valid, y0, y1)
+        hist_d += c2.histogram(d, vd)
+        if dmap is not None:
+            dmap[y0:y1] = np.where(vd, d, 0)
         step += 1
         progress(step / n_total, 'Разность')
     otsu = c2.otsu_from_hist(hist_d)

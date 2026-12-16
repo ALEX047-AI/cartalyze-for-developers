@@ -3,13 +3,22 @@
 Результат — различия пикселей между двумя изображениями после совмещения.
 Это не подтверждённые изменения местности: условные обозначения, обновления
 стиля карты и ошибки совмещения также создают различия.
+
+Область сравнения (домен) = геометрическое перекрытие ∩ валидные данные обеих карт (NoData исключается,
+если ``params.use_nodata``) ∩ ОИ (``params.roi``, если задана). Различия вне домена не сообщаются,
+доля изменений считается относительно домена.
 """
 from __future__ import annotations
 
+import gc
 import hashlib
+import itertools
+import math
+import tempfile
 import time
 import tracemalloc
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -20,12 +29,16 @@ from .engines import NativeEngine, QGISEngine
 from .geo import GeoRef, pixel_area_m2
 from .interpolation import matched_mask
 from .refinement import refined_mask
-from .registration import transform_points
 from .tasks import CancelToken, ProgressFn, noop_progress
 
 METHODS = ('baseline', 'refined', 'matched', 'adaptive', 'robust')
-REGISTRATIONS = ('manual', 'orb', 'sift')
+REGISTRATIONS = ('manual', 'orb', 'sift', 'saved')
 ENGINES = ('native', 'qgis')
+TRANSFORM_MODELS = ('affine', 'homography')
+TILED_MODES = ('auto', 'off', 'on')
+MIN_POINTS = {'affine': 3, 'homography': 4}
+RECOMMENDED_POINTS = {'affine': 6, 'homography': 8}
+RANSAC_MAX_SAMPLES = 2000
 
 METHOD_NOTES = {
     'baseline': 'Базовая попиксельная разность в области перекрытия.',
@@ -50,6 +63,12 @@ class AnalysisParams:
     min_area: int = 9
     radius: int = 1
     photometric: str = 'none'
+    transform_model: str = 'affine'
+    manual_robust: bool = False
+    robust_threshold: float = 3.0
+    tiled: str = 'auto'
+    use_nodata: bool = True
+    roi: list | None = None
 
     def validate(self) -> None:
         if self.registration not in REGISTRATIONS:
@@ -65,14 +84,55 @@ class AnalysisParams:
             raise ValueError('Порог должен быть числом от 0 до 255')
         if self.engine == 'qgis' and self.registration != 'manual':
             raise ValueError('QGIS-движок поддерживает только ручную регистрацию')
+        if self.transform_model not in TRANSFORM_MODELS:
+            raise ValueError(f'Модель преобразования: {TRANSFORM_MODELS}')
+        if self.transform_model == 'homography' and self.engine == 'qgis':
+            raise ValueError('QGIS-движок поддерживает только affine-преобразование')
+        if self.transform_model == 'homography' and self.method in ('matched', 'adaptive'):
+            raise ValueError(f'Метод «{self.method}» моделирует только affine-интерполяцию; '
+                             'для homography используйте baseline, refined или robust')
+        try:
+            rt = float(self.robust_threshold)
+        except (TypeError, ValueError):
+            rt = float('nan')
+        if not np.isfinite(rt) or rt <= 0:
+            raise ValueError('Порог отбраковки опорных точек должен быть положительным числом (пиксели)')
+        if self.tiled not in TILED_MODES:
+            raise ValueError(f'Блочный режим: {TILED_MODES}')
+        if self.roi is not None:
+            _roi_values(self.roi)
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        if d['roi'] is not None:
+            d['roi'] = [float(v) for v in d['roi']]
+        return d
 
     @classmethod
     def from_dict(cls, data: dict) -> AnalysisParams:
-        known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+        """Обратная совместимость: неизвестные ключи игнорируются, отсутствующие/None — по умолчанию."""
+        known = {k: v for k, v in (data or {}).items() if k in cls.__dataclass_fields__}
+        for key in [k for k, v in known.items() if v is None and k != 'roi']:
+            known.pop(key)
+        if known.get('roi') is not None:
+            known['roi'] = list(known['roi'])
+        for key in ('manual_robust', 'use_nodata'):
+            if key in known:
+                known[key] = bool(known[key])
         return cls(**known)
+
+
+def _roi_values(roi) -> tuple[float, float, float, float]:
+    try:
+        vals = [float(v) for v in roi]
+    except (TypeError, ValueError) as exc:
+        raise ValueError('ОИ задаётся списком [x0, y0, x1, y1] в пикселях эталона') from exc
+    if len(vals) != 4 or not np.isfinite(vals).all():
+        raise ValueError('ОИ задаётся списком из 4 конечных чисел [x0, y0, x1, y1]')
+    x0, y0, x1, y1 = vals
+    if x1 <= x0 or y1 <= y0:
+        raise ValueError('ОИ пуста: нужно x1 > x0 и y1 > y0')
+    return x0, y0, x1, y1
 
 
 @dataclass
@@ -89,6 +149,11 @@ class AnalysisResult:
     georef: GeoRef | None = None
     warnings: list[str] = field(default_factory=list)
     regions: list[dict] = field(default_factory=list)
+    difference: np.ndarray | None = None      # uint8 HxW модуль различия после регистрации (0 вне домена)
+    gcp_inliers: list[bool] | None = None     # ручные точки: True — точка использована в подгонке
+    used_tiled: bool = False
+    transform_model: str = 'affine'
+    roi: list | None = None                   # фактическая ОИ [x0, y0, x1, y1] (после обрезки по кадру)
 
 
 def engine_status() -> dict:
@@ -118,13 +183,41 @@ def find_regions(changes: np.ndarray, georef: GeoRef | None = None, limit: int =
     return regions
 
 
+def change_heatmap(mask: np.ndarray, sigma_px: float = 15.0) -> np.ndarray:
+    """Тепловая карта плотности различий: гауссово сглаживание маски, float32 0..1.
+
+    Значение — взвешенная (гаусс, σ = ``sigma_px``) доля пикселей различий в окрестности; это
+    визуализация концентрации различий, а не вероятность изменения.
+    """
+    m = np.asarray(mask)
+    if m.ndim != 2 or not m.size:
+        raise ValueError('Маска должна быть непустым двумерным массивом')
+    try:
+        sigma = float(sigma_px)
+    except (TypeError, ValueError) as exc:
+        raise ValueError('sigma_px должно быть положительным числом') from exc
+    if not np.isfinite(sigma) or sigma <= 0:
+        raise ValueError('sigma_px должно быть положительным числом')
+    out = cv2.GaussianBlur((m != 0).astype(np.float32), (0, 0), sigma, borderType=cv2.BORDER_REFLECT)
+    return np.clip(out, 0.0, 1.0).astype(np.float32)
+
+
 BYTES_PER_PIXEL = 60        # измерено на 3-48 Мпикс: ~58 байт/пикс. пика RSS для RGB-пары
+TILED_BYTES_PER_REF_PIXEL = 24    # блочный режим: эталон, совмещённое, маски, разность, метки областей
+TILED_BYTES_PER_MOVING_PIXEL = 6
+TILED_MAX_BUDGET = 256 * 2**20
 DEFAULT_MEMORY_LIMIT = 4 * 2**30
 
 
 def estimate_memory_bytes(reference: np.ndarray, moving: np.ndarray) -> int:
-    """Оценка пика памяти анализа (эмпирическая; блочная обработка не реализована)."""
+    """Оценка пика памяти монолитного анализа (эмпирическая)."""
     return int((reference.shape[0] * reference.shape[1] + moving.shape[0] * moving.shape[1]) / 2 * BYTES_PER_PIXEL)
+
+
+def estimate_tiled_memory_bytes(reference: np.ndarray, moving: np.ndarray) -> int:
+    """Оценка памяти блочного режима без буфера полосы (полные растры и маски остаются в памяти)."""
+    return int(reference.shape[0] * reference.shape[1] * TILED_BYTES_PER_REF_PIXEL
+               + moving.shape[0] * moving.shape[1] * TILED_BYTES_PER_MOVING_PIXEL)
 
 
 def _validate_images(reference: np.ndarray, moving: np.ndarray) -> None:
@@ -133,111 +226,495 @@ def _validate_images(reference: np.ndarray, moving: np.ndarray) -> None:
             raise ValueError(f'Изображение «{name}» должно быть непустым RGB uint8 (HxWx3)')
 
 
+def _pairs(source_points, target_points) -> tuple[np.ndarray, np.ndarray]:
+    try:
+        src = np.asarray(source_points, dtype=np.float64)
+        dst = np.asarray(target_points, dtype=np.float64)
+    except (TypeError, ValueError) as exc:
+        raise ValueError('Опорные точки должны быть числовыми массивами Nx2') from exc
+    if src.ndim != 2 or src.shape[1:] != (2,) or src.shape != dst.shape:
+        raise ValueError('Опорные точки: ожидаются два массива Nx2 одинаковой длины')
+    if not np.isfinite(src).all() or not np.isfinite(dst).all():
+        raise ValueError('Координаты опорных точек должны быть конечными числами')
+    return src, dst
+
+
+def _fit(src: np.ndarray, dst: np.ndarray, model: str) -> np.ndarray:
+    from . import registration2 as r2
+    if model == 'affine':
+        return r2._fit_affine(src, dst)
+    return r2._fit_homography(src, dst)
+
+
+def _residuals(matrix, src, dst) -> np.ndarray:
+    from . import registration2 as r2
+    try:
+        return np.sqrt(((r2.apply(matrix, src) - dst) ** 2).sum(axis=1))
+    except r2.RegistrationError:
+        return np.full(len(src), np.inf)
+
+
+def robust_gcp_inliers(source_points, target_points, model: str = 'affine', threshold: float = 3.0,
+                       seed: int = 17) -> np.ndarray:
+    """RANSAC по набору ручных опорных точек: булева маска inliers (невязка ≤ ``threshold`` px).
+
+    Минимальные выборки (3 точки для affine, 4 для homography) перебираются полностью, если их не
+    больше ``RANSAC_MAX_SAMPLES``, иначе выбираются случайно с ``seed`` (воспроизводимо). Лучший
+    консенсус (больше inliers, затем меньше суммарная невязка) уточняется МНК по inliers.
+    """
+    if model not in MIN_POINTS:
+        raise ValueError(f'Модель преобразования: {TRANSFORM_MODELS}')
+    src, dst = _pairs(source_points, target_points)
+    k = MIN_POINTS[model]
+    n = len(src)
+    if n < k:
+        raise ValueError(f'Для модели {model} нужно не менее {k} пар точек (задано {n})')
+    if n == k:
+        return np.ones(n, bool)
+    if math.comb(n, k) <= RANSAC_MAX_SAMPLES:
+        samples = itertools.combinations(range(n), k)
+    else:
+        rng = np.random.default_rng(seed)
+        samples = (tuple(rng.choice(n, size=k, replace=False)) for _ in range(RANSAC_MAX_SAMPLES))
+    best, best_key = None, None
+    for idx in samples:
+        idx = list(idx)
+        try:
+            m = _fit(src[idx], dst[idx], model)
+        except ValueError:
+            continue
+        res = _residuals(m, src, dst)
+        inl = res <= threshold
+        key = (int(inl.sum()), -float(res[inl].sum()))
+        if best_key is None or key > best_key:
+            best, best_key = inl, key
+    if best is None or best.sum() < k:
+        raise ValueError('Робастная оценка не нашла согласованного набора опорных точек: '
+                         'проверьте точки или увеличьте порог отбраковки')
+    for _ in range(3):                      # уточнение МНК по всем inliers
+        try:
+            m = _fit(src[best], dst[best], model)
+        except ValueError:
+            break
+        new = _residuals(m, src, dst) <= threshold
+        if new.sum() < k or np.array_equal(new, best):
+            break
+        best = new
+    return best
+
+
+def _validation_rmse(matrix, validation) -> float | None:
+    if validation is None:
+        return None
+    from . import registration2 as r2
+    try:
+        src, dst = (np.asarray(x, dtype=np.float64) for x in validation)
+    except (TypeError, ValueError) as exc:
+        raise ValueError('Неверные независимые контрольные точки') from exc
+    if src.shape != dst.shape or src.ndim != 2 or src.shape[1] != 2 or not len(src) \
+            or not np.isfinite(src).all() or not np.isfinite(dst).all():
+        raise ValueError('Неверные независимые контрольные точки')
+    return r2.rmse(matrix, src, dst)
+
+
+def _saved_matrix(saved_matrix) -> np.ndarray:
+    if saved_matrix is None:
+        raise ValueError('Режим «saved»: сохранённое преобразование не задано')
+    try:
+        m = np.asarray(saved_matrix, dtype=np.float64)
+    except (TypeError, ValueError) as exc:
+        raise ValueError('Сохранённое преобразование должно быть числовой матрицей 3x3') from exc
+    if m.size == 9:
+        m = m.reshape(3, 3)
+    elif m.size == 6:
+        m = m.reshape(2, 3)
+    else:
+        raise ValueError('Сохранённое преобразование должно быть матрицей 3x3 (или affine 2x3)')
+    if not np.isfinite(m).all():
+        raise ValueError('Сохранённое преобразование содержит нечисловые значения')
+    if m.shape == (3, 3):
+        if abs(m[2, 2]) < 1e-12:
+            raise ValueError('Сохранённое преобразование вырождено (h33 = 0)')
+        m = m / m[2, 2]
+        if abs(m[2, 0]) < 1e-12 and abs(m[2, 1]) < 1e-12:
+            m = m[:2].copy()                 # affine в однородной записи
+        elif abs(np.linalg.det(m)) < 1e-12:
+            raise ValueError('Сохранённое преобразование вырождено')
+    if m.shape == (2, 3) and abs(np.linalg.det(m[:, :2])) < 1e-12:
+        raise ValueError('Сохранённое преобразование вырождено')
+    return m
+
+
+def _roi_slices(roi, shape, warnings: list[str]) -> tuple[list, tuple[slice, slice]]:
+    x0, y0, x1, y1 = _roi_values(roi)
+    h, w = shape[:2]
+    cx0, cy0, cx1, cy1 = max(0.0, x0), max(0.0, y0), min(float(w), x1), min(float(h), y1)
+    c0, r0 = int(math.floor(cx0)), int(math.floor(cy0))
+    c1, r1 = int(math.ceil(cx1)), int(math.ceil(cy1))
+    if c1 <= c0 or r1 <= r0 or cx1 <= cx0 or cy1 <= cy0:
+        raise ValueError(f'ОИ [{x0:g}, {y0:g}, {x1:g}, {y1:g}] вне кадра эталона {w}x{h}')
+    if (cx0, cy0, cx1, cy1) != (x0, y0, x1, y1):
+        warnings.append(f'ОИ обрезана по кадру эталона до [{cx0:g}, {cy0:g}, {cx1:g}, {cy1:g}]')
+    return [cx0, cy0, cx1, cy1], (slice(r0, r1), slice(c0, c1))
+
+
+def _valid_mask(mask, shape, name: str) -> np.ndarray:
+    m = np.asarray(mask)
+    if m.shape != tuple(shape[:2]):
+        raise ValueError(f'Маска NoData «{name}» {m.shape} не совпадает с размером растра {tuple(shape[:2])}')
+    return m.astype(bool)
+
+
+def _abs_difference(reference: np.ndarray, registered: np.ndarray, domain: np.ndarray) -> np.ndarray:
+    d = cv2.absdiff(reference, registered).max(axis=2)
+    d[~domain] = 0
+    return d
+
+
+def _homography_warnings(matrix, moving_shape, reference_shape) -> list[str]:
+    """Диагностика homography средствами registration2: деформация, перспектива, перекрытие."""
+    from . import registration2 as r2
+    out = []
+    dfm = r2.deformation(matrix)
+    if not (1 / r2.MAX_SCALE <= dfm['scale_min'] and dfm['scale_max'] <= r2.MAX_SCALE)             or dfm['anisotropy'] > r2.MAX_ANISOTROPY:
+        out.append('Homography: экстремальная деформация (масштаб/скос за пределами допустимого) — проверьте точки')
+    if dfm['reflection']:
+        out.append('Homography содержит зеркальное отражение: проверьте порядок точек')
+    if max(abs(v) for v in dfm.get('perspective', [0.0])) > r2.MAX_PERSPECTIVE:
+        out.append('Сильная перспективная составляющая homography: оценка может быть неустойчивой')
+    ov = r2.overlap_fraction(matrix, moving_shape, reference_shape)
+    if 0 < ov < r2.MIN_OVERLAP:
+        out.append(f'Малое перекрытие после homography ({ov:.0%} кадра эталона)')
+    return out
+
+
+@dataclass
+class _Registration:
+    engine: str
+    matrix: np.ndarray
+    fit_rmse: float
+    validation_rmse: float | None
+    registered: np.ndarray
+    overlap: np.ndarray
+    changes: np.ndarray | None          # базовая маска от движка (ручная affine-регистрация)
+    model: str
+    auto_info: dict = field(default_factory=dict)
+    gcp_inliers: list[bool] | None = None
+    used_src: np.ndarray | None = None
+    used_dst: np.ndarray | None = None
+
+
+def _register(reference, moving, params: AnalysisParams, source_points, target_points, validation,
+              saved_matrix, warnings: list[str], cancel: CancelToken) -> _Registration:
+    from . import registration2 as r2
+    model = params.transform_model
+    if params.registration == 'saved':
+        if params.engine != 'native':
+            raise ValueError('Сохранённое преобразование применяется только в Native')
+        m = _saved_matrix(saved_matrix)
+        kind = 'affine' if m.shape == (2, 3) else 'homography'
+        if kind == 'homography':
+            warnings.extend(_homography_warnings(m, moving.shape, reference.shape))
+        if kind != model:
+            warnings.append(f'Сохранённое преобразование имеет вид {kind}; параметр модели «{model}» не применяется')
+        registered, overlap = r2.warp(moving, m, reference.shape)
+        fit = 0.0
+        used_src = used_dst = None
+        if source_points is not None and target_points is not None:
+            used_src, used_dst = _pairs(source_points, target_points)
+            if len(used_src):
+                fit = r2.rmse(m, used_src, used_dst)
+                warnings.append('Сохранённое преобразование: RMSE вычислена по текущим опорным точкам '
+                                '(в оценке они не участвовали)')
+        if used_src is None or not len(used_src):
+            used_src = used_dst = None
+            warnings.append('Сохранённое преобразование применено без опорных точек: '
+                            'RMSE подгонки не определена (указано 0)')
+        return _Registration('native', m, float(fit), _validation_rmse(m, validation), registered, overlap,
+                             None, kind, used_src=used_src, used_dst=used_dst)
+    if params.registration == 'manual':
+        if source_points is None or target_points is None:
+            raise ValueError('Для ручной регистрации нужны контрольные точки')
+        src, dst = _pairs(source_points, target_points)
+        need = MIN_POINTS[model]
+        if len(src) < need:
+            raise ValueError(f'Для модели {model} нужно не менее {need} пар опорных точек (задано {len(src)})')
+        inliers = np.ones(len(src), bool)
+        if params.manual_robust:
+            if len(src) <= need:
+                warnings.append(f'Робастная отбраковка невозможна: точек {len(src)} — минимум для {model}')
+            else:
+                inliers = robust_gcp_inliers(src, dst, model, float(params.robust_threshold), params.seed)
+                rejected = [i + 1 for i in np.flatnonzero(~inliers)]
+                if rejected:
+                    warnings.append(f'Отклонены как выбросы опорные точки № {", ".join(map(str, rejected))} '
+                                    f'(нумерация с 1; невязка > {params.robust_threshold:g} px); '
+                                    f'в подгонке использовано {int(inliers.sum())} из {len(src)}')
+        fsrc, fdst = src[inliers], dst[inliers]
+        n = len(fsrc)
+        col = r2.collinearity_ratio(fsrc)
+        if col < 1e-9:
+            raise ValueError('Опорные точки вырождены или коллинеарны')
+        if col < r2.COLLINEAR_RATIO:
+            warnings.append(f'Опорные точки почти коллинеарны (σmin/σmax={col:.3f}): оценка неустойчива')
+        if n == need:
+            warnings.append(f'Ровно {n} точки: модель {model} определена точно, RMSE подгонки = 0 не информативна; '
+                            'добавьте точки')
+        elif n < RECOMMENDED_POINTS[model]:
+            warnings.append(f'Мало опорных точек для {model} ({n}); рекомендуется не менее {RECOMMENDED_POINTS[model]}')
+        cancel.check()
+        if model == 'affine':
+            engine = NativeEngine() if params.engine == 'native' else QGISEngine()
+            out = engine.analyze(reference, moving, fsrc, fdst, validation=validation, threshold=params.threshold)
+            return _Registration(out.engine, np.asarray(out.matrix, float), float(out.fit_rmse_px),
+                                 out.validation_rmse_px, out.registered, out.overlap, out.changes, 'affine',
+                                 gcp_inliers=inliers.tolist(), used_src=src, used_dst=dst)
+        m = r2._fit_homography(fsrc, fdst)
+        warnings.extend(_homography_warnings(m, moving.shape, reference.shape))
+        registered, overlap = r2.warp(moving, m, reference.shape)
+        return _Registration('native', m, float(r2.rmse(m, fsrc, fdst)), _validation_rmse(m, validation),
+                             registered, overlap, None, 'homography', gcp_inliers=inliers.tolist(),
+                             used_src=src, used_dst=dst)
+    # автоматическая регистрация (ORB/SIFT)
+    if params.engine != 'native':
+        raise ValueError('Автоматическая регистрация доступна только в Native')
+    from .automatic import automatic_affine
+    auto = automatic_affine(reference, moving, method=params.registration.upper(),
+                            max_features=params.max_features, ratio=params.ratio,
+                            reprojection_threshold=params.reprojection_threshold,
+                            validation=validation, seed=params.seed)
+    cancel.check()
+    if model == 'affine':
+        registered, overlap = r2.warp(moving, auto.matrix, reference.shape)
+        info = {'auto_inliers': int(auto.inliers.sum()), 'auto_matches': int(auto.matches)}
+        return _Registration('native', np.asarray(auto.matrix, float), float(auto.inlier_rmse_px),
+                             auto.validation_rmse_px, registered, overlap, None, 'affine', info)
+    src, dst = auto.source_points, auto.target_points
+    if len(src) < 4:
+        raise ValueError(f'Для homography нужно не менее 4 соответствий (найдено {len(src)})')
+    cv2.setRNGSeed(int(params.seed))
+    m, mask = cv2.findHomography(src, dst, cv2.RANSAC, float(params.reprojection_threshold),
+                                 maxIters=5000, confidence=0.995)
+    if m is None or mask is None or int(mask.sum()) < 4:
+        raise ValueError('RANSAC не смог оценить homography по автоматическим соответствиям')
+    inl = mask.reshape(-1).astype(bool)
+    m = np.asarray(m, float) / m[2, 2]
+    if abs(np.linalg.det(m)) < 1e-12:
+        raise ValueError('Homography вырождена')
+    n_in = int(inl.sum())
+    if n_in < RECOMMENDED_POINTS['homography']:
+        warnings.append(f'Мало inliers для homography ({n_in} < {RECOMMENDED_POINTS["homography"]}); '
+                        'оценка ненадёжна — проверьте результат по независимым точкам или используйте affine')
+    warnings.extend(_homography_warnings(m, moving.shape, reference.shape))
+    registered, overlap = r2.warp(moving, m, reference.shape)
+    info = {'auto_inliers': n_in, 'auto_matches': int(auto.matches)}
+    return _Registration('native', m, float(r2.rmse(m, src[inl], dst[inl])), _validation_rmse(m, validation),
+                         registered, overlap, None, 'homography', info)
+
+
 def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisParams,
                  source_points=None, target_points=None, validation=None,
                  reference_geo: GeoRef | None = None, cancel: CancelToken | None = None,
                  progress: ProgressFn = noop_progress,
-                 memory_limit: int = DEFAULT_MEMORY_LIMIT) -> AnalysisResult:
-    """Выполнить анализ. Вход не изменяется. Движок QGIS при недоступности даёт ошибку."""
+                 memory_limit: int = DEFAULT_MEMORY_LIMIT, reference_valid=None, moving_valid=None,
+                 saved_matrix=None) -> AnalysisResult:
+    """Выполнить анализ. Вход не изменяется. Движок QGIS при недоступности даёт ошибку.
+
+    ``reference_valid``/``moving_valid`` — булевы маски валидных данных (False = NoData) размера
+    соответствующего растра; учитываются при ``params.use_nodata``. ``saved_matrix`` — матрица 3x3
+    (moving -> reference) для ``registration='saved'``. Если оценка памяти превышает ``memory_limit``,
+    при ``params.tiled != 'off'`` сравнение выполняется блочно (``cartalyze.tiled``).
+    """
     params.validate()
     cancel = cancel or CancelToken()
     _validate_images(reference, moving)
     need = estimate_memory_bytes(reference, moving)
-    if need > memory_limit:
-        raise ValueError(f'Для анализа нужно примерно {need / 2**30:.1f} ГиБ памяти (лимит {memory_limit / 2**30:.1f} ГиБ); '
-                         'уменьшите растры или используйте блочный режим (cartalyze.tiled) для сравнения больших растров')
+    over = need > memory_limit
+    if over and params.tiled == 'off':
+        raise ValueError(f'Для анализа нужно примерно {need / 2**30:.2f} ГиБ памяти (лимит {memory_limit / 2**30:.2f} ГиБ); '
+                         'уменьшите растры или включите блочный режим')
+    use_tiled = params.tiled == 'on' or (params.tiled == 'auto' and over)
+    tiled_budget = 0
+    if use_tiled:
+        from .tiled import BYTES_PER_PIXEL_WORK, MIN_ROWS, TILED_METHODS
+        if params.method not in TILED_METHODS:
+            raise ValueError(f'Блочный режим поддерживает только методы {TILED_METHODS}; '
+                             f'метод «{params.method}» требует монолитной обработки'
+                             + (f' (нужно примерно {need / 2**30:.2f} ГиБ памяти)' if over else ''))
+        if params.engine != 'native':
+            raise ValueError('Блочный режим доступен только в движке Native')
+        base = estimate_tiled_memory_bytes(reference, moving)
+        min_strip = MIN_ROWS * reference.shape[1] * BYTES_PER_PIXEL_WORK
+        if base + min_strip > memory_limit:
+            raise ValueError(f'Для анализа нужно примерно {need / 2**30:.2f} ГиБ памяти; даже в блочном режиме — '
+                             f'не менее {(base + min_strip) / 2**30:.2f} ГиБ (лимит {memory_limit / 2**30:.2f} ГиБ); '
+                             'уменьшите растры')
+        tiled_budget = int(min(TILED_MAX_BUDGET, max(min_strip, memory_limit - base)))
     warnings: list[str] = []
     if params.photometric != 'none':
         from .photometric import normalize_to_reference
         moving = normalize_to_reference(moving, reference, params.photometric)
         warnings.append('Применена нормализация яркости/контраста; различия оформления (знаки, шрифты) она не устраняет')
+    if use_tiled:
+        warnings.append('Блочный режим: сравнение выполнено полосами' +
+                        (f' (оценка монолитного режима {need / 2**30:.2f} ГиБ > лимита {memory_limit / 2**30:.2f} ГиБ)'
+                         if over else ''))
     started = time.perf_counter()
+    roi = None
+    roi_pixels = 0
     tracemalloc.start()
     try:
         progress(0.05, 'Регистрация')
         cancel.check()
-        if params.registration == 'manual':
-            if source_points is None or target_points is None:
-                raise ValueError('Для ручной регистрации нужны контрольные точки')
-            engine = NativeEngine() if params.engine == 'native' else QGISEngine()
-            out = engine.analyze(reference, moving, source_points, target_points,
-                                 validation=validation, threshold=params.threshold)
-            auto = None
-        else:
-            if params.engine != 'native':
-                raise ValueError('Автоматическая регистрация доступна только в Native')
-            from .automatic import automatic_affine
-            auto = automatic_affine(reference, moving, method=params.registration.upper(),
-                                    max_features=params.max_features, ratio=params.ratio,
-                                    reprojection_threshold=params.reprojection_threshold,
-                                    validation=validation, seed=params.seed)
-            cancel.check()
-            h, w = reference.shape[:2]
-            registered = cv2.warpAffine(moving, auto.matrix, (w, h), flags=cv2.INTER_LINEAR)
-            overlap = cv2.warpAffine(np.ones(moving.shape[:2], np.uint8), auto.matrix, (w, h),
-                                     flags=cv2.INTER_NEAREST) > 0
-            from .comparison import difference_mask
-            from .engines import AnalysisOutput
-            out = AnalysisOutput('native', auto.matrix, auto.inlier_rmse_px, auto.validation_rmse_px,
-                                 registered, overlap,
-                                 difference_mask(reference, registered, overlap, params.threshold))
+        reg = _register(reference, moving, params, source_points, target_points, validation, saved_matrix,
+                        warnings, cancel)
+        cancel.check()
+        progress(0.5, 'Область сравнения')
+        h, w = reference.shape[:2]
+        geom_overlap = np.asarray(reg.overlap, bool)
+        domain = geom_overlap.copy()
+        nodata_excluded = 0
+        nodata_used = False
+        if reference_valid is not None or moving_valid is not None:
+            if params.use_nodata:
+                nodata_used = True
+                if reference_valid is not None:
+                    domain &= _valid_mask(reference_valid, reference.shape, 'эталон')
+                if moving_valid is not None:
+                    from .registration2 import warp
+                    mv = _valid_mask(moving_valid, moving.shape, 'совмещаемое').astype(np.uint8)
+                    warped, inside = warp(mv, reg.matrix, reference.shape, 'nearest')
+                    domain &= (warped > 0) & inside
+                nodata_excluded = int(geom_overlap.sum() - domain.sum())
+            else:
+                warnings.append('Маски NoData переданы, но их учёт отключён (use_nodata=False)')
+        overlap = domain.copy()                 # перекрытие валидных данных
+        if params.roi is not None:
+            roi, (rs, cs) = _roi_slices(params.roi, reference.shape, warnings)
+            roi_pixels = (rs.stop - rs.start) * (cs.stop - cs.start)
+            roi_mask = np.zeros((h, w), bool)
+            roi_mask[rs, cs] = True
+            domain &= roi_mask
         cancel.check()
         progress(0.6, f'Сравнение: {params.method}')
-        changes, diag = out.changes, {}
-        if params.method == 'refined':
-            changes = refined_mask(reference, out.registered, out.overlap, params.threshold,
+        cancel.check()
+        diag: dict = {}
+        difference = None
+        if use_tiled:
+            changes, difference, diag = _tiled_compare(reference, reg.registered, domain, params, tiled_budget,
+                                                      cancel, progress)
+        elif params.method == 'baseline':
+            if reg.changes is not None:
+                changes = np.asarray(reg.changes, bool) & domain
+            else:
+                from .comparison import difference_mask
+                changes = difference_mask(reference, reg.registered, domain, params.threshold)
+        elif params.method == 'refined':
+            changes = refined_mask(reference, reg.registered, domain, params.threshold,
                                    params.radius, params.min_area)
         elif params.method == 'matched':
-            changes = matched_mask(reference, out.registered, out.overlap, out.matrix,
+            changes = matched_mask(reference, reg.registered, domain, reg.matrix,
                                    moving.shape[:2], params.threshold)
         elif params.method == 'adaptive':
-            changes, diag = adaptive_mask(reference, out.registered, out.overlap, out.matrix,
+            changes, diag = adaptive_mask(reference, reg.registered, domain, reg.matrix,
                                           moving.shape[:2], params.threshold)
-        elif params.method == 'robust':
+        else:
             from .change2 import robust_change
-            rob = robust_change(reference, out.registered, out.overlap, params.threshold,
+            rob = robust_change(reference, reg.registered, domain, params.threshold,
                                 int(params.radius), int(params.min_area), check=cancel.check)
             changes, diag = rob.mask, rob.diagnostics
+            difference = np.where(domain, rob.difference, 0).astype(np.uint8)
+        changes = np.asarray(changes, bool) & domain
+        if difference is None:
+            difference = _abs_difference(reference, reg.registered, domain)
         cancel.check()
         progress(0.85, 'Статистика')
-        overlap_px = int(out.overlap.sum())
-        if overlap_px == 0:
+        overlap_px = int(overlap.sum())
+        compared_px = int(domain.sum())
+        if int(geom_overlap.sum()) == 0:
             warnings.append('Области не перекрываются: сравнение невозможно')
-        elif overlap_px < 0.5 * out.overlap.size:
+        elif overlap_px < 0.5 * overlap.size:
             warnings.append('Перекрытие меньше 50% кадра эталона')
+        if nodata_excluded:
+            warnings.append(f'Исключено NoData: {nodata_excluded} пикселей перекрытия')
+        if roi is not None and compared_px == 0:
+            warnings.append('ОИ не пересекается с областью перекрытия: сравнение в ОИ невозможно')
         if validation is None:
             warnings.append('Независимые контрольные точки не заданы: RMSE подгонки не является оценкой точности')
-        regions = find_regions(changes & out.overlap, reference_geo)
+        regions = find_regions(changes, reference_geo)
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    changed = int((changes & out.overlap).sum())
+    changed = int(changes.sum())
     stats = {
         'overlap_pixels': overlap_px, 'changed_pixels': changed,
-        'changed_fraction_of_overlap': (changed / overlap_px) if overlap_px else None,
+        'compared_pixels': compared_px,
+        'changed_fraction_of_overlap': (changed / compared_px) if compared_px else None,
+        'fraction_basis': 'ОИ ∩ перекрытие' if roi is not None else 'перекрытие',
+        'nodata_excluded_pixels': nodata_excluded,
         'regions': len(regions), 'wall_seconds': time.perf_counter() - started,
         'python_peak_allocated_bytes': int(peak),
         'memory_note': 'tracemalloc учитывает только выделения Python/NumPy, не полный RSS',
         'diagnostics': diag, 'method_note': METHOD_NOTES[params.method],
+        'transform_model': reg.model, 'used_tiled': bool(use_tiled),
     }
+    if roi is not None:
+        stats['roi'] = roi
+        stats['roi_pixels'] = int(roi_pixels)
     area = pixel_area_m2(reference_geo, changed)
     if area is not None:
         stats['changed_area_m2'] = area
+        stats['compared_area_m2'] = pixel_area_m2(reference_geo, compared_px)
     elif reference_geo is None:
         warnings.append('Эталон не геореферирован: площади и расстояния не вычисляются')
     progress(1.0, 'Готово')
-    digest = hashlib.sha256((changes & out.overlap).tobytes()).hexdigest()
-    meta = {'cartalyze_version': __version__, 'params': params.to_dict(), 'engine': out.engine,
-            'matrix': np.asarray(out.matrix).tolist(), 'changes_sha256': digest,
-            'source_points': None if auto is not None or source_points is None else np.asarray(source_points, float).tolist(),
-            'target_points': None if auto is not None or target_points is None else np.asarray(target_points, float).tolist(),
-            'auto_inliers': int(auto.inliers.sum()) if auto is not None else None,
-            'auto_matches': int(auto.matches) if auto is not None else None,
+    digest = hashlib.sha256(changes.tobytes()).hexdigest()
+    manual_like = params.registration in ('manual', 'saved')
+    meta = {'cartalyze_version': __version__, 'params': params.to_dict(), 'engine': reg.engine,
+            'matrix': np.asarray(reg.matrix).tolist(), 'changes_sha256': digest,
+            'transform_model': reg.model, 'used_tiled': bool(use_tiled),
+            'source_points': reg.used_src.tolist() if manual_like and reg.used_src is not None else None,
+            'target_points': reg.used_dst.tolist() if manual_like and reg.used_dst is not None else None,
+            'gcp_inliers': reg.gcp_inliers,
+            'rejected_gcp_indices': ([i for i, ok in enumerate(reg.gcp_inliers) if not ok]
+                                     if reg.gcp_inliers is not None else None),
+            'auto_inliers': reg.auto_info.get('auto_inliers'),
+            'auto_matches': reg.auto_info.get('auto_matches'),
+            'nodata_used': nodata_used, 'roi': roi,
+            'fit_rmse_defined': not (params.registration == 'saved' and reg.used_src is None),
             'disclaimer': 'Различия пикселей не равны подтверждённым изменениям территории.'}
-    return AnalysisResult(params, np.asarray(out.matrix, float), out.registered, out.overlap,
-                          changes & out.overlap, float(out.fit_rmse_px), out.validation_rmse_px,
-                          stats, meta, reference_geo, warnings, regions)
+    return AnalysisResult(params, np.asarray(reg.matrix, float), reg.registered, overlap,
+                          changes, float(reg.fit_rmse), reg.validation_rmse,
+                          stats, meta, reference_geo, warnings, regions,
+                          difference=difference, gcp_inliers=reg.gcp_inliers, used_tiled=bool(use_tiled),
+                          transform_model=reg.model, roi=roi)
+
+
+def _tiled_compare(reference, registered, domain, params: AnalysisParams, budget: int,
+                   cancel: CancelToken, progress: ProgressFn):
+    """Сравнение полосами через cartalyze.tiled; маска загружается в память, временные файлы удаляются."""
+    from .tiled import tiled_difference
+
+    def sub(fraction, msg):
+        progress(0.6 + 0.25 * float(fraction), f'Блочное сравнение: {msg}')
+    with tempfile.TemporaryDirectory(prefix='cartalyze_run_', ignore_cleanup_errors=True) as d:
+        tr = tiled_difference(reference, registered, domain, params.method, params.threshold, budget_bytes=budget,
+                              radius=int(params.radius), min_area=int(params.min_area),
+                              out_path=Path(d) / 'mask.npy', temp_dir=d, cancel=cancel, progress=sub,
+                              with_difference=True)
+        changes = np.array(tr.mask, dtype=bool)
+        difference = tr.difference
+        diag = {'method': params.method, 'tiled': {'strip_rows': tr.strip_rows, 'strips': tr.strips,
+                                                    'halo': tr.halo, 'budget_bytes': int(budget),
+                                                    'seconds': tr.seconds}}
+        if params.method == 'robust':
+            diag.update(effective_threshold=float(tr.threshold), otsu_threshold=float(tr.otsu))
+        del tr
+        gc.collect()                        # закрыть memmap до удаления каталога (Windows)
+    return changes, difference, diag
 
 
 def map_points(points, matrix) -> np.ndarray:
-    return transform_points(points, matrix)
+    """Применить affine 2x3 или homography 3x3 к точкам Nx2."""
+    from .registration2 import apply
+    return apply(matrix, points)
