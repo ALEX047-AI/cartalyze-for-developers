@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget
 
-from ..preview3d import Camera, PreviewError, prepare_heights, render
+from ..preview3d import CAMERA_PRESETS, Camera, PreviewError, dem_summary, prepare_heights, preset_camera, render
 
 
 class Preview3DWidget(QWidget):
@@ -39,6 +39,22 @@ class Preview3DWidget(QWidget):
         self.vscale.valueChanged.connect(self._vscale_changed)
         self.reset_btn = QPushButton('Сбросить вид')
         self.reset_btn.clicked.connect(self.reset_view)
+        self.preset_buttons: dict[str, QPushButton] = {}
+        presets = QHBoxLayout()
+        for key, (title, _cam) in CAMERA_PRESETS.items():
+            b = QPushButton(title)
+            b.clicked.connect(lambda _c=False, k=key: self.apply_preset(k))
+            self.preset_buttons[key] = b
+            presets.addWidget(b)
+        self.snapshot_btn = QPushButton('Снимок…')
+        self.snapshot_btn.setToolTip('Сохранить текущий вид в PNG')
+        self.snapshot_btn.clicked.connect(self._snapshot_clicked)
+        presets.addWidget(self.snapshot_btn)
+        presets.addStretch(1)
+        self.dem_info = QLabel('Плоский режим: нет данных высот')
+        self.dem_info.setObjectName('muted')
+        self.dem_info.setWordWrap(True)
+        self.dem: dict = {'flat': True, 'text': 'Плоский режим: нет данных высот'}
         self.note = QLabel('')
         self.note.setObjectName('muted')
         self.note.setWordWrap(True)
@@ -48,13 +64,16 @@ class Preview3DWidget(QWidget):
         self.canvas = QWidget()
         lay = QVBoxLayout(self)
         lay.addLayout(bar)
+        lay.addLayout(presets)
+        lay.addWidget(self.dem_info)
         lay.addWidget(self.note)
         lay.addStretch(0)
         self.setLayout(lay)
-        self._top = 70
+        self._top = 130
 
     def set_data(self, texture: np.ndarray | None, mask: np.ndarray | None = None,
-                 dem: np.ndarray | None = None) -> None:
+                 dem: np.ndarray | None = None, dem_source: str | None = None, dem_units: str | None = None) -> None:
+        """dem_source/dem_units — имя файла DEM и единицы высот (если известны) для строки сведений."""
         self.texture, self.mask = texture, mask
         self.heights = None
         notes = []
@@ -68,9 +87,60 @@ class Preview3DWidget(QWidget):
                 notes.append(f'DEM не использован: {exc}')
         else:
             notes.append('DEM не назначен: показана плоская карта (рельеф не выдумывается).')
+        self.dem = dem_summary(dem if self.heights is not None else None, dem_source, dem_units)
+        if dem is not None and self.heights is None:
+            self.dem['text'] = 'Плоский режим: данные высот не пригодны (см. пояснение ниже)'
+        self.dem_info.setText(self.dem['text'])
         self.vscale.setEnabled(self.heights is not None)
         self.note.setText(' '.join(notes))
         self.redraw()
+
+    def apply_preset(self, name: str) -> None:
+        """Камера «Перспектива» / «Сверху» / «Низкий угол» (масштаб высот сохраняется)."""
+        self.camera = preset_camera(name, self.camera).clamped()
+        self.tilt.blockSignals(True)
+        self.tilt.setValue(int(self.camera.pitch))
+        self.tilt.blockSignals(False)
+        self.redraw()
+
+    def snapshot(self, size: tuple[int, int] | None = None) -> np.ndarray:
+        """Кадр текущего вида (RGB uint8) — того же содержания, что на экране."""
+        if self.texture is None:
+            raise PreviewError('Нет данных для снимка: назначьте слою роль «Эталон»')
+        size = size or (max(self.width(), 320), max(self.height() - self._top, 240))
+        mask = self.mask if self.show_mask.isChecked() else None
+        return render(self.texture, size, self.camera, mask, self.heights)
+
+    def save_snapshot(self, path, size: tuple[int, int] | None = None):
+        """Сохранить снимок в PNG; возвращает путь. Файл проверяется чтением."""
+        from pathlib import Path
+
+        from PIL import Image
+        p = Path(path)
+        if p.suffix.lower() != '.png':
+            p = p.with_suffix('.png')
+        frame = self.snapshot(size)
+        Image.fromarray(frame).save(p, format='PNG')
+        with Image.open(p) as im:
+            if im.size != (frame.shape[1], frame.shape[0]):
+                raise OSError('Снимок записан некорректно')
+        self.status.emit(f'Снимок 3D сохранён: {p}')
+        return p
+
+    def _snapshot_clicked(self) -> None:
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        if self.texture is None:
+            QMessageBox.information(self, '3D', 'Нет данных для снимка: назначьте слою роль «Эталон».')
+            return
+        path, _ = QFileDialog.getSaveFileName(self, 'Снимок 3D', 'cartalyze_3d.png', 'PNG (*.png)')
+        if not path:
+            return
+        try:
+            out = self.save_snapshot(path)
+        except (OSError, PreviewError) as exc:
+            QMessageBox.warning(self, '3D', f'Снимок не сохранён: {exc}')
+            return
+        self.note.setText(f'Снимок сохранён: {out}')
 
     def _vscale_changed(self, value: int) -> None:
         self.camera = replace(self.camera, vertical_scale=value / 10)
@@ -106,7 +176,16 @@ class Preview3DWidget(QWidget):
             self._image = QImage(self._buffer.data, size[0], size[1], size[0] * 3, QImage.Format.Format_RGB888)
         return self._image
 
+    def _update_top(self) -> None:
+        """Кадр рисуется под панелью управления: верх кадра — под последней строкой пояснений."""
+        bottom = max(w.geometry().bottom() for w in (self.note, self.dem_info, self.snapshot_btn) if w.isVisible())             if self.isVisible() else 0
+        top = max(70, bottom + 6)
+        if top != self._top:
+            self._top = top
+            self._image = None
+
     def paintEvent(self, _event) -> None:
+        self._update_top()
         p = QPainter(self)
         frame = self._frame()
         if frame is None:

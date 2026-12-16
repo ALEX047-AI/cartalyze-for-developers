@@ -281,3 +281,64 @@ def make_labeled_synthetic(seed: int = 7, size: int = 256, noise: float = 4.0, d
             truth[c] &= ~truth[later]
     return {'image': img, 'truth': {c: m.astype(bool) for c, m in truth.items()}, 'synthetic': True,
             'seed': seed, 'noise': noise, 'distractors': distractors, 'note': 'синтетика: проверка протокола, не реальная валидация'}
+
+
+# ---- подписи, эталонная разметка и классы областей изменений ------------------------------------
+CLASS_TITLES_RU = {'building': 'Здания', 'road': 'Дороги', 'water': 'Вода', 'forest': 'Лес'}
+METHOD_DESCRIPTION = ('Эвристика по цвету и форме (heuristic-color), не обученная модель: '
+                      'подходит для плоских картографических заливок, результат требует проверки.')
+
+
+def truth_masks(truth_dir, date: str, shape: tuple[int, int] | None = None) -> dict[str, np.ndarray]:
+    """Эталонные маски классов `<truth_dir>/<дата>_<класс>.png` (как в демонстрационном проекте).
+
+    Возвращает {класс: bool-маска}; маски другого размера, чем shape, пропускаются (не масштабируются).
+    """
+    from pathlib import Path
+
+    from PIL import Image
+    folder = Path(truth_dir)
+    out: dict[str, np.ndarray] = {}
+    if not date or not folder.is_dir():
+        return out
+    for cls in CLASSES:
+        f = folder / f'{date}_{cls}.png'
+        if not f.is_file():
+            continue
+        with Image.open(f) as im:
+            m = np.asarray(im.convert('L')) > 127
+        if shape is not None and m.shape != tuple(shape[:2]):
+            continue
+        out[cls] = m
+    return out
+
+
+def summarize_evaluation(report: dict) -> dict:
+    """Средние по классам pixel-IoU и object-F1 (классы без значения пропускаются)."""
+    ious = [c['pixel']['iou'] for c in report.get('classes', {}).values() if c['pixel'].get('iou') is not None]
+    f1s = [c['object']['f1'] for c in report.get('classes', {}).values() if c['object'].get('f1') is not None]
+    return {'classes': len(report.get('classes', {})), 'mean_pixel_iou': float(np.mean(ious)) if ious else None,
+            'mean_object_f1': float(np.mean(f1s)) if f1s else None}
+
+
+def region_classes(regions: list[dict], objects: list[dict], shape: tuple[int, int],
+                   min_share: float = 0.3) -> list[str | None]:
+    """Класс каждой области изменений по перекрытию с объектами семантики (в тех же пикселях).
+
+    Для области берётся класс с наибольшей долей покрытия её полигона; при доле < min_share — None.
+    """
+    masks = {cls: rasterize(objects, shape, cls) for cls in sorted({str(o.get('class')) for o in objects})}
+    out: list[str | None] = []
+    for reg in regions:
+        x, y, w, h = reg['bbox']
+        local = np.zeros((h, w), np.uint8)
+        poly = np.round(np.asarray(reg['polygon'], float) - [x, y]).astype(np.int32)
+        cv2.fillPoly(local, [poly], 1)
+        area = int(local.sum()) or 1
+        best, share = None, 0.0
+        for cls, m in masks.items():
+            s = float((m[y:y + h, x:x + w] & local.astype(bool)).sum()) / area
+            if s > share:
+                best, share = cls, s
+        out.append(best if share >= min_share else None)
+    return out

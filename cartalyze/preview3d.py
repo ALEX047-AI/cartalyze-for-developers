@@ -41,6 +41,38 @@ class Camera:
 
 DEFAULT_CAMERA = Camera()
 
+# Предустановки камеры (vertical_scale сохраняется от текущего вида)
+CAMERA_PRESETS: dict[str, tuple[str, Camera]] = {
+    'perspective': ('Перспектива', DEFAULT_CAMERA),
+    'top': ('Сверху', Camera(yaw=0.0, pitch=90.0, distance=2.2)),
+    'low': ('Низкий угол', Camera(yaw=-35.0, pitch=16.0, distance=1.7)),
+}
+
+
+def preset_camera(name: str, current: Camera | None = None) -> Camera:
+    """Камера предустановки name; масштаб высот берётся из current (если задан)."""
+    if name not in CAMERA_PRESETS:
+        raise PreviewError(f'Предустановка камеры: {tuple(CAMERA_PRESETS)}')
+    cam = CAMERA_PRESETS[name][1]
+    return replace(cam, vertical_scale=current.vertical_scale) if current is not None else cam
+
+
+def dem_summary(dem: np.ndarray | None, source: str | None = None, units: str | None = None) -> dict:
+    """Сведения о DEM для показа: источник, размер, мин/макс высоты, единицы; без DEM — плоский режим."""
+    if dem is None:
+        return {'flat': True, 'text': 'Плоский режим: нет данных высот'}
+    d = np.asarray(dem, dtype=np.float64)
+    finite = np.isfinite(d)
+    if d.ndim != 2 or not finite.any():
+        return {'flat': True, 'text': 'Плоский режим: DEM не содержит пригодных высот'}
+    lo, hi = float(d[finite].min()), float(d[finite].max())
+    out = {'flat': False, 'source': source or 'не указан', 'width': int(d.shape[1]), 'height': int(d.shape[0]),
+           'min': lo, 'max': hi, 'units': units or 'не указаны в источнике',
+           'nodata_fraction': float(1 - finite.mean())}
+    out['text'] = (f'DEM: {out["source"]}; {out["width"]}×{out["height"]} ячеек; высоты {lo:.6g}…{hi:.6g} '
+                   f'({out["units"]})' + (f'; без значения {out["nodata_fraction"]:.1%}' if out['nodata_fraction'] else ''))
+    return out
+
 
 def _rotation(cam: Camera) -> np.ndarray:
     y, p = np.radians(cam.yaw), np.radians(90 - cam.pitch)

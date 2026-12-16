@@ -41,9 +41,16 @@ from .workers import TaskThread
 
 CLASS_TITLES = {'building': 'Здания', 'road': 'Дороги', 'water': 'Вода', 'forest': 'Лес'}
 CLASS_COLORS = {'building': (219, 98, 104), 'road': (229, 173, 84), 'water': (91, 143, 214), 'forest': (99, 184, 122)}
+EDIT_TITLES = {'change_class': 'смена класса', 'edit_geometry': 'правка геометрии', 'add': 'добавление',
+               'delete': 'удаление', 'accept': 'принят', 'reject': 'отклонён', 'merge': 'слияние', 'split': 'разделение'}
 EVENT_TITLES = {'unchanged': 'без изменений', 'appeared': 'появление', 'disappeared': 'исчезновение', 'area_changed': 'изменение площади',
                 'geometry_changed': 'изменение геометрии', 'moved': 'смещение', 'split': 'разделение',
                 'merge': 'слияние', 'ambiguous': 'неоднозначно', 'confirmed_link': 'подтверждено вручную'}
+
+
+def _dec(v, digits: int = 2) -> str:
+    """Дробное число с десятичной запятой; None -> «—»."""
+    return '—' if v is None else f'{float(v):.{digits}f}'.replace('.', ',')
 
 
 def rgb_to_pixmap(rgb: np.ndarray) -> QPixmap:
@@ -225,8 +232,11 @@ class ObjectsStudio(QWidget):
         self.run_btn.setProperty('primary', True)
         self.run_btn.clicked.connect(self.run)
         ll.addWidget(self.run_btn)
-        ll.addWidget(_muted('Метод — эвристика по цвету и форме (heuristic-color), не обученная модель. '
-                            'Подходит для плоских картографических заливок; результат требует проверки.'))
+        from ..semantics import METHOD_DESCRIPTION
+        ll.addWidget(_muted('Метод — ' + METHOD_DESCRIPTION[0].lower() + METHOD_DESCRIPTION[1:]))
+        self.accuracy = _muted('Точность не измерена: выполните распознавание.')
+        self.accuracy.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        ll.addWidget(self.accuracy)
         ll.addWidget(_head('Редактор'))
         self.new_class = QComboBox()
         for k, t in CLASS_TITLES.items():
@@ -239,6 +249,16 @@ class ObjectsStudio(QWidget):
         b_rej.clicked.connect(lambda: self._edit('reject'))
         b_del.clicked.connect(lambda: self._edit('delete'))
         ll.addLayout(_row(b_acc, b_rej, b_del))
+        self.b_merge = QPushButton('Слить выбранные')
+        self.b_merge.setToolTip('Объединить выделенные объекты одного класса (shapely union); отменяется')
+        self.b_merge.clicked.connect(self.merge_selected)
+        self.b_split_parts = QPushButton('На части')
+        self.b_split_parts.setToolTip('Разделить многочастный объект на связные части; отменяется')
+        self.b_split_parts.clicked.connect(lambda: self.split_selected(False))
+        self.b_split_half = QPushButton('Пополам')
+        self.b_split_half.setToolTip('Разрезать объект линией через центр поперёк длинной оси; отменяется')
+        self.b_split_half.clicked.connect(lambda: self.split_selected(True))
+        ll.addLayout(_row(self.b_merge, self.b_split_parts, self.b_split_half))
         self.b_undo, self.b_redo = QPushButton('Отменить правку'), QPushButton('Повторить')
         self.b_undo.clicked.connect(self.undo)
         self.b_redo.clicked.connect(self.redo)
@@ -261,6 +281,7 @@ class ObjectsStudio(QWidget):
         bl.setContentsMargins(0, 0, 0, 0)
         bl.addWidget(_head('Объекты (итоговый слой = предсказание + правки)'))
         self.table = _table(['ID', 'Класс', 'Площадь, пикс.', 'Confidence', 'Статус', 'Источник'])
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.itemSelectionChanged.connect(self._draw)
         bl.addWidget(self.table)
         right.addWidget(box)
@@ -295,6 +316,7 @@ class ObjectsStudio(QWidget):
                 self.log.emit('warn', f'Слой правок не восстановлен: {exc}')
                 self.editor = None
         self.refresh_table()
+        self.update_accuracy()
 
     def _load_rgb(self) -> None:
         lid = self.layer.currentData()
@@ -337,6 +359,53 @@ class ObjectsStudio(QWidget):
         self.status.setText(f'Найдено объектов: {len(objects)} (эвристика). Правки хранятся отдельно.')
         self.log.emit('info', f'Распознавание (эвристика): объектов {len(objects)}')
         self.refresh_table()
+        self.update_accuracy()
+
+    # ---- измеренная точность ----------------------------------------------------
+    def _truth_dir(self):
+        return None if self.project.path is None else Path(self.project.path).parent / 'truth'
+
+    def update_accuracy(self) -> dict | None:
+        """Точность метода по эталонной разметке проекта (truth/<дата>_<класс>.png), если она есть.
+
+        Оценивается исходное предсказание (не правки пользователя). Без эталона — честное «не измерена».
+        """
+        from ..semantics import evaluate_detection, summarize_evaluation, truth_masks
+        self.accuracy_report = None
+        if self.editor is None or self.rgb is None:
+            self.accuracy.setText('Точность не измерена: выполните распознавание.')
+            return None
+        lid = self.layer.currentData()
+        layer = next((x for x in self.project.layers if x.id == lid), None)
+        folder = self._truth_dir()
+        date = layer.date if layer is not None else ''
+        if folder is None or not folder.is_dir() or not date:
+            self.accuracy.setText('Точность не измерена: в проекте нет эталонной разметки '
+                                  '(папка truth/ с масками «<дата>_<класс>.png») для этого слоя.')
+            return None
+        if (folder / f'transform_{date}.json').is_file():
+            self.accuracy.setText('Точность не измерена: эталон этого слоя задан в другой системе пикселей '
+                                  '(скан с известным сдвигом/поворотом), прямое сравнение было бы некорректным.')
+            return None
+        masks = truth_masks(folder, date, self.rgb.shape[:2])
+        if not masks:
+            self.accuracy.setText(f'Точность не измерена: нет масок эталона для даты {date}.')
+            return None
+        report = evaluate_detection(self.editor.predictions, masks)
+        self.accuracy_report = report
+        summ = summarize_evaluation(report)
+        lines = []
+        for cls, r in report['classes'].items():
+            iou, f1 = r['pixel'].get('iou'), r['object'].get('f1')
+            lines.append(f'{CLASS_TITLES.get(cls, cls)}: IoU {_dec(iou)}, F1 объектов {_dec(f1)} '
+                         f'({r["object"]["predicted"]} предск. / {r["object"]["truth"]} эт.)')
+        synthetic = bool((self.project.extra.get('demo') or {}).get('synthetic'))
+        mean_iou = summ['mean_pixel_iou']
+        head = (f'Измеренная точность (эталон truth/, {date}'
+                + (', синтетические данные демо — не валидация на реальных картах' if synthetic else '')
+                + f'): средний IoU {_dec(mean_iou)}')
+        self.accuracy.setText((head + '\n' + '\n'.join(lines)).replace('.', ','))
+        return report
 
     def _persist(self) -> None:
         if self.editor is not None:
@@ -364,13 +433,49 @@ class ObjectsStudio(QWidget):
         self.history.clear()
         if self.editor is not None:
             for e in self.editor.edits:
-                self.history.addItem(f'{e.get("time", "")[:19]}  {e["action"]} → {e["target"]}')
+                self.history.addItem(f'{e.get("time", "")[:19]}  {EDIT_TITLES.get(e["action"], e["action"])} → {e["target"]}')
         self._sync_buttons()
         self._draw()
 
     def _selected(self) -> str | None:
         r = self.table.currentRow()
         return str(self._rows[r]['id']) if 0 <= r < len(getattr(self, '_rows', [])) else None
+
+    def _selected_ids(self) -> list[str]:
+        rows = sorted({i.row() for i in self.table.selectedIndexes()})
+        return [str(self._rows[r]['id']) for r in rows if 0 <= r < len(getattr(self, '_rows', []))]
+
+    def merge_selected(self) -> bool:
+        ids = self._selected_ids()
+        if self.editor is None or len(ids) < 2:
+            QMessageBox.information(self, 'Редактор', 'Выделите в таблице два или более объекта одного класса.')
+            return False
+        try:
+            e = self.editor.merge(ids)
+        except Exception as exc:  # noqa: BLE001 — EditError и ошибки геометрии показываются пользователю
+            QMessageBox.warning(self, 'Редактор', str(exc))
+            return False
+        self._persist()
+        self.refresh_table()
+        self.log.emit('info', f'Объекты слиты: {", ".join(ids)} → {e["target"]}')
+        return True
+
+    def split_selected(self, by_line: bool) -> bool:
+        from ..editing import bisect_line
+        oid = self._selected()
+        if self.editor is None or oid is None:
+            QMessageBox.information(self, 'Редактор', 'Выберите объект в таблице.')
+            return False
+        try:
+            obj = next(o for o in self.editor.effective_objects(include_rejected=True) if str(o['id']) == oid)
+            e = self.editor.split(oid, bisect_line(obj['geometry']) if by_line else None)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, 'Редактор', str(exc))
+            return False
+        self._persist()
+        self.refresh_table()
+        self.log.emit('info', f'Объект {oid} разделён на {len(e["data"]["parts"])} части')
+        return True
 
     def _edit(self, action: str) -> None:
         oid = self._selected()
@@ -403,6 +508,8 @@ class ObjectsStudio(QWidget):
     def _sync_buttons(self) -> None:
         self.b_undo.setEnabled(bool(self.editor and self.editor.can_undo))
         self.b_redo.setEnabled(bool(self.editor and self.editor.can_redo))
+        for b in (self.b_merge, self.b_split_parts, self.b_split_half):
+            b.setEnabled(self.editor is not None)
 
     def export(self, which: str) -> None:
         if self.editor is None:
@@ -424,17 +531,19 @@ class ObjectsStudio(QWidget):
             return
         import cv2
         img = self.rgb.copy()
-        sel = self._selected()
+        sel = set(self._selected_ids())
         for o in getattr(self, '_rows', []):
             try:
-                ring = np.round(np.array(o['geometry']['coordinates'][0])).astype(np.int32)
+                g = o['geometry']
+                polys = [g['coordinates']] if g['type'] == 'Polygon' else g['coordinates']
+                rings = [np.round(np.array(pl[0])).astype(np.int32) for pl in polys]
             except (KeyError, IndexError, TypeError, ValueError):
                 continue
             col = CLASS_COLORS.get(o.get('class'), (255, 255, 255))
             if o.get('status') == 'rejected':
                 col = (128, 128, 128)
-            cv2.polylines(img, [ring], True, (0, 255, 255) if str(o['id']) == sel else col,
-                          3 if str(o['id']) == sel else 2)
+            cv2.polylines(img, rings, True, (0, 255, 255) if str(o['id']) in sel else col,
+                          3 if str(o['id']) in sel else 2)
         self.preview.set_rgb(img)
 
 
@@ -504,6 +613,17 @@ class EpochsStudio(QWidget):
         self.fc_btn = QPushButton('Прогноз площади (эксперимент.)')
         self.fc_btn.clicked.connect(self.forecast)
         ll.addWidget(self.fc_btn)
+        ll.addWidget(_head('Историческая реконструкция'))
+        self.recon_year = QSpinBox()
+        self.recon_year.setRange(1, 2200)
+        self.recon_year.setValue(1960)
+        self.recon_btn = QPushButton('Реконструировать')
+        self.recon_btn.clicked.connect(self.reconstruct_clicked)
+        ll.addLayout(_row(QLabel('Год'), self.recon_year, self.recon_btn))
+        self.recon_save = QPushButton('Сохранить слоем…')
+        self.recon_save.setEnabled(False)
+        self.recon_save.clicked.connect(self.save_reconstruction_clicked)
+        ll.addWidget(self.recon_save)
         self.status = _muted('Источники объектов: векторные слои с датой (атрибут class). '
                              'Без векторов объекты выделяются эвристикой из растров эпох.')
         ll.addWidget(self.status)
@@ -519,6 +639,21 @@ class EpochsStudio(QWidget):
         right.addWidget(ev)
         self.chart = LineChart()
         right.addWidget(self.chart)
+        from PySide6.QtWidgets import QTabWidget
+        self.out_tabs = QTabWidget()
+        self.fc_table = _table(['Класс', 'Модель', 'Год', 'Прогноз', 'Интервал (95 %)', 'MAE holdout', 'Статус'])
+        self.recon_table = _table(['Объект', 'Класс', 'Статус', 'Доверие', 'Эпоха-основание'])
+        self.recon_info = _muted('Реконструкция не выполнялась.')
+        rbox = QWidget()
+        rl = QVBoxLayout(rbox)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.addWidget(self.recon_info)
+        rl.addWidget(self.recon_table, 1)
+        self.out_tabs.addTab(self.fc_table, 'Прогноз')
+        self.out_tabs.addTab(rbox, 'Реконструкция')
+        right.addWidget(self.out_tabs)
+        self.recon: dict | None = None
+        self.recon_thread: TaskThread | None = None
         split = QSplitter()
         left.setMinimumWidth(280)
         left.setMaximumWidth(380)
@@ -532,7 +667,12 @@ class EpochsStudio(QWidget):
     def set_project(self, project: Project) -> None:
         self.project = project
         self.result = None
+        self.recon = None
+        self.recon_save.setEnabled(False)
+        _fill(self.recon_table, [])
+        self.recon_info.setText('Реконструкция не выполнялась.')
         self.refresh()
+        self._render_saved_forecasts()
 
     def dated_layers(self):
         items = [x for x in self.project.layers if x.date and parse_date(x.date)]
@@ -695,32 +835,192 @@ class EpochsStudio(QWidget):
         self.log.emit('info', f'Связь подтверждена вручную: {cand["a"]} → {cand["b"]}')
         self._render_events()
 
-    def forecast(self) -> None:
+    def forecast(self) -> list[dict]:
+        """Экспериментальный прогноз площади по классам; результаты сохраняются в проект и показываются в таблице."""
         dyn = getattr(self, 'dynamics', None) or (self.project.extra.get('tracking') or {}).get('dynamics') or []
-        from ..forecast import ForecastRefusal, forecast_series
+        from .. import forecast as fc_mod
         by_cls: dict[str, list] = {}
         for r in dyn:
             by_cls.setdefault(r['class'], []).append((str(r['date']), float(r['area'])))
         if not by_cls:
             QMessageBox.information(self, 'Прогноз', 'Сначала выполните трекинг: нужен ряд значений по эпохам.')
-            return
-        msgs = []
+            return []
+        rows, saved = [], 0
+        can_save = hasattr(fc_mod, 'save_forecast')
         for cls, pts in by_cls.items():
             pts.sort()
+            title = CLASS_TITLES.get(cls, cls)
             try:
-                fc = forecast_series([d for d, _ in pts], [v for _, v in pts], horizon=1)
-                msgs.append(f'{CLASS_TITLES.get(cls, cls)}: прогноз {fc}')
-            except ForecastRefusal as exc:
-                msgs.append(f'{CLASS_TITLES.get(cls, cls)}: прогноз не строится — {exc}')
-        text = '\n'.join(msgs)
-        self.log.emit('info', 'Прогноз (эксперимент): ' + text.replace('\n', '; ')[:300])
-        QMessageBox.information(self, 'Прогноз (экспериментальный режим)',
-                                text[:3000] + '\n\nКорреляция не доказывает причинность.')
+                fc = fc_mod.forecast_series([d for d, _ in pts], [v for _, v in pts], horizon=1)
+            except fc_mod.ForecastRefusal as exc:
+                rows.append({'class': title, 'model': '—', 't': None, 'value': None, 'low': None, 'high': None,
+                             'mae': None, 'status': f'не строится: {exc}'})
+                continue
+            status = 'не сохранён (ядро не поддерживает)'
+            if can_save:
+                try:
+                    fc_mod.save_forecast(self.project, fc, label=f'Площадь: {title}', metric=f'area:{cls}')
+                    saved += 1
+                    status = 'сохранён в проекте'
+                except ValueError as exc:
+                    status = f'не сохранён: {exc}'
+            for pt in fc['forecast']:
+                rows.append({'class': title, 'model': fc['model'], 't': pt['t'], 'value': pt['value'], 'low': pt['low'],
+                             'high': pt['high'], 'mae': fc['models'][fc['model']]['mae'], 'status': status})
+        self._show_forecast_rows(rows)
+        self.out_tabs.setCurrentIndex(0)
+        if saved:
+            self.changed.emit()
+        self.log.emit('info', f'Прогноз (эксперимент): классов {len(by_cls)}, сохранено {saved}. '
+                              'Корреляция не доказывает причинность.')
+        self.status.setText('Прогноз экспериментальный: интервал — грубая оценка по ошибкам holdout; '
+                            'корреляция не доказывает причинность.')
+        return rows
+
+    def _show_forecast_rows(self, rows: list[dict]) -> None:
+        from ..statistics import format_number
+        _fill(self.fc_table, [[r['class'], r['model'], '—' if r['t'] is None else f'{r["t"]:.1f}'.replace('.', ','),
+                               format_number(r['value'], 0) if r['value'] is not None else '—',
+                               f'{format_number(r["low"], 0)} … {format_number(r["high"], 0)}' if r['low'] is not None else '—',
+                               format_number(r['mae'], 1) if r['mae'] is not None else '—', r['status']] for r in rows])
+
+    def _render_saved_forecasts(self) -> None:
+        from .. import forecast as fc_mod
+        if not hasattr(fc_mod, 'list_forecasts'):
+            return
+        rows = []
+        for rec in fc_mod.list_forecasts(self.project):
+            mae = (rec.get('models') or {}).get(rec.get('model'), {}).get('mae')
+            for pt in rec.get('forecast', []):
+                rows.append({'class': rec.get('label') or rec.get('metric') or '—', 'model': rec.get('model') or '—',
+                             't': pt['t'], 'value': pt['value'], 'low': pt['low'], 'high': pt['high'], 'mae': mae,
+                             'status': f'сохранён {str(rec.get("saved", "")).replace("T", " ")}'})
+        self._show_forecast_rows(rows)
+
+    # ---- историческая реконструкция -------------------------------------------
+    def reconstruct_year(self, year: int) -> dict:
+        """Реконструкция состояния объектов на год (cartalyze.reconstruction); показывает таблицу."""
+        try:
+            from .. import reconstruction
+        except ImportError as exc:
+            raise RuntimeError('Модуль реконструкции недоступен в этой версии') from exc
+        recon = reconstruction.reconstruct(self.project, int(year))
+        self.show_reconstruction(recon)
+        return recon
+
+    def show_reconstruction(self, recon: dict) -> None:
+        self.recon = recon
+        rows = []
+        for f, conf in zip(recon.get('features', []), recon.get('confidence', []), strict=False):
+            pr = f.get('properties') or {}
+            rows.append([pr.get('id', '—'), CLASS_TITLES.get(pr.get('class'), pr.get('class')), pr.get('status', '—'),
+                         f'{float(conf):.2f}'.replace('.', ','), pr.get('source_date') or pr.get('source_epoch') or '—'])
+        _fill(self.recon_table, rows)
+        basis = ', '.join(str(b.get('date', b.get('id', b))) if isinstance(b, dict) else str(b)
+                          for b in recon.get('basis', []))
+        warn = '; '.join(recon.get('warnings', []))
+        self.recon_info.setText(f'{recon.get("year")}: объектов {len(rows)}; режим {recon.get("mode", "—")}; '
+                                f'основание: {basis or "—"}. Метод: {recon.get("method", "—")}. '
+                                'Доверие — эвристическая оценка, не калиброванная вероятность.'
+                                + (f' ⚠ {warn}' if warn else ''))
+        self.recon_save.setEnabled(bool(rows))
+        self.out_tabs.setCurrentIndex(1)
+
+    def reconstruct_clicked(self) -> None:
+        if self.recon_thread is not None and self.recon_thread.isRunning():
+            return
+        year, project = self.recon_year.value(), self.project
+
+        def job(token, progress):
+            from .. import reconstruction
+            progress(0.1, 'Реконструкция')
+            return reconstruction.reconstruct(project, int(year))
+        self.recon_thread = TaskThread(job, self)
+        self.recon_thread.succeeded.connect(self._recon_done)
+        self.recon_thread.failed.connect(self._recon_failed)
+        self.recon_btn.setEnabled(False)
+        self.recon_info.setText(f'Реконструкция на {year} год выполняется…')
+        self.recon_thread.start()
+
+    def _recon_done(self, recon: dict) -> None:
+        self.recon_btn.setEnabled(True)
+        self.show_reconstruction(recon)
+        self.log.emit('info', f'Реконструкция на {recon.get("year")}: объектов {len(recon.get("features", []))}')
+
+    def _recon_failed(self, message: str) -> None:
+        self.recon_btn.setEnabled(True)
+        self.recon_info.setText(f'Реконструкция не выполнена: {message}')
+
+    def save_reconstruction(self, path) -> object:
+        """Записать реконструкцию в GeoJSON и добавить векторным слоем проекта. Возвращает слой."""
+        import inspect
+
+        from .. import reconstruction
+        if self.recon is None:
+            raise RuntimeError('Нет реконструкции: выполните её для выбранного года')
+        if 'add_to_project' in inspect.signature(reconstruction.save_layer).parameters:
+            _p, layer = reconstruction.save_layer(self.project, self.recon, path, add_to_project=True)
+        else:
+            out = reconstruction.save_layer(self.project, self.recon, path)
+            layer = self.project.add_layer(out, f'Реконструкция {self.recon["year"]}', 'other')
+        self.project.dirty = True
+        self.changed.emit()
+        self.log.emit('info', f'Реконструкция {self.recon["year"]} сохранена слоем: {layer.name}')
+        return layer
+
+    def save_reconstruction_clicked(self) -> None:
+        if self.recon is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, 'Сохранить реконструкцию', f'reconstruction_{self.recon["year"]}.geojson',
+                                              'GeoJSON (*.geojson)')
+        if not path:
+            return
+        try:
+            layer = self.save_reconstruction(path)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, 'Реконструкция', str(exc))
+            return
+        self.recon_info.setText(f'Сохранено слоем «{layer.name}»: {Path(layer.path).name}')
 
 
 # ------------------------------------------------------------------------------------------------
+DENSITY_UNITS = {'objects/km2': 'объектов/км²', 'objects/10^6 px': 'объектов на 1 млн пикс.'}
+
+
+def _area_text(value, units: str) -> str:
+    from ..statistics import format_area, format_number
+    if value is None:
+        return '—'
+    return format_area(value) if units in ('m2', 'м²') else f'{format_number(value, 1)} пикс.'
+
+
+class StatCard(QWidget):
+    """Карточка ОИ: название и пары «показатель — значение»."""
+
+    def __init__(self, title: str, values: list[tuple[str, str]], note: str = '') -> None:
+        super().__init__()
+        self.setObjectName('card')
+        self.values = dict(values)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 6, 8, 6)
+        head = QLabel(title)
+        head.setObjectName('kv')
+        lay.addWidget(head)
+        for k, v in values:
+            row = QHBoxLayout()
+            cap = QLabel(k)
+            cap.setObjectName('muted')
+            val = QLabel(v)
+            val.setAlignment(Qt.AlignmentFlag.AlignRight)
+            row.addWidget(cap)
+            row.addWidget(val, 1)
+            lay.addLayout(row)
+        if note:
+            lay.addWidget(_muted(note))
+
+
 class StatsStudio(QWidget):
-    """Статистика по ROI и кластеры областей изменений последнего анализа."""
+    """Статистика по ROI, структура классов A/B и кластеры областей изменений последнего анализа."""
 
     log = Signal(str, str)
 
@@ -728,6 +1028,8 @@ class StatsStudio(QWidget):
         super().__init__()
         self.project = project
         self.rows: list[dict] = []
+        self.cards: list[dict] = []
+        self.class_rows: list[dict] = []
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
         top = QHBoxLayout()
@@ -747,24 +1049,180 @@ class StatsStudio(QWidget):
             top.addWidget(w)
         top.addStretch(1)
         lay.addLayout(top)
-        lay.addWidget(_head('Области интереса (знаменатель — валидная площадь ROI без NoData)'))
-        self.table = _table(['ROI', 'Знаменатель', 'Изменено', 'Доля', 'Площадь', 'Единицы', 'Объектов',
+        lay.addWidget(_head('Области интереса'))
+        self.cards_box = QHBoxLayout()
+        self.cards_box.setContentsMargins(0, 0, 0, 0)
+        cards_w = QWidget()
+        cards_w.setLayout(self.cards_box)
+        lay.addWidget(cards_w)
+        lay.addWidget(_head('Изменения в областях интереса (знаменатель — валидная площадь ROI без NoData)'))
+        self.table = _table(['ROI', 'Знаменатель', 'Изменено', 'Доля', 'Площадь изменений', 'Объектов',
                              'Плотность', 'Предупреждения'])
         lay.addWidget(self.table, 2)
+        lay.addWidget(_head('Структура классов: эпоха A и эпоха B'))
+        self.classes = _table(['Класс', 'A', 'B', 'Δ', 'Δ, %'])
+        lay.addWidget(self.classes, 1)
+        self.classes_note = _muted('')
+        lay.addWidget(self.classes_note)
         lay.addWidget(_head('Кластеры областей изменений (DBSCAN, seed фиксирован)'))
-        self.clusters = _table(['Кластер', 'Областей', 'Центр X', 'Центр Y'])
+        self.clusters = _table(['Кластер', 'Областей', 'Центр X, пикс.', 'Центр Y, пикс.'])
         lay.addWidget(self.clusters, 1)
         self.status = _muted('Нужен результат анализа (Анализ → Выполнить анализ).')
         lay.addWidget(self.status)
+        self.refresh_cards()
+        self.refresh_classes()
 
     def set_project(self, project: Project) -> None:
         self.project = project
         self.rows = []
         _fill(self.table, [])
         _fill(self.clusters, [])
+        self.refresh_cards()
+        self.refresh_classes()
 
+    # ---- карточки ОИ ------------------------------------------------------------
+    def _georef(self):
+        res = self.project.last_result
+        if res is not None and res.georef is not None:
+            return res.georef
+        ref = self.project.layer_by_role('reference')
+        if ref is None or not ref.exists() or ref.kind != 'raster':
+            return None
+        try:
+            return self.project.georef_of(ref.id)
+        except (ProjectError, OSError, ValueError):
+            return None
+
+    def _building_mask(self, shape):
+        """Маска зданий из слоя объектов, построенного на эталоне (иначе None — данных нет)."""
+        saved = self.project.extra.get('objects_editor') or {}
+        ref = self.project.layer_by_role('reference')
+        if not saved or ref is None or saved.get('raster_layer') != ref.id or shape is None:
+            return None
+        try:
+            from ..editing import AnnotationEditor
+            from ..semantics import rasterize
+            objs = AnnotationEditor.from_dict(saved).effective_objects()
+            return rasterize(objs, shape, 'building')
+        except Exception:  # noqa: BLE001
+            return None
+
+    def roi_cards(self) -> list[dict]:
+        """Площадь, периметр и доля застройки по каждой ОИ проекта (значения None — нет данных)."""
+        from ..geo import _unit_factor, parse_crs, pixel_area_m2
+        geo = self._georef()
+        m_per_px = None
+        if geo is not None and geo.crs:
+            try:
+                crs = parse_crs(geo.crs)
+                if not crs.is_geographic:
+                    m_per_px = sum(geo.pixel_size) / 2 * _unit_factor(crs)
+            except Exception:  # noqa: BLE001
+                m_per_px = None
+        ref = self.project.layer_by_role('reference')
+        shape = None
+        if ref is not None and (ref.info or {}).get('height'):
+            shape = (int(ref.info['height']), int(ref.info['width']))
+        buildings = self._building_mask(shape)
+        out = []
+        for a in self.project.annotations:
+            if a.get('kind') != 'roi':
+                continue
+            x, y, w, h = (float(v) for v in a['rect'])
+            px = w * h
+            card = {'id': a['id'], 'name': a.get('text') or f'ОИ {a["id"]}', 'pixels': px,
+                    'area_m2': pixel_area_m2(geo, px), 'perimeter_m': None if m_per_px is None else 2 * (w + h) * m_per_px,
+                    'perimeter_px': 2 * (w + h), 'built_share': None}
+            if buildings is not None:
+                H, W = buildings.shape
+                x0, y0 = max(0, int(round(x))), max(0, int(round(y)))
+                x1, y1 = min(W, int(round(x + w))), min(H, int(round(y + h)))
+                if x1 > x0 and y1 > y0:
+                    card['built_share'] = float(buildings[y0:y1, x0:x1].mean())
+            out.append(card)
+        return out
+
+    def refresh_cards(self) -> None:
+        from ..statistics import format_fraction, format_length, format_number
+        while self.cards_box.count():
+            item = self.cards_box.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        self.cards = self.roi_cards()
+        if not self.cards:
+            self.cards_box.addWidget(_muted('Областей интереса нет: выделите их на эталоне (панель «Аннотации»).'))
+            return
+        for c in self.cards:
+            area = _area_text(c['area_m2'], 'm2') if c['area_m2'] is not None else f'{format_number(c["pixels"])} пикс.'
+            perim = format_length(c['perimeter_m']) if c['perimeter_m'] is not None else \
+                f'{format_number(c["perimeter_px"], 1)} пикс.'
+            built = format_fraction(c['built_share']) if c['built_share'] is not None else 'нет данных'
+            note = '' if c['built_share'] is not None else 'Доля застройки — после распознавания объектов на эталоне.'
+            self.cards_box.addWidget(StatCard(c['name'], [('Площадь', area), ('Периметр', perim),
+                                                          ('Доля застройки', built)], note))
+        self.cards_box.addStretch(1)
+
+    # ---- структура классов A/B -------------------------------------------------
+    def class_structure(self) -> tuple[list[dict], str]:
+        """Площади классов в эпохах A и B из ряда динамики трекинга; (строки, пояснение)."""
+        tracking = self.project.extra.get('tracking') or {}
+        dyn = tracking.get('dynamics') or []
+        if not dyn:
+            return [], 'Нет данных по классам: выполните трекинг объектов в студии «Эпохи».'
+        dates = sorted({str(r['date']) for r in dyn}, key=lambda d: parse_date(d) or d)
+        date_a, date_b = dates[0], dates[-1]
+        for key, var in (('a', 'date_a'), ('b', 'date_b')):
+            lid = self.project.epochs.get(key)
+            layer = next((x for x in self.project.layers if x.id == lid), None)
+            if layer is not None and layer.date in dates:
+                if var == 'date_a':
+                    date_a = layer.date
+                else:
+                    date_b = layer.date
+        if date_a == date_b:
+            return [], 'Для сравнения нужны две разные эпохи в ряду динамики.'
+        area = {(str(r['date']), r['class']): float(r['area']) for r in dyn}
+        rows = []
+        for cls in sorted({r['class'] for r in dyn}):
+            a, b = area.get((date_a, cls), 0.0), area.get((date_b, cls), 0.0)
+            rows.append({'class': cls, 'a': a, 'b': b, 'delta': b - a, 'delta_pct': (b - a) / a * 100 if a else None})
+        crs = (tracking.get('result') or {}).get('crs')
+        metric = False
+        if crs:
+            try:
+                from ..geo import _unit_factor, parse_crs
+                c = parse_crs(crs)
+                metric = not c.is_geographic and abs(_unit_factor(c) - 1.0) < 1e-9
+            except Exception:  # noqa: BLE001
+                metric = False
+        self._class_units = 'm2' if metric else ('crs' if crs else 'px')
+        unit_note = {'m2': 'площади в м² (CRS в метрах)', 'crs': f'площади в квадратных единицах {crs}',
+                     'px': 'площади в пикс.² (нет CRS)'}[self._class_units]
+        return rows, f'Эпоха A: {date_a}, эпоха B: {date_b}; {unit_note}. Источник — объекты трекинга.'
+
+    def refresh_classes(self) -> None:
+        from ..statistics import format_area, format_number
+        self._class_units = 'px'
+        self.class_rows, note = self.class_structure()
+
+        def fmt(v):
+            if self._class_units == 'm2':
+                return format_area(v)
+            return f'{format_number(v, 1)}' + (' пикс.²' if self._class_units == 'px' else '')
+        rows = []
+        for r in self.class_rows:
+            sign = '+' if r['delta'] > 0 else ''
+            rows.append([CLASS_TITLES.get(r['class'], r['class']), fmt(r['a']), fmt(r['b']),
+                         sign + fmt(r['delta']) if r['delta'] >= 0 else '−' + fmt(-r['delta']),
+                         '—' if r['delta_pct'] is None else f'{sign}{format_number(r["delta_pct"], 1)} %'])
+        _fill(self.classes, rows)
+        self.classes_note.setText(note)
+
+    # ---- расчёт ---------------------------------------------------------------
     def compute(self) -> None:
-        from ..statistics import dbscan, roi_statistics
+        from ..statistics import dbscan, format_fraction, format_number, roi_statistics
+        self.refresh_cards()
+        self.refresh_classes()
         res = self.project.last_result
         if res is None:
             QMessageBox.information(self, 'Статистика', 'Нет результата анализа: выполните сравнение карт.')
@@ -777,9 +1235,12 @@ class StatsStudio(QWidget):
             st = roi_statistics(res.changes, res.overlap, roi, res.georef)
             st['roi'] = name
             self.rows.append(st)
-        _fill(self.table, [[r['roi'], r.get('denominator_pixels', r.get('valid_pixels')), r.get('mask_pixels'),
-                            r.get('fraction'), r.get('area'), r.get('units'), r.get('objects'),
-                            r.get('density'), '; '.join(r.get('warnings', []))] for r in self.rows])
+        _fill(self.table, [[r['roi'], f'{format_number(r.get("denominator_pixels"))} пикс.',
+                            f'{format_number(r.get("mask_pixels"))} пикс.', format_fraction(r.get('fraction'), 2),
+                            _area_text(r.get('area'), r.get('units')), format_number(r.get('objects')),
+                            '—' if r.get('density') is None else
+                            f'{format_number(r["density"], 2)} {DENSITY_UNITS.get(r.get("density_units"), r.get("density_units"))}',
+                            '; '.join(r.get('warnings', []))] for r in self.rows])
         cents = np.array([reg['centroid_px'] for reg in res.regions]) if res.regions else np.zeros((0, 2))
         rows = []
         if len(cents):
@@ -787,10 +1248,11 @@ class StatsStudio(QWidget):
             labels = np.asarray(cl['labels'])
             for k in sorted(set(labels.tolist())):
                 pts = cents[labels == k]
-                rows.append(['шум' if k < 0 else k, len(pts), float(pts[:, 0].mean()), float(pts[:, 1].mean())])
+                rows.append(['шум' if k < 0 else str(k), format_number(len(pts)), format_number(float(pts[:, 0].mean()), 1),
+                             format_number(float(pts[:, 1].mean()), 1)])
         _fill(self.clusters, rows)
         self.status.setText(f'Рассчитано по запуску с порогом {res.params.threshold:g}; областей изменений: '
-                            f'{len(res.regions)}. Пиксельные различия — не подтверждённые изменения местности.')
+                            f'{format_number(len(res.regions))}. Пиксельные различия — не подтверждённые изменения местности.')
         self.log.emit('info', f'Статистика: ROI {len(self.rows)}, кластеров {len(rows)}')
 
     def export_csv(self) -> None:
@@ -817,6 +1279,7 @@ class StatsStudio(QWidget):
             export_points_geojson(pts, path, [{'id': r['id'], 'pixels': r['pixels']} for r in res.regions],
                                   crs=res.georef.crs if res.georef is not None else None)
             self.log.emit('info', f'Центроиды сохранены: {Path(path).name}')
+
 
 
 # ------------------------------------------------------------------------------------------------

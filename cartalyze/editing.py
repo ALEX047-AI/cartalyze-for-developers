@@ -13,9 +13,9 @@ import time
 import uuid
 from pathlib import Path
 
-from shapely.geometry import shape
+from shapely.geometry import LineString, mapping, shape
 
-ACTIONS = ('change_class', 'edit_geometry', 'add', 'delete', 'accept', 'reject')
+ACTIONS = ('change_class', 'edit_geometry', 'add', 'delete', 'accept', 'reject', 'merge', 'split')
 
 
 class EditError(ValueError):
@@ -35,6 +35,68 @@ def validate_geometry(geometry: dict) -> None:
         raise EditError(f'Невалидная геометрия: {explain_validity(g)}')
     if g.geom_type in ('Polygon', 'MultiPolygon') and g.area <= 0:
         raise EditError('Площадь полигона должна быть больше нуля')
+
+
+def _geojson(geom) -> dict:
+    """shapely -> GeoJSON-словарь со списками (а не кортежами), пригодный для JSON проекта."""
+    return json.loads(json.dumps(mapping(geom)))
+
+
+def merge_geometries(geometries: list[dict]) -> dict:
+    """Объединение (shapely union) площадных геометрий; результат валиден и непуст."""
+    from shapely.ops import unary_union
+    if len(geometries) < 2:
+        raise EditError('Для слияния выберите не менее двух объектов')
+    for g in geometries:
+        validate_geometry(g)
+    union = unary_union([shape(g) for g in geometries])
+    if union.geom_type not in ('Polygon', 'MultiPolygon'):
+        raise EditError('Сливать можно только площадные объекты')
+    out = _geojson(union)
+    validate_geometry(out)
+    return out
+
+
+def bisect_line(geometry: dict) -> list[list[float]]:
+    """Линия разреза пополам: через центроид, перпендикулярно длинной стороне минимального прямоугольника."""
+    g = shape(geometry)
+    rect = g.minimum_rotated_rectangle
+    coords = list(rect.exterior.coords)[:4]
+    if len(coords) < 4:
+        raise EditError('Объект вырожден: разрез невозможен')
+    edges = [(coords[i], coords[(i + 1) % 4]) for i in range(2)]
+    (ax, ay), (bx, by) = max(edges, key=lambda e: (e[1][0] - e[0][0]) ** 2 + (e[1][1] - e[0][1]) ** 2)
+    length = ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5
+    if length == 0:
+        raise EditError('Объект вырожден: разрез невозможен')
+    ux, uy = (bx - ax) / length, (by - ay) / length       # направление длинной оси
+    nx, ny = -uy, ux                                         # перпендикуляр — направление линии разреза
+    c = g.centroid
+    minx, miny, maxx, maxy = g.bounds
+    reach = 2 * max(maxx - minx, maxy - miny, 1.0)
+    return [[c.x - nx * reach, c.y - ny * reach], [c.x + nx * reach, c.y + ny * reach]]
+
+
+def split_geometry(geometry: dict, line=None) -> list[dict]:
+    """Разделить геометрию: по линии (список вершин) или, без линии, на связные части MultiPolygon."""
+    validate_geometry(geometry)
+    g = shape(geometry)
+    if line is None:
+        if g.geom_type != 'MultiPolygon' or len(g.geoms) < 2:
+            raise EditError('Объект состоит из одной связной части: укажите линию разреза')
+        parts = list(g.geoms)
+    else:
+        from shapely.ops import split as shp_split
+        try:
+            cutter = LineString([tuple(map(float, pt)) for pt in line])
+        except Exception as exc:  # noqa: BLE001
+            raise EditError(f'Некорректная линия разреза: {exc}') from exc
+        if g.geom_type not in ('Polygon', 'MultiPolygon'):
+            raise EditError('Разрезать можно только площадные объекты')
+        parts = [p for p in shp_split(g, cutter).geoms if p.geom_type == 'Polygon' and p.area > 0]
+        if len(parts) < 2:
+            raise EditError('Линия не разрезает объект')
+    return [_geojson(p) for p in parts]
 
 
 class AnnotationEditor:
@@ -60,6 +122,21 @@ class AnnotationEditor:
             t, a = e['target'], e['action']
             if a == 'add':
                 objs[t] = dict(copy.deepcopy(e['data']['object']), id=t, status='added', origin='user')
+                continue
+            if a == 'merge':
+                if not all(s in objs for s in e['data']['sources']):
+                    continue
+                for s in e['data']['sources']:
+                    objs.pop(s)
+                objs[t] = dict(copy.deepcopy(e['data']['object']), id=t, status='merged', origin='user',
+                               edit_ids=[e['id']])
+                continue
+            if a == 'split':
+                if t not in objs:
+                    continue
+                objs.pop(t)
+                for part in e['data']['parts']:
+                    objs[str(part['id'])] = dict(copy.deepcopy(part), status='split', origin='user', edit_ids=[e['id']])
                 continue
             obj = objs.get(t)
             if obj is None:
@@ -88,6 +165,10 @@ class AnnotationEditor:
         if action not in ACTIONS:
             raise EditError(f'Действие: {ACTIONS}')
         cur = self._current()
+        if action == 'merge':
+            return self._merge(cur, target, data)
+        if action == 'split':
+            return self._split(cur, target, data)
         if action == 'add':
             obj = data.get('object')
             if not isinstance(obj, dict) or 'geometry' not in obj:
@@ -117,6 +198,56 @@ class AnnotationEditor:
         self.edits.append(edit)
         self._redo.clear()
         return edit
+
+    def _record(self, action: str, target: str, source_ref, data: dict) -> dict:
+        edit = {'id': uuid.uuid4().hex[:10], 'time': time.strftime('%Y-%m-%dT%H:%M:%S'), 'action': action,
+                'target': target, 'source_object': source_ref, 'data': data}
+        self.edits.append(edit)
+        self._redo.clear()
+        return edit
+
+    def _merge(self, cur: dict, target, data: dict) -> dict:
+        sources = [str(s) for s in data.get('sources') or []]
+        if len(set(sources)) < 2:
+            raise EditError('Для слияния выберите не менее двух разных объектов')
+        missing = [s for s in sources if s not in cur]
+        if missing:
+            raise EditError(f'Объект не найден: {", ".join(missing)}')
+        classes = {cur[s].get('class') for s in sources}
+        if len(classes) != 1:
+            raise EditError('Сливать можно только объекты одного класса')
+        geom = merge_geometries([cur[s]['geometry'] for s in sources])
+        target = str(target) if target is not None else f'm-{uuid.uuid4().hex[:8]}'
+        if target in cur and target not in sources:
+            raise EditError(f'Объект уже существует: {target}')
+        confs = [float(cur[s].get('confidence', 1.0)) for s in sources]
+        obj = {'class': classes.pop(), 'geometry': geom, 'pixels': int(round(shape(geom).area)),
+               'confidence': min(confs), 'merged_from': sources}
+        return self._record('merge', target, sources, {'sources': sources, 'object': obj})
+
+    def _split(self, cur: dict, target, data: dict) -> dict:
+        target = str(target)
+        if target not in cur:
+            raise EditError(f'Объект не найден: {target}')
+        src = cur[target]
+        line = data.get('line')
+        geoms = split_geometry(src['geometry'], line)
+        parts = []
+        for k, g in enumerate(geoms, 1):
+            pid = f'{target}.{k}'
+            while pid in cur:
+                pid += "'"
+            parts.append({'id': pid, 'class': src.get('class'), 'geometry': g, 'pixels': int(round(shape(g).area)),
+                          'confidence': float(src.get('confidence', 1.0)), 'split_from': target})
+        return self._record('split', target, target, {'parts': parts, 'line': line})
+
+    def merge(self, targets, new_id=None) -> dict:
+        """Слить объекты одного класса в один (shapely union). Отменяется одним undo."""
+        return self.apply('merge', new_id, sources=list(targets))
+
+    def split(self, target, line=None) -> dict:
+        """Разделить объект линией (список вершин) или на связные части (line=None). Отменяется одним undo."""
+        return self.apply('split', target, line=line)
 
     def change_class(self, target, cls: str) -> dict:
         return self.apply('change_class', target, **{'class': cls})

@@ -89,3 +89,34 @@ def export_objects_csv(items: list[dict], path: str | Path) -> Path:
     if not p.is_file() or p.stat().st_size == 0:
         raise OSError('CSV не записан')
     return p
+
+
+def change_regions(changes: np.ndarray, georef: GeoRef | None = None, min_pixels: int = 1,
+                   limit: int = 500, simplify_px: float = 1.0) -> list[dict]:
+    """Области изменений как полигоны: связные компоненты маски (8-связность), по убыванию площади.
+
+    Возвращает id (1..N), bbox [x, y, w, h], centroid, pixels, area_m2 (None без проекционной CRS),
+    key (стабильный ключ по bbox — для хранения статуса проверки) и polygon (внешний контур в пикселях,
+    упрощённый Дугласом–Пейкером с допуском simplify_px).
+    """
+    mask = np.asarray(changes, dtype=bool)
+    if mask.ndim != 2:
+        raise ValueError('Маска должна быть двумерной')
+    n, labels, stats, cents = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    order = [i for i in sorted(range(1, n), key=lambda i: -int(stats[i, cv2.CC_STAT_AREA]))
+             if stats[i, cv2.CC_STAT_AREA] >= min_pixels][:limit]
+    out: list[dict] = []
+    for rank, i in enumerate(order, 1):
+        x, y, w, h, area = (int(v) for v in stats[i])
+        comp = (labels[y:y + h, x:x + w] == i).astype(np.uint8)
+        cnts, _ = cv2.findContours(comp, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cnt = max(cnts, key=cv2.contourArea)
+        if simplify_px > 0 and len(cnt) > 8:
+            cnt = cv2.approxPolyDP(cnt, simplify_px, True)
+        ring = (cnt.reshape(-1, 2) + [x, y]).astype(float).tolist()
+        if len(ring) < 3:                        # одиночный пиксель/линия: контур по границам bbox
+            ring = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
+        out.append({'id': rank, 'key': f'{x},{y},{w},{h}', 'bbox': [x, y, w, h],
+                    'centroid': [float(cents[i][0]), float(cents[i][1])], 'pixels': area,
+                    'area_m2': pixel_area_m2(georef, area), 'polygon': ring})
+    return out

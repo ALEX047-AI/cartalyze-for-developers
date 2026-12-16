@@ -228,3 +228,151 @@ def export_points_geojson(points, path: str | Path, properties: list[dict] | Non
     tmp.write_text(json.dumps(fc, ensure_ascii=False), encoding='utf-8')
     tmp.replace(p)
     return p
+
+
+# ---- человекочитаемые числа и единицы ---------------------------------------------------------------
+NBSP = ' '
+
+
+def format_number(value, digits: int = 2) -> str:
+    """Число по-русски: пробел как разделитель тысяч, запятая как десятичный знак, без экспоненты.
+
+    Пустое/нечисловое значение -> «—». Незначащие нули дробной части отбрасываются.
+    """
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return '—'
+    if not np.isfinite(v):
+        return '—'
+    if float(v).is_integer() and abs(v) < 1e15:
+        text = f'{int(round(v)):,}'
+    else:
+        text = f'{v:,.{max(0, digits)}f}'
+        if '.' in text:
+            text = text.rstrip('0').rstrip('.')
+    return text.replace(',', NBSP).replace('.', ',')
+
+
+def format_area(m2, digits: int = 2) -> str:
+    """Площадь в м²: до 1 га — м², до 1 км² — га, иначе км²."""
+    try:
+        v = float(m2)
+    except (TypeError, ValueError):
+        return '—'
+    if not np.isfinite(v):
+        return '—'
+    a = abs(v)
+    if a < 1e4:
+        return f'{format_number(v, 1)}{NBSP}м²'
+    if a < 1e6:
+        return f'{format_number(v / 1e4, digits)}{NBSP}га'
+    return f'{format_number(v / 1e6, digits)}{NBSP}км²'
+
+
+def format_length(m, digits: int = 2) -> str:
+    """Длина в метрах: до 1 км — м, иначе км."""
+    try:
+        v = float(m)
+    except (TypeError, ValueError):
+        return '—'
+    if not np.isfinite(v):
+        return '—'
+    if abs(v) < 1000:
+        return f'{format_number(v, 1)}{NBSP}м'
+    return f'{format_number(v / 1000, digits)}{NBSP}км'
+
+
+def format_quantity(value, unit: str, digits: int = 2) -> str:
+    """Значение с единицей; 'm2'/'м²' и 'm'/'м' переводятся в удобный масштаб, пиксели подписываются по-русски."""
+    if unit in ('m2', 'м²'):
+        return format_area(value, digits)
+    if unit in ('m', 'м'):
+        return format_length(value, digits)
+    if unit in ('px', 'пикс.', 'px2', 'пикс.²'):
+        return f'{format_number(value, 1)}{NBSP}пикс.' + ('²' if unit in ('px2', 'пикс.²') else '')
+    if unit in ('deg', '°'):
+        return f'{format_number(value, 1)}°'
+    if unit in ('%',):
+        return f'{format_number(value, 1)}{NBSP}%'
+    return f'{format_number(value, digits)}{NBSP}{unit}'.rstrip()
+
+
+def format_fraction(value, digits: int = 1) -> str:
+    """Доля 0..1 как проценты «12,5 %»."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return '—'
+    return f'{format_number(v * 100, digits)}{NBSP}%' if np.isfinite(v) else '—'
+
+
+# ---- измерения: расстояние, площадь, азимут -------------------------------------------------------
+def _lonlat(points_px, georef: GeoRef) -> np.ndarray:
+    """Непрерывные пиксельные координаты (как у щелчков по карте) -> долгота/широта WGS84."""
+    from .geo import parse_crs, transform_coords
+    p = np.asarray(points_px, float).reshape(-1, 2)
+    xy = georef.pixel_to_xy(p - 0.5)               # pixel_to_xy ждёт центры пикселей
+    crs = parse_crs(georef.crs)
+    if crs.is_geographic:
+        return xy
+    return transform_coords(xy, crs, 'EPSG:4326')
+
+
+def _geodesic_ok(georef: GeoRef | None) -> bool:
+    return georef is not None and bool(getattr(georef, 'crs', None))
+
+
+def _geod():
+    from pyproj import Geod
+    return Geod(ellps='WGS84')
+
+
+def measure_distance(points, georef: GeoRef | None = None) -> dict:
+    """Длина ломаной. При привязке с CRS — геодезическая (pyproj.Geod, WGS84) в метрах, иначе в пикселях."""
+    p = np.asarray(points, float).reshape(-1, 2)
+    if len(p) < 2 or not np.isfinite(p).all():
+        raise ValueError('Для расстояния нужны минимум две точки')
+    if _geodesic_ok(georef):
+        ll = _lonlat(p, georef)
+        value = float(_geod().line_length(ll[:, 0], ll[:, 1]))
+        return {'kind': 'distance', 'value': value, 'unit': 'm', 'method': 'геодезическое (WGS84)'}
+    value = float(np.hypot(*np.diff(p, axis=0).T).sum())
+    return {'kind': 'distance', 'value': value, 'unit': 'px', 'method': 'пиксели (нет привязки)'}
+
+
+def measure_area(points, georef: GeoRef | None = None) -> dict:
+    """Площадь и периметр многоугольника (≥3 вершины). Геодезически в м² при привязке, иначе пикс.²."""
+    p = np.asarray(points, float).reshape(-1, 2)
+    if len(p) < 3 or not np.isfinite(p).all():
+        raise ValueError('Для площади нужны минимум три точки')
+    if _geodesic_ok(georef):
+        ll = _lonlat(p, georef)
+        area, perim = _geod().polygon_area_perimeter(ll[:, 0], ll[:, 1])
+        return {'kind': 'area', 'value': float(abs(area)), 'unit': 'm2', 'perimeter': float(perim),
+                'perimeter_unit': 'm', 'method': 'геодезическое (WGS84)'}
+    x, y = p[:, 0], p[:, 1]
+    area = 0.5 * abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+    closed = np.vstack([p, p[:1]])
+    perim = float(np.hypot(*np.diff(closed, axis=0).T).sum())
+    return {'kind': 'area', 'value': area, 'unit': 'px2', 'perimeter': perim, 'perimeter_unit': 'px',
+            'method': 'пиксели (нет привязки)'}
+
+
+def measure_azimuth(p1, p2, georef: GeoRef | None = None) -> dict:
+    """Азимут из p1 на p2 в градусах [0, 360) по часовой стрелке от севера.
+
+    При привязке — геодезический прямой азимут; без привязки — от верха изображения (условный «север»).
+    """
+    a, b = np.asarray(p1, float).reshape(2), np.asarray(p2, float).reshape(2)
+    if np.allclose(a, b):
+        raise ValueError('Точки азимута совпадают')
+    if _geodesic_ok(georef):
+        ll = _lonlat([a, b], georef)
+        az, _, dist = _geod().inv(ll[0, 0], ll[0, 1], ll[1, 0], ll[1, 1])
+        return {'kind': 'azimuth', 'value': float(az % 360.0), 'unit': 'deg', 'distance': float(dist),
+                'distance_unit': 'm', 'method': 'геодезический (WGS84), от истинного севера'}
+    d = b - a
+    az = float(np.degrees(np.arctan2(d[0], -d[1])) % 360.0)
+    return {'kind': 'azimuth', 'value': az, 'unit': 'deg', 'distance': float(np.hypot(*d)), 'distance_unit': 'px',
+            'method': 'пиксели: 0° — вверх изображения (условно)'}
