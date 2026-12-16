@@ -24,6 +24,44 @@ def _gray(image):
         return cv2.cvtColor(image.astype(np.uint8),cv2.COLOR_RGB2GRAY)
     raise ValueError('Ожидается grayscale или RGB изображение')
 
+MIN_INLIERS = 8            # аффинное преобразование по 3–7 точкам подгоняется почти точно — RMSE ничего не доказывает
+MIN_SPREAD = 0.01          # выпуклая оболочка инлайеров — не меньше 1 % площади совмещаемого изображения
+SCALE_RANGE = (0.2, 5.0)   # допустимые сингулярные числа линейной части
+MAX_ANISOTROPY = 4.0
+MIN_OVERLAP = 0.05         # доля опорного изображения, покрываемая совмещённым
+
+
+def check_plausible(matrix, inlier_source, moving_shape, reference_shape):
+    """Отклонить вырожденную оценку RANSAC (найдено полевыми испытаниями: 3 инлайера, RMSE 1e-13, сдвиг на десятки км).
+
+    Порог — физическая правдоподобность преобразования, а не точность: ValueError с причиной, чтобы вызывающий код
+    сообщил пользователю и предложил ручные опорные точки."""
+    n = len(inlier_source)
+    if n < MIN_INLIERS:
+        raise ValueError(f'Автоматическая регистрация ненадёжна: {n} инлайеров RANSAC (нужно не менее {MIN_INLIERS}); '
+                         'используйте ручные опорные точки')
+    hm, wm = moving_shape[:2]
+    hull = cv2.convexHull(np.float32(inlier_source)).reshape(-1, 2)
+    area = abs(float(cv2.contourArea(hull))) if len(hull) >= 3 else 0.0
+    if area < MIN_SPREAD * hm * wm:
+        raise ValueError('Автоматическая регистрация ненадёжна: инлайеры сосредоточены на малом участке '
+                         f'({area / (hm * wm):.2%} площади); используйте ручные опорные точки')
+    lin = np.asarray(matrix, float)[:2, :2]
+    sv = np.linalg.svd(lin, compute_uv=False)
+    if np.linalg.det(lin) <= 0 or sv.min() < SCALE_RANGE[0] or sv.max() > SCALE_RANGE[1] or sv.max() / sv.min() > MAX_ANISOTROPY:
+        raise ValueError('Автоматическая регистрация дала неправдоподобное преобразование '
+                         f'(масштабы {sv.max():.3g}/{sv.min():.3g}, det {np.linalg.det(lin):.3g}); '
+                         'используйте ручные опорные точки')
+    hr, wr = reference_shape[:2]
+    corners = np.float64([[0, 0], [wm, 0], [wm, hm], [0, hm]])
+    warped = corners @ lin.T + np.asarray(matrix, float)[:2, 2]
+    ref_rect = np.float32([[0, 0], [wr, 0], [wr, hr], [0, hr]])
+    inter, _ = cv2.intersectConvexConvex(np.float32(warped), ref_rect)
+    if inter < MIN_OVERLAP * wr * hr:
+        raise ValueError('Автоматическая регистрация: совмещённое изображение почти не перекрывает опорное '
+                         f'({inter / (wr * hr):.1%}); используйте ручные опорные точки')
+
+
 def automatic_affine(reference, moving, method='ORB', max_features=3500,
                      ratio=0.75, reprojection_threshold=3.0,
                      validation=None, seed=17):
@@ -53,6 +91,7 @@ def automatic_affine(reference, moving, method='ORB', max_features=3500,
     if matrix is None or mask is None or int(mask.sum())<3:
         raise ValueError('RANSAC не смог оценить преобразование')
     inliers=mask.reshape(-1).astype(bool)
+    check_plausible(matrix, source[inliers], moving_gray.shape, reference_gray.shape)
     predicted=cv2.transform(source[inliers][None,:,:],matrix)[0]
     rmse=float(np.sqrt(np.mean(np.sum((predicted-target[inliers])**2,axis=1))))
     validation_rmse=None
