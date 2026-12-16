@@ -1,9 +1,14 @@
-"""Семантические объекты карты: классы из атрибутов векторов и эвристическое выделение по цвету растра.
+"""Семантические объекты карты: классы из атрибутов векторов и выделение объектов на растре.
 
-ВАЖНО. Растровое распознавание здесь — ЭВРИСТИКА (пороги HSV + морфология + связные компоненты), а не
-обученная ML-модель. Она рассчитана на «плоские» картографические цвета (синяя вода, зелёный лес, серые
-здания, оранжево-жёлтые дороги) и не переносится на аэрофотоснимки или карты с другой символикой без
-перенастройки порогов. Метод помечается в каждой записи полем ``method = 'heuristic-color'``.
+Два метода растрового распознавания (поле ``method`` каждой записи):
+
+* ``'heuristic-color'`` (classic) — исходная эвристика: фиксированные пороги HSV + морфология + связные
+  компоненты. Рассчитана на одну палитру (синяя вода, зелёный лес, СЕРЫЕ здания, ОРАНЖЕВЫЕ дороги) и
+  не переносится на другую символику (на демо-карте 1950 здания и дороги — IoU 0, см. docs/CV_METHODS.md).
+* ``'cv-pipeline'`` — конвейер компьютерного зрения (модули cartalyze/cv_*.py): адаптивная оценка бумаги
+  и переднего плана, кластеризация цветовых слоёв в Lab, морфологическое разложение «блок/линия»,
+  геометрические дескрипторы формы и классификатор (случайный лес на NumPy, обучен на отдельном
+  синтетическом генераторе), осевые линии дорог. Это НЕ универсальная модель: результат требует проверки.
 
 Связные области маски ИЗМЕНЕНИЙ анализирует модуль :mod:`cartalyze.objects` — это геометрия различий,
 а не семантика. Эти две задачи намеренно разделены.
@@ -20,7 +25,27 @@ import cv2
 import numpy as np
 
 CLASSES = ('building', 'road', 'water', 'forest')
-METHOD = 'heuristic-color'
+METHOD_CLASSIC = 'heuristic-color'
+METHOD_PIPELINE = 'cv-pipeline'
+# Метод по умолчанию выбран по независимой оценке (Tests/cv/CV_EVAL.md), а не по демо-набору.
+DEFAULT_METHOD = METHOD_PIPELINE
+METHOD = DEFAULT_METHOD
+_METHOD_ALIASES = {'classic': METHOD_CLASSIC, METHOD_CLASSIC: METHOD_CLASSIC,
+                   'pipeline': METHOD_PIPELINE, METHOD_PIPELINE: METHOD_PIPELINE}
+METHODS = {
+    METHOD_PIPELINE: 'Конвейер CV: цветовые слои Lab, морфология, форма объектов и классификатор (случайный лес)',
+    METHOD_CLASSIC: 'Эвристика по цвету: фиксированные пороги HSV (одна палитра)',
+}
+
+
+def resolve_method(method: str | None) -> str:
+    """Каноническое имя метода ('classic'/'pipeline' и полные имена); None — метод по умолчанию."""
+    if method is None:
+        return DEFAULT_METHOD
+    try:
+        return _METHOD_ALIASES[str(method).strip().lower()]
+    except KeyError:
+        raise ValueError(f'Неизвестный метод распознавания: {method}; доступны classic, pipeline') from None
 ATTRIBUTE_FIELDS = ('class', 'type', 'landuse', 'building', 'highway', 'natural', 'waterway', 'категория')
 
 # Нормализация значений атрибутов (OSM-подобные теги и русские названия) к классам Cartalyze.
@@ -99,11 +124,15 @@ def _soft_score(cls: str, rgb_pixels: np.ndarray) -> float:
 
 
 def detect_objects(rgb: np.ndarray, classes: list[str] | None = None, min_pixels: int = 20,
-                   valid: np.ndarray | None = None) -> list[dict]:
-    """Эвристическое выделение объектов классов building/road/water/forest на RGB uint8 HxWx3.
+                   valid: np.ndarray | None = None, method: str | None = None) -> list[dict]:
+    """Выделение объектов классов building/road/water/forest на RGB uint8 HxWx3.
 
     Возвращает записи {'id','class','bbox':[x,y,w,h],'pixels','confidence','geometry','method'}; геометрия —
-    GeoJSON Polygon в пиксельных координатах (x — столбец, y — строка). ``valid`` исключает NoData/неперекрытие.
+    GeoJSON Polygon в пиксельных координатах (x — столбец, y — строка), у метода cv-pipeline — с дырами;
+    дороги cv-pipeline дополнительно имеют 'centerline' (GeoJSON MultiLineString осевых линий).
+    ``valid`` исключает NoData/неперекрытие. ``method``: 'pipeline' (cv-pipeline, по умолчанию) или
+    'classic' (heuristic-color). confidence — согласованность (доля голосов леса / близость цвета к
+    прототипу), а не калиброванная вероятность.
     """
     img = np.asarray(rgb)
     if img.ndim != 3 or img.shape[2] != 3 or img.dtype != np.uint8 or not img.size:
@@ -116,6 +145,20 @@ def detect_objects(rgb: np.ndarray, classes: list[str] | None = None, min_pixels
         valid = np.asarray(valid, dtype=bool)
         if valid.shape != img.shape[:2]:
             raise ValueError('Маска valid не совпадает по размеру с изображением')
+    meth = resolve_method(method)
+    if meth == METHOD_PIPELINE:
+        from .cv_classify import detect as _cv_detect
+        items = _cv_detect(img, wanted, int(min_pixels), valid)
+    else:
+        items = _detect_classic(img, wanted, int(min_pixels), valid)
+    items.sort(key=lambda d: (CLASSES.index(d['class']), -d['pixels']))
+    for k, it in enumerate(items, 1):
+        it['id'] = k
+    return items
+
+
+def _detect_classic(img: np.ndarray, wanted: list[str], min_pixels: int, valid: np.ndarray | None) -> list[dict]:
+    """Исходная эвристика heuristic-color (без изменений поведения)."""
     masks = _class_masks(img)
     kernel = np.ones((3, 3), np.uint8)
     items: list[dict] = []
@@ -145,10 +188,7 @@ def detect_objects(rgb: np.ndarray, classes: list[str] | None = None, min_pixels
             pix = img[y:y + hh, x:x + w][comp.astype(bool)]
             items.append({'class': cls, 'bbox': [x, y, w, hh], 'pixels': area,
                           'confidence': round(_soft_score(cls, pix), 4),
-                          'geometry': {'type': 'Polygon', 'coordinates': [ring]}, 'method': METHOD})
-    items.sort(key=lambda d: (CLASSES.index(d['class']), -d['pixels']))
-    for k, it in enumerate(items, 1):
-        it['id'] = k
+                          'geometry': {'type': 'Polygon', 'coordinates': [ring]}, 'method': METHOD_CLASSIC})
     return items
 
 
@@ -285,8 +325,13 @@ def make_labeled_synthetic(seed: int = 7, size: int = 256, noise: float = 4.0, d
 
 # ---- подписи, эталонная разметка и классы областей изменений ------------------------------------
 CLASS_TITLES_RU = {'building': 'Здания', 'road': 'Дороги', 'water': 'Вода', 'forest': 'Лес'}
-METHOD_DESCRIPTION = ('Эвристика по цвету и форме (heuristic-color), не обученная модель: '
-                      'подходит для плоских картографических заливок, результат требует проверки.')
+METHOD_DESCRIPTIONS = {
+    METHOD_PIPELINE: ('Конвейер компьютерного зрения (cv-pipeline): цветовые слои, морфология, форма объектов и '
+                      'классификатор, обученный на синтетических картах; результат требует проверки.'),
+    METHOD_CLASSIC: ('Эвристика по цвету (heuristic-color), не обученная модель: рассчитана на одну палитру '
+                     '(серые здания, оранжевые дороги), результат требует проверки.'),
+}
+METHOD_DESCRIPTION = METHOD_DESCRIPTIONS[DEFAULT_METHOD]
 
 
 def truth_masks(truth_dir, date: str, shape: tuple[int, int] | None = None) -> dict[str, np.ndarray]:
