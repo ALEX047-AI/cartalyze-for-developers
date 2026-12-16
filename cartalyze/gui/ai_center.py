@@ -17,7 +17,6 @@ from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QFormLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -32,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..project import Project
+from .layouts import PageScroll, adaptive_form, responsive_row
 from .workers import TaskThread
 
 PROVIDER_TITLES = {
@@ -102,14 +102,16 @@ class AICenter(QWidget):
         self.b_ren, self.b_del = b_ren, b_del
         prow.addWidget(self.profile, 1)
         ll.addLayout(prow)
-        brow = QHBoxLayout()
-        for b in (b_new, b_ren, b_del):
-            brow.addWidget(b)
-        ll.addLayout(brow)
-        form = QFormLayout()
+        ll.addLayout(responsive_row(b_new, b_ren, b_del))     # при 125–200 % — перенос, а не обрезка
+        form = adaptive_form()                               # поле уходит под подпись, если не помещается
         self.provider = QComboBox()
         for k, t in PROVIDER_TITLES.items():
             self.provider.addItem(t, k)
+        # длинные названия провайдеров: поле может быть уже текста, полное название — в подсказке
+        self.provider.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.provider.setMinimumContentsLength(14)
+        self.provider.currentTextChanged.connect(self.provider.setToolTip)
+        self.provider.setToolTip(self.provider.currentText())
         self.endpoint = QLineEdit()
         self.model = QComboBox()
         self.model.setEditable(True)
@@ -133,9 +135,14 @@ class AICenter(QWidget):
         self.b_key = b_key
         for b in (b_key, b_models, b_check):
             ll.addWidget(b)
-        self.consent = QCheckBox('Разрешаю передавать внешнему API сведения проекта\n(имена слоёв, координаты, результаты)')
+        self.consent = QCheckBox('Разрешаю передачу данных внешнему API')
+        self.consent.setToolTip('Внешнему API передаются сведения проекта: имена слоёв, координаты, результаты')
         self.consent.toggled.connect(self._consent_changed)
         ll.addWidget(self.consent)
+        consent_note = QLabel('Передаются сведения проекта: имена слоёв, координаты, результаты.')
+        consent_note.setObjectName('muted')
+        consent_note.setWordWrap(True)                       # перенос вместо обрезки на узкой панели
+        ll.addWidget(consent_note)
         self.conn = QLabel('Соединение не проверялось')
         self.conn.setObjectName('muted')
         self.conn.setWordWrap(True)
@@ -154,6 +161,7 @@ class AICenter(QWidget):
         rl = QVBoxLayout(right)
         head3 = QLabel('ЧАТ · числа берутся только из инструментов Cartalyze (result_id)')
         head3.setObjectName('panelhead')
+        head3.setWordWrap(True)
         rl.addWidget(head3)
         self.chat = QTextBrowser()
         self.chat.setOpenExternalLinks(False)
@@ -162,7 +170,6 @@ class AICenter(QWidget):
         self.warn.setObjectName('warn')
         self.warn.setWordWrap(True)
         rl.addWidget(self.warn)
-        row = QHBoxLayout()
         self.input = QLineEdit()
         self.input.setPlaceholderText('Например: «покажи слои», «качество регистрации», «сравни карты»')
         self.input.returnPressed.connect(self.send)
@@ -175,16 +182,15 @@ class AICenter(QWidget):
         self.clear_btn = QPushButton('Очистить')
         self.clear_btn.setToolTip('Очистить чат и сохранённую в проекте историю диалога')
         self.clear_btn.clicked.connect(self.clear_chat)
-        row.addWidget(self.input, 1)
-        row.addWidget(self.send_btn)
-        row.addWidget(self.stop_btn)
-        row.addWidget(self.clear_btn)
-        rl.addLayout(row)
+        rl.addWidget(self.input)
+        rl.addLayout(responsive_row(self.send_btn, self.stop_btn, self.clear_btn))
 
         split = QSplitter()
-        left.setMinimumWidth(300)
-        left.setMaximumWidth(400)
-        split.addWidget(left)
+        left.setMinimumWidth(280)
+        # при 125–200 % на 768 строках колонка профиля выше окна: прокрутка, а не сжатие строк формы
+        self.left_scroll = PageScroll(left)
+        self.left_scroll.setMaximumWidth(400)
+        split.addWidget(self.left_scroll)
         split.addWidget(right)
         split.setStretchFactor(1, 1)
         lay = QVBoxLayout(self)
