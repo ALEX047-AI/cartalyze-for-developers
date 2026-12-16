@@ -30,6 +30,11 @@ def main(argv: list[str] | None = None) -> int:
         if sys.stdout is not None:
             print(text)
         return code
+    try:                                   # масштаб интерфейса — до создания QApplication
+        from ..settings import apply_ui_scale_env
+        apply_ui_scale_env()
+    except Exception:  # noqa: BLE001 — настройка масштаба не должна мешать запуску
+        pass
     from PySide6.QtWidgets import QApplication
 
     from ..appcore import install_exception_hooks, setup_logging
@@ -53,6 +58,8 @@ def main(argv: list[str] | None = None) -> int:
         projects = [a for a in args if a.lower().endswith('.czproj')]
         if projects:
             window.open_project(projects[0])
+        else:
+            window.check_recovery()          # несохранённая работа после сбоя (автосохранения)
     code = app.exec()
     setup_logging().info('Завершение работы, код %s', code)
     return code

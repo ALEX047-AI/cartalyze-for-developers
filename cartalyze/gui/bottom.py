@@ -128,18 +128,135 @@ class MessagesTab(QListWidget):
         self.scrollToBottom()
 
 
+STATUS_TITLES = {'running': 'выполняется', 'succeeded': 'готово', 'failed': 'ошибка', 'cancelled': 'отменено'}
+
+
 class TasksTab(QTableWidget):
+    """Задачи: все задания приложения (cartalyze.jobs.JobRegistry через шину событий) и запуски этого окна.
+
+    Если реестра/шины ещё нет, вкладка работает как прежде: строки добавляет само окно (start/progress/finish).
+    Событие 'job.updated' может прийти из рабочего потока — оно переносится в GUI-поток сигналом Qt.
+    """
+
+    job_event = Signal(dict)
+
     def __init__(self) -> None:
-        super().__init__(0, 3)
-        self.setHorizontalHeaderLabels(['Задача', 'Ход', 'Состояние'])
+        super().__init__(0, 4)
+        self.setHorizontalHeaderLabels(['Задача', 'Ход', 'Состояние', 'Время'])
         self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
-        self.setColumnWidth(1, 160)
+        self.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.setColumnWidth(1, 140)
         self.verticalHeader().hide()
+        self.verticalHeader().setDefaultSectionSize(24)
         self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setShowGrid(False)
         self.empty = True
+        self._rows: dict[str, int] = {}          # id задания реестра -> строка
+        self._handles: dict[int, object] = {}    # строка -> JobHandle (задания, запущенные этим окном)
+        self._started: dict[int, float] = {}
+        self._pending_row: int | None = None
+        self._token = None
+        self.job_event.connect(self._on_job)
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.customContextMenuRequested.connect(self._context_menu)
+        self.setToolTip('Правый щелчок по выполняющейся задаче — «Отменить задачу»')
+        self.attach()
 
-    def start(self, label: str) -> int:
+    def job_id(self, row: int) -> str | None:
+        for jid, r in self._rows.items():
+            if r == row:
+                return jid
+        return None
+
+    def can_cancel(self, row: int) -> bool:
+        item = self.item(row, 2) if 0 <= row < self.rowCount() else None
+        return item is not None and item.text() == 'выполняется' and (
+            row in self._handles or self.job_id(row) is not None)
+
+    def cancel_row(self, row: int) -> bool:
+        """Отменить задание строки через его JobHandle / JobRegistry (исполнитель видит cancel_token)."""
+        if not self.can_cancel(row):
+            return False
+        h = self._handles.get(row)
+        if h is not None:
+            h.cancel()
+            return True
+        try:
+            from ..jobs import JobRegistry
+            return bool(JobRegistry.instance().cancel(self.job_id(row)))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _context_menu(self, pos) -> None:
+        from PySide6.QtWidgets import QMenu
+        row = self.rowAt(pos.y())
+        m = QMenu(self)
+        act = m.addAction('Отменить задачу', lambda: self.cancel_row(row))
+        act.setEnabled(self.can_cancel(row))
+        m.popup(self.viewport().mapToGlobal(pos))
+
+    # ---- реестр заданий ------------------------------------------------
+    def attach(self) -> bool:
+        """Подписаться на 'job.updated'; False — шины нет (прежнее поведение)."""
+        if self._token is not None:
+            return True
+        try:
+            from ..events import get_bus
+        except ImportError:
+            return False
+        sig = self.job_event
+
+        def deliver(topic=None, job=None, **_kw):
+            if isinstance(job, dict):
+                try:
+                    sig.emit(dict(job))
+                except RuntimeError:            # окно уже уничтожено
+                    pass
+        self._token = get_bus().subscribe('job.updated', deliver)
+        return True
+
+    def detach(self) -> None:
+        if self._token is None:
+            return
+        try:
+            from ..events import get_bus
+            get_bus().unsubscribe(self._token)
+        except ImportError:
+            pass
+        self._token = None
+
+    def registry_available(self) -> bool:
+        try:
+            from ..jobs import JobRegistry  # noqa: F401
+        except ImportError:
+            return False
+        return True
+
+    def _on_job(self, job: dict) -> None:
+        jid = str(job.get('id', ''))
+        if not jid:
+            return
+        row = self._rows.get(jid)
+        if row is None:
+            if self._pending_row is not None:           # событие start() задания этого окна
+                row = self._pending_row
+                self._pending_row = None
+            else:
+                row = self._new_row(str(job.get('name') or jid))
+            self._rows[jid] = row
+        self.item(row, 0).setToolTip(f'{jid} · {job.get("kind", "")}')
+        self._set_progress(row, float(job.get('progress') or 0.0))
+        status = STATUS_TITLES.get(str(job.get('status')), str(job.get('status') or ''))
+        msg = str(job.get('message') or '')
+        self.item(row, 2).setText(status)
+        self.item(row, 2).setToolTip(msg)
+        if job.get('status') != 'running':
+            self._finish_time(row)
+
+    # ---- строки --------------------------------------------------------
+    def _new_row(self, label: str) -> int:
+        import time as _t
         row = self.rowCount()
         self.insertRow(row)
         self.setItem(row, 0, QTableWidgetItem(label))
@@ -148,17 +265,63 @@ class TasksTab(QTableWidget):
         bar.setTextVisible(False)
         self.setCellWidget(row, 1, bar)
         self.setItem(row, 2, QTableWidgetItem('выполняется'))
+        self.setItem(row, 3, QTableWidgetItem(''))
+        self._started[row] = _t.time()
+        self.empty = False
+        self.scrollToBottom()
         return row
 
-    def progress(self, row: int, frac: float) -> None:
+    def _set_progress(self, row: int, frac: float) -> None:
         if 0 <= row < self.rowCount():
             self.cellWidget(row, 1).setValue(int(max(0.0, min(1.0, frac)) * 100))
+
+    def _finish_time(self, row: int) -> None:
+        import time as _t
+        t0 = self._started.get(row)
+        if t0 is not None and self.item(row, 3) is not None:
+            self.item(row, 3).setText(f'{_t.time() - t0:.1f} с')
+
+    def start(self, label: str, kind: str = 'analysis', cancel_token=None) -> int:
+        row = self._new_row(label)
+        if self.registry_available():
+            try:
+                from ..jobs import JobRegistry
+                self._pending_row = row
+                self._handles[row] = JobRegistry.instance().start(label, kind, cancel_token=cancel_token)
+            except Exception:  # noqa: BLE001 — реестр не должен ломать запуск анализа
+                self._handles.pop(row, None)
+            finally:
+                self._pending_row = None
+            h = self._handles.get(row)
+            if h is not None:
+                self._rows.setdefault(str(getattr(h, 'id', '')), row)
+        return row
+
+    def handle(self, row: int):
+        return self._handles.get(row)
+
+    def progress(self, row: int, frac: float, message: str | None = None) -> None:
+        self._set_progress(row, frac)
+        h = self._handles.get(row)
+        if h is not None:
+            try:
+                h.update(frac, message)
+            except Exception:  # noqa: BLE001
+                pass
 
     def finish(self, row: int, status: str) -> None:
         if 0 <= row < self.rowCount():
             if status == 'готово':
                 self.cellWidget(row, 1).setValue(100)
+            h = self._handles.pop(row, None)
+            if h is not None:
+                code = {'готово': 'succeeded', 'отменено': 'cancelled'}.get(status, 'failed')
+                try:
+                    h.finish(ok=code == 'succeeded', message=status, status=code)
+                except Exception:  # noqa: BLE001
+                    pass
             self.item(row, 2).setText(status)
+            self._finish_time(row)
 
 
 class TimelineBar(QWidget):
@@ -355,6 +518,10 @@ class ObjectsTab(QWidget):
 
 
 class BottomPanel(QTabWidget):
+    """«Журнал» (F3): сообщения и задачи, а также сводка результата, области различий и временная шкала."""
+
+    TAB_MESSAGES, TAB_TASKS, TAB_RESULTS, TAB_OBJECTS, TAB_TIMELINE = range(5)
+
     def __init__(self, project: Project) -> None:
         super().__init__()
         self.results = ResultsTab()
@@ -362,8 +529,8 @@ class BottomPanel(QTabWidget):
         self.tasks = TasksTab()
         self.timeline = TimelineTab(project)
         self.objects = ObjectsTab()
-        for w, title in ((self.results, 'Результаты'), (self.objects, 'Объекты'), (self.timeline, 'Временная шкала'),
-                         (self.messages, 'Сообщения'), (self.tasks, 'Задачи')):
+        for w, title in ((self.messages, 'Сообщения'), (self.tasks, 'Задачи'), (self.results, 'Результаты'),
+                         (self.objects, 'Области различий'), (self.timeline, 'Временная шкала')):
             self.addTab(w, title)
         from PySide6.QtWidgets import QSizePolicy
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)   # высота задаётся панелью, не вкладкой

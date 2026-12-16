@@ -1,0 +1,118 @@
+"""Заголовок карты Concept D (строка над каждой картой): эпоха A/B, год, название, CRS, синхронизация, масштаб.
+
+Над картой нет плавающих панелей: масштаб, синхронизация, легенда и прозрачность/шторка — в этой строке.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolButton, QWidget
+
+from .icons import icon
+
+
+def scale_denominator(pixel_size_m: float | None, zoom: float, dpi: float = 96.0) -> int | None:
+    """Знаменатель масштаба 1:N для экрана: N = метров на экранный пиксель / метров на дюйм·dpi."""
+    if not pixel_size_m or pixel_size_m <= 0 or zoom <= 0:
+        return None
+    metres_per_screen_px = pixel_size_m / zoom
+    return int(round(metres_per_screen_px / (0.0254 / dpi)))
+
+
+def format_scale(n: int | None) -> str:
+    if n is None:
+        return ''
+    for step in (1, 5, 10, 50, 100, 500, 1000, 5000):          # «круглые» значения читаются легче
+        if n < step * 20:
+            n = int(round(n / step) * step) or step
+            break
+    else:
+        n = int(round(n / 10000) * 10000)
+    return '1:' + f'{n:,}'.replace(',', ' ')
+
+
+class MapHeader(QWidget):
+    zoom_in = Signal()
+    zoom_out = Signal()
+    fit = Signal()
+    sync_toggled = Signal(bool)
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName('pbar')
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setFixedHeight(30)
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 0, 4, 0)
+        lay.setSpacing(8)
+        self.badge = QLabel('A')
+        self.badge.setObjectName('epA')
+        self.year = QLabel('')
+        self.year.setObjectName('mono')
+        f = self.year.font()
+        f.setBold(True)
+        self.year.setFont(f)
+        self.title = QLabel('')
+        self.title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.title.setMinimumWidth(40)
+        self.crs = QLabel('')
+        self.crs.setObjectName('crs')
+        for w in (self.badge, self.year, self.title, self.crs):
+            lay.addWidget(w)
+        self.extra = QHBoxLayout()                       # легенда / прозрачность / шторка — по режиму
+        self.extra.setSpacing(8)
+        lay.addLayout(self.extra)
+        lay.addStretch(1)
+        self.sync = QToolButton()
+        self.sync.setObjectName('chip')
+        self.sync.setText('Синхронно')
+        self.sync.setCheckable(True)
+        self.sync.setChecked(True)
+        self.sync.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.sync.setToolTip('Синхронный масштаб и центр двух карт')
+        self.sync.toggled.connect(self.sync_toggled)
+        lay.addWidget(self.sync)
+        self.btn_out = self._zb('zout', 'Уменьшить · −', self.zoom_out)
+        self.scale = QLabel('')
+        self.scale.setObjectName('scale')
+        self.scale.setToolTip('Масштаб экрана при 96 dpi; вычисляется только при известной геопривязке')
+        self.btn_in = self._zb('zin', 'Увеличить · +', self.zoom_in)
+        self.btn_fit = self._zb('fit', 'Весь экстент · Home', self.fit)
+        for w in (self.btn_out, self.scale, self.btn_in, self.btn_fit):
+            lay.addWidget(w)
+        self._icon_keys = [(self.btn_out, 'zout'), (self.btn_in, 'zin'), (self.btn_fit, 'fit'), (self.sync, 'link')]
+
+    def _zb(self, key: str, tip: str, signal) -> QToolButton:
+        b = QToolButton()
+        b.setObjectName('zoombtn')
+        b.setToolTip(tip)
+        b.setIconSize(QSize(15, 15))
+        b.clicked.connect(lambda _=False: signal.emit())
+        return b
+
+    def set_theme(self, pal: dict) -> None:
+        for b, key in self._icon_keys:
+            b.setIcon(icon('fit' if key == 'fit' else key, pal['accent'] if b is self.sync else pal['dim'], 15))
+        self.sync.setIconSize(QSize(13, 13))
+
+    def set_epoch(self, letter: str, kind: str) -> None:
+        """kind: 'a' | 'b' | 'r' (результат)."""
+        self.badge.setText(letter)
+        self.badge.setObjectName({'a': 'epA', 'b': 'epB'}.get(kind, 'epR'))
+        self.badge.style().unpolish(self.badge)
+        self.badge.style().polish(self.badge)
+
+    def set_info(self, year: str, title: str, crs: str = '') -> None:
+        self.year.setText(year)
+        self.year.setVisible(bool(year))
+        self.title.setText(title)
+        self.title.setToolTip(title)
+        self.title.setMinimumWidth(min(self.title.fontMetrics().horizontalAdvance(title) + 6, 220))
+        self.crs.setText(crs)
+        self.crs.setVisible(bool(crs))
+
+    def set_scale_text(self, text: str) -> None:
+        self.scale.setText(text)
+        self.scale.setVisible(bool(text))
+
+    def add_extra(self, widget: QWidget) -> None:
+        self.extra.addWidget(widget)

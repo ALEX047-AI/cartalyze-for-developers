@@ -12,9 +12,50 @@ import tempfile
 import time
 from pathlib import Path
 
-PAGES = [('start', None), ('map_side', 0), ('result_overlay', 'overlay'), ('result_changes', 'changes'),
-         ('registration', 'points'), ('3d', 1), ('research', 2), ('objects', 3), ('epochs', 4),
-         ('statistics', 5), ('ai_center', 6), ('batch', 7)]
+# (имя снимка, пространство, режим вида или действие); имена «map_side», «result_*», … сохранены для отчётов 1.x
+PAGES = [('start', None, None), ('data', 'data', 'single'), ('registration', 'reg', 'points'),
+         ('map_side', 'reg', 'side'), ('compare_swipe', 'cmp', 'slider'), ('compare_blink', 'cmp', 'blink'),
+         ('result_overlay', 'cmp', 'overlay'), ('result_changes', 'chg', 'changes'),
+         ('changes_difference', 'chg', 'res:difference'), ('changes_heatmap', 'chg', 'res:heatmap'),
+         ('measure_area', 'data', 'measure'), ('journal', 'chg', 'journal'), ('panels_collapsed', 'cmp', 'collapsed'),
+         ('statistics', 'stat', None), ('statistics_map', 'stat', 'stat_map'), ('3d', '3d', None),
+         ('research', 'res', None), ('objects', 'objects', None), ('epochs', 'epochs', None),
+         ('ai_center', 'ai', None), ('batch', 'batch', None)]
+
+
+def _show(win, ws: str, target: str | None) -> None:
+    """Привести окно в состояние снимка реальными командами интерфейса."""
+    win.left_panel.show()
+    win.right_panel.show()
+    win.log_drawer.hide()
+    win.tool_actions['select'].setChecked(True)
+    win.clear_measurements()
+    if ws == 'stat':
+        win.stat_view_actions['map' if target == 'stat_map' else 'tables'].setChecked(True)
+    win.set_workspace(ws, force=True)
+    if target is None or target == 'stat_map':
+        return
+    if target.startswith('res:'):
+        win.set_view_mode('changes')
+        win.res_mode.setCurrentIndex(win.res_mode.findData(target[4:]))
+    elif target == 'measure':
+        win.set_view_mode('single')
+        win.tool_actions['area'].setChecked(True)
+        for x, y in ((80, 90), (260, 70), (300, 240), (120, 260)):
+            win._ref_clicked(x, y)
+        win._measure_finish()
+        win.tool_actions['measure'].setChecked(True)
+        for x, y in ((60, 330), (330, 320)):
+            win._ref_clicked(x, y)
+    elif target == 'journal':
+        win.set_view_mode('changes')
+        win._toggle_dock(win.log_drawer)
+    elif target == 'collapsed':
+        win.set_view_mode('slider')
+        win.left_panel.hide()
+        win.right_panel.hide()
+    else:
+        win.set_view_mode(target)
 
 
 def _pump(app, seconds: float = 0.3) -> None:
@@ -91,18 +132,15 @@ def capture(out_dir: str | Path, sizes=((1366, 768), (1920, 1080)), themes=('dar
         for w, h in sizes:
             win.resize(w, h)
             _pump(app, 0.2)
-            for page, target in PAGES[1:]:
-                if isinstance(target, str):
-                    win.nav.setCurrentIndex(0)
-                    win.set_view_mode(target)
-                else:
-                    win.nav.setCurrentIndex(target)
-                    if target == 0:
-                        win.set_view_mode('side')
+            for page, ws, target in PAGES[1:]:
+                _show(win, ws, target)
                 _pump(app, 0.35)
                 name = f'{w}x{h}_{theme}_{page}.png'
                 win.grab().save(str(out / name))
                 shots.append({'file': name, 'page': page, 'theme': theme, 'size': [w, h]})
+    win.blink_timer.stop()
+    win.left_panel.show()
+    win.right_panel.show()
     win.nav.setCurrentIndex(0)
     proj.dirty = False
     win.close()
