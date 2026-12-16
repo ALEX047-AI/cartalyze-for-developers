@@ -118,7 +118,7 @@
 | Интерфейс | тема (тёмная/светлая), язык (только русский), масштаб интерфейса (как в системе, 100/125/150 % — применяется при следующем запуске) |
 | Карта и координаты | CRS новых проектов (проверяется; неверная CRS не сохраняется), формат координат (десятичный, ГМС, проекционный) |
 | Вычисления | движок по умолчанию (Native или QGIS/GDAL, если доступен — иначе показывается причина), лимит памяти анализа (0,25–64 ГиБ), блочная обработка крупных растров по умолчанию (Авто/Выкл/Вкл) |
-| Модели CV | честный список методов выделения объектов: цветовая эвристика, связные области маски различий, классы из атрибутов. Обученные нейросетевые модели в поставку не входят |
+| Модели CV | честный список методов выделения объектов: конвейер CV (по умолчанию; классический ML, обученный на синтетике), цветовая эвристика HSV, связные области маски различий, классы из атрибутов. Нейросетевые модели в поставку не входят |
 | Помощник ИИ | подключение OpenAI-совместимого API (унаследованный помощник); профили AI Center настраиваются в самом AI Center |
 | Пути данных | папка проектов (можно изменить), данные программы, автосохранение, кэш, журнал; «Открыть папку» |
 | О программе | версия, версии библиотек, «Сторонние компоненты и лицензии», «Экспорт диагностики…» (см. [DIAGNOSTICS.md](DIAGNOSTICS.md)) |
@@ -132,7 +132,8 @@ cartalyze-cli info --project P.czproj
 cartalyze-cli engines
 cartalyze-cli analyze --project P.czproj [--method robust] [--threshold 20]
                       [--export FILE [--format png|jpeg|geotiff|geojson|csv|json|html|difference|heatmap]]
-cartalyze-cli batch --pairs pairs.json --output DIR [--method M]
+cartalyze-cli batch --pairs pairs.json --output DIR [--method M] [--registration manual|orb|sift] [--params JSON]
+cartalyze-cli run --manifest manifest.json
 cartalyze-cli replay --manifest manifest.json
 cartalyze-cli manifest-create --output manifest.json (--synthetic CASE | --reference R --moving M [--truth T] [--domain D])
                       [--points points.json] [--methods a,b] [--params JSON] [--tolerances JSON]
@@ -142,7 +143,7 @@ cartalyze-cli research --experiment stress|benchmark|interpolation|adaptive|phot
 cartalyze-cli reproject --input IN.tif --output OUT.tif --dst-crs EPSG:4326 [--resolution R]
 ```
 
-Коды выхода: 0 — успех; 1 — ошибка выполнения (в `batch` — есть упавшие или отменённые пары); 2 — неверные аргументы; 3 — `replay` вышел за допуски; 4 — функция недоступна в этой среде (ошибка импорта модуля). Вывод — JSON. `analyze` сохраняет запуск в историю проекта (с `.bak`); без `--format` формат определяется по расширению `--export`, форматы `difference` и `heatmap` задаются только через `--format`. `analyze` использует параметры проекта и лимит памяти по умолчанию (4 ГиБ). `research --project` сохраняет результат в проект.
+Коды выхода: 0 — успех; 1 — ошибка выполнения (в `batch` — есть упавшие или отменённые пары); 2 — неверные аргументы; 3 — `replay` вышел за допуски; 4 — функция недоступна в этой среде (ошибка импорта модуля). Вывод — JSON. `analyze` сохраняет запуск в историю проекта (с `.bak`); без `--format` формат определяется по расширению `--export`, форматы `difference` и `heatmap` задаются только через `--format`. `analyze` использует параметры проекта и лимит памяти по умолчанию (4 ГиБ), исключает NoData (если `use_nodata`) и в режиме регистрации `saved` применяет сохранённое в проекте преобразование — так же, как окно программы. `run` выполняет manifest (все методы × повторы) и сохраняет запуск; `replay` повторяет его и сравнивает с сохранённым. `cartalyze-cli --help` — список подкоманд. `research --project` сохраняет результат в проект.
 
 Формат `pairs.json`:
 
