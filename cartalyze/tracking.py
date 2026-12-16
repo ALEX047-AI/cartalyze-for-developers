@@ -54,7 +54,13 @@ def _match_pair(a_objs, b_objs, iou_threshold, max_distance, tol, area_tolerance
                 iou = inter / ga.union(gb).area
                 cover = inter / min(ga.area, gb.area) if min(ga.area, gb.area) > 0 else 0.0
                 if iou >= iou_threshold or cover >= 0.5:
-                    edges[(a['id'], b['id'])] = {'kind': 'overlap', 'iou': iou, 'cover': cover}
+                    # допуск регистрации (буфер) нужен только для поиска кандидатов; сходство формы для
+                    # классификации считается по исходным геометриям — иначе буфер занижает IoU тонких объектов
+                    # (дорог) и неизменный объект попадает в geometry_changed (найдено независимой проверкой CT-23)
+                    ra = a['geom']
+                    raw_inter = ra.intersection(gb).area if ra.intersects(gb) else 0.0
+                    raw_iou = raw_inter / ra.union(gb).area if raw_inter > 0 else 0.0
+                    edges[(a['id'], b['id'])] = {'kind': 'overlap', 'iou': iou, 'cover': cover, 'shape_iou': raw_iou}
                     continue
             dist = a['geom'].centroid.distance(gb.centroid)
             if dist <= max_distance + tol:
@@ -96,10 +102,10 @@ def _match_pair(a_objs, b_objs, iou_threshold, max_distance, tol, area_tolerance
                 etype, conf = 'moved', max(0.1, 1.0 - e['distance'] / (max_distance + tol + 1e-9)) * 0.7
             elif abs(rel) > area_tolerance:
                 etype, conf = 'area_changed', e['iou']
-            elif e['iou'] < 0.8:
-                etype, conf = 'geometry_changed', e['iou']
+            elif e.get('shape_iou', e['iou']) < 0.8:
+                etype, conf = 'geometry_changed', e.get('shape_iou', e['iou'])
             else:
-                etype, conf = 'unchanged', e['iou']
+                etype, conf = 'unchanged', e.get('shape_iou', e['iou'])
             events.append({'type': etype, 'a': aa, 'b': bb, 'class': cls, 'confidence': round(float(conf), 4),
                            'area_a': ga.area, 'area_b': gb.area, 'area_change_rel': round(rel, 4)})
             links.append({'a': aa[0], 'b': bb[0], 'confidence': round(float(conf), 4), 'manual': False})
