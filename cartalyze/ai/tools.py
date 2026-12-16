@@ -221,14 +221,16 @@ def _t_detect_objects(ctx, a, cancel):
     if layer is None:
         raise ToolError('Укажите layer_id или назначьте слой reference')
     cancel.check()
+    from ..semantics import METHOD_DESCRIPTIONS, resolve_method
+    method = resolve_method(a.get('method'))
     objs = detect_objects(to_rgb_u8(_raster(ctx, layer.id)), classes=a.get('classes'),
-                          min_pixels=a.get('min_pixels', 20))
+                          min_pixels=a.get('min_pixels', 20), method=method)
     counts: dict[str, int] = {}
     for o in objs:
         counts[str(o.get('class'))] = counts.get(str(o.get('class')), 0) + 1
     return {'layer_id': layer.id, 'count': len(objs), 'by_class': counts,
             'objects': [{k: v for k, v in o.items() if k not in ('mask', 'contour', 'geometry')} for o in objs[:30]],
-            'method_note': 'Эвристическое цветовое распознавание (не обученная модель); проверьте вручную'}
+            'method': method, 'method_note': METHOD_DESCRIPTIONS[method] + ' Проверьте результат вручную.'}
 
 
 def _t_roi_statistics(ctx, a, cancel):
@@ -331,7 +333,8 @@ def build_tools() -> dict[str, Tool]:
         Tool('detect_objects', 'Распознавание объектов (здания, дороги, вода, лес) на растре.',
              _obj({'layer_id': LAYER_ID,
                    'classes': {'type': 'array'},
-                   'min_pixels': {'type': 'integer', 'minimum': 1, 'maximum': 1_000_000}}),
+                   'min_pixels': {'type': 'integer', 'minimum': 1, 'maximum': 1_000_000},
+                   'method': {'type': 'string', 'enum': ['pipeline', 'classic']}}),
              _t_detect_objects, 'compute', 'array'),
         Tool('roi_statistics', 'Статистика маски изменений последнего анализа в ROI или по всей области.',
              _obj({'roi_id': {'type': 'integer', 'minimum': 1, 'maximum': 1_000_000}}), _t_roi_statistics, 'compute'),

@@ -21,7 +21,8 @@ if Path('docs/AI_ASSISTANT.md').is_file():
 # 2.0: вторая точка входа — консольная cartalyze-cli.exe (selftest, demo, analyze, batch, replay).
 a = Analysis(['run_cartalyze.py', 'run_cli.py'], pathex=['.'], binaries=[], datas=DATAS,
              hiddenimports=['cartalyze.cli', 'cartalyze.batch', 'cartalyze.manifest', 'keyring.backends.Windows',
-                            'cartalyze.reconstruction', 'cartalyze.events', 'cartalyze.jobs', 'cartalyze.settings',
+                            'cartalyze.reconstruction', 'cartalyze.cv_classify', 'cartalyze.cv_segment',
+                            'cartalyze.cv_features', 'cartalyze.cv_model_data', 'cartalyze.events', 'cartalyze.jobs', 'cartalyze.settings',
                             'cartalyze.registration2', 'cartalyze.gui.dialogs2', 'cartalyze.gui.changes_panel',
                             'cartalyze.gui.measure_panel', 'cartalyze.gui.shell', 'cartalyze.gui.mapheader'],
              hookspath=[], runtime_hooks=[],
