@@ -133,6 +133,11 @@ class SettingsDialogTests(unittest.TestCase):
         dlg = SettingsDialog(self.s)
         kinds = [dlg.models_table.item(r, 2).text() for r in range(dlg.models_table.rowCount())]
         self.assertTrue(any('не обученная модель' in k for k in kinds))
+        from cartalyze.semantics import METHODS
+        names = [dlg.models_table.item(r, 0).text() for r in range(dlg.models_table.rowCount())]
+        for key in METHODS:                              # одна строка на каждый метод распознавания ядра
+            self.assertEqual(sum(f'({key})' in n for n in names), 1, key)
+        self.assertFalse(any('Цветовая сегментация' in n for n in names))
         out = dlg.export_diagnostics(Path(self.tmp.name) / 'diag.json', check_qgis=False)
         data = json.loads(out.read_text(encoding='utf-8'))
         self.assertIn('cartalyze', data)

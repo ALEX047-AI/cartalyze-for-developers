@@ -314,3 +314,7 @@ class ChangesPanel(QWidget):
         ok = self.current_index() >= 0 and self.project is not None
         for b in (*self.status_buttons.values(), self.reset_btn, self.zoom_btn):
             b.setEnabled(ok)
+            if not ok:
+                b.setToolTip('Выберите область изменений в таблице')
+            elif b.toolTip() == 'Выберите область изменений в таблице':
+                b.setToolTip('')

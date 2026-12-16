@@ -78,7 +78,9 @@ class ShellTests(unittest.TestCase):
         for key, page in pages.items():
             w.stat_view_actions['tables'].setChecked(True)
             w.set_workspace(key)
-            self.assertIs(w.tabs.currentWidget(), page, key)
+            cur = w.tabs.currentWidget()
+            # AI Center показан в прокручиваемой обёртке (PageScroll), чтобы при 125 % на 1366×768 ничего не обрезалось
+            self.assertIs(cur.widget() if key == 'ai' else cur, page, key)
             self.assertEqual(w.header.current(), key)
         for key in ('objects', 'ai', 'batch'):
             w.set_workspace(key)

@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..project import Project, ProjectError, parse_date
+from .layouts import enable_header_tips
 
 VECTOR_SAVE_FORMATS = {'geojson': ('GeoJSON', '.geojson'), 'shp': ('Shapefile (SHP)', '.shp'),
                        'gpkg': ('GeoPackage', '.gpkg'), 'kml': ('KML', '.kml'), 'csv': ('CSV (WKT)', '.csv')}
@@ -377,8 +378,10 @@ class ImportDialog(QDialog):
         self._update_summary()
         if files:
             self.add_files(files)
+        enable_header_tips(self)          # полный текст заголовков столбцов — в подсказке
 
     # ---- файлы ----------------------------------------------------------------------------------
+
     def _browse(self) -> None:
         files, _ = QFileDialog.getOpenFileNames(
             self, 'Добавить файлы', '',
@@ -736,7 +739,9 @@ class HistoryDialog(QDialog):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.verticalHeader().setVisible(False)
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        # по содержимому (идентификатор, дата, пара слоёв видны целиком), остаток — последнему столбцу
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setStretchLastSection(True)
         self.details = QTextBrowser()
         self.diff = QTableWidget(0, 5)
         self.diff.setHorizontalHeaderLabels(['Раздел', 'Параметр / метрика', 'Предыдущий', 'Текущий', 'Разница'])
@@ -805,8 +810,10 @@ class HistoryDialog(QDialog):
         self.table.itemSelectionChanged.connect(self._selected)
         self.refresh()
         self.refresh_undo()
+        enable_header_tips(self)          # полный текст заголовков столбцов — в подсказке
 
     # ---- данные ---------------------------------------------------------------------------------
+
     def _row_texts(self, rec) -> list[str]:
         st = rec.statistics or {}
         frac = st.get('changed_fraction_of_overlap')
@@ -1316,6 +1323,8 @@ class ExportDialog(QDialog):
         self.items_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self._keys: list[str] = []
         self._build_items()
+        # столбец «Формат» — по ширине самого длинного списка форматов (иначе 59 пикс. и «Изобра…» без подсказки)
+        self.items_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
 
         self.area = QComboBox()
         self.area.addItem('Весь лист', 'whole')
@@ -1417,8 +1426,10 @@ class ExportDialog(QDialog):
         self.prefix.textChanged.connect(self.update_planned)
         self.folder.textChanged.connect(self.update_planned)
         self.update_planned()
+        enable_header_tips(self)          # полный текст заголовков столбцов — в подсказке
 
     # ---- элементы -------------------------------------------------------------------------------
+
     def _primary_source(self):
         if self.current_result is not None:
             return 'current'
@@ -1458,6 +1469,9 @@ class ExportDialog(QDialog):
             combo.addItem(label, fmt)
         combo.setEnabled(not reason and len(formats) > 0)
         combo.currentIndexChanged.connect(self.update_planned)
+        # полное название формата — в подсказке (на 125–200 % длинные названия могут не помещаться в столбец)
+        combo.setToolTip(combo.currentText())
+        combo.currentTextChanged.connect(combo.setToolTip)
         self.items_table.setCellWidget(r, 2, combo)
         self.items_table.setItem(r, 3, _ro(reason or note))
         if reason:

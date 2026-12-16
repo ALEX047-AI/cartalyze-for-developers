@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import numpy as np
@@ -25,7 +26,9 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QMessageBox,
+    QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSlider,
     QSpinBox,
     QSplitter,
@@ -37,9 +40,12 @@ from PySide6.QtWidgets import (
 
 from ..io_raster import RasterData, to_rgb_u8
 from ..project import Project, ProjectError, parse_date
+from .layouts import PageScroll, ResponsiveRow, adaptive_form, enable_header_tips, responsive_row, set_available
 from .workers import TaskThread
 
 CLASS_TITLES = {'building': 'Здания', 'road': 'Дороги', 'water': 'Вода', 'forest': 'Лес'}
+# короткие названия методов распознавания (ключи — semantics.METHODS)
+METHOD_TITLES = {'cv-pipeline': 'Конвейер CV', 'heuristic-color': 'Эвристика HSV'}
 CLASS_COLORS = {'building': (219, 98, 104), 'road': (229, 173, 84), 'water': (91, 143, 214), 'forest': (99, 184, 122)}
 EDIT_TITLES = {'change_class': 'смена класса', 'edit_geometry': 'правка геометрии', 'add': 'добавление',
                'delete': 'удаление', 'accept': 'принят', 'reject': 'отклонён', 'merge': 'слияние', 'split': 'разделение'}
@@ -63,6 +69,7 @@ def rgb_to_pixmap(rgb: np.ndarray) -> QPixmap:
 def _head(text: str) -> QLabel:
     lab = QLabel(text.upper())
     lab.setObjectName('panelhead')
+    lab.setWordWrap(True)          # длинный заголовок раздела переносится, а не раздвигает узкую страницу
     return lab
 
 
@@ -79,7 +86,10 @@ def _table(columns: list[str]) -> QTableWidget:
     t.verticalHeader().hide()
     t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+    # столбцы по содержимому, остаток ширины — последнему; не помещается — горизонтальная прокрутка
+    # (а не «20.…» без подсказки при 125–200 % и узком окне)
+    t.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+    t.horizontalHeader().setStretchLastSection(True)
     return t
 
 
@@ -89,7 +99,9 @@ def _fill(t: QTableWidget, rows: list[list]) -> None:
         for c, v in enumerate(row):
             if isinstance(v, float):
                 v = f'{v:.4g}'
-            t.setItem(r, c, QTableWidgetItem('—' if v is None else str(v)))
+            item = QTableWidgetItem('—' if v is None else str(v))
+            item.setToolTip(item.text())             # полный текст, если столбец всё же сузили вручную
+            t.setItem(r, c, item)
 
 
 class ImagePane(QLabel):
@@ -194,7 +206,7 @@ class LineChart(QWidget):
 
 # ------------------------------------------------------------------------------------------------
 class ObjectsStudio(QWidget):
-    """Семантика и редактор разметки: эвристическое распознавание, правки отдельно от предсказания."""
+    """Семантика и редактор разметки: распознавание объектов (конвейер CV или эвристика), правки отдельно."""
 
     log = Signal(str, str)
     changed = Signal()
@@ -209,8 +221,16 @@ class ObjectsStudio(QWidget):
         ll = QVBoxLayout(left)
         ll.addWidget(_head('Распознавание объектов'))
         self.layer = QComboBox()
-        form = QFormLayout()
+        from ..semantics import DEFAULT_METHOD, METHOD_DESCRIPTIONS, METHODS
+        self.method = QComboBox()
+        for key in METHODS:
+            self.method.addItem(METHOD_TITLES.get(key, key), key)
+            self.method.setItemData(self.method.count() - 1, METHODS[key], Qt.ItemDataRole.ToolTipRole)
+        self.method.setCurrentIndex(max(0, self.method.findData(DEFAULT_METHOD)))
+        self._method_desc = METHOD_DESCRIPTIONS
+        form = adaptive_form()
         form.addRow('Растровый слой', self.layer)
+        form.addRow('Метод', self.method)
         self.class_boxes = {}
         for k, t in CLASS_TITLES.items():
             cb = QCheckBox(t)
@@ -228,12 +248,26 @@ class ObjectsStudio(QWidget):
         form.addRow('Мин. confidence', self.conf)
         form.addRow('Мин. площадь, пикс.', self.min_px)
         ll.addLayout(form)
-        self.run_btn = QPushButton('Распознать (эвристика)')
+        self.run_btn = QPushButton('Распознать')
         self.run_btn.setProperty('primary', True)
         self.run_btn.clicked.connect(self.run)
-        ll.addWidget(self.run_btn)
-        from ..semantics import METHOD_DESCRIPTION
-        ll.addWidget(_muted('Метод — ' + METHOD_DESCRIPTION[0].lower() + METHOD_DESCRIPTION[1:]))
+        self.cancel_btn = QPushButton('Отмена')
+        self.cancel_btn.clicked.connect(self.cancel)
+        set_available(self.cancel_btn, False, 'Распознавание не выполняется')
+        ll.addLayout(_row(self.run_btn, self.cancel_btn))
+        # крупный лист обрабатывается минутами: индикатор занятости и время, ядро не сообщает долю выполнения
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setTextVisible(False)
+        self.progress.hide()
+        ll.addWidget(self.progress)
+        self._busy_timer = QTimer(self)
+        self._busy_timer.setInterval(1000)
+        self._busy_timer.timeout.connect(self._tick)
+        self.method_note = _muted('')
+        ll.addWidget(self.method_note)
+        self.method.currentIndexChanged.connect(self._method_changed)
+        self._method_changed()
         self.accuracy = _muted('Точность не измерена: выполните распознавание.')
         self.accuracy.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         ll.addWidget(self.accuracy)
@@ -287,8 +321,9 @@ class ObjectsStudio(QWidget):
         right.addWidget(box)
         split = QSplitter()
         left.setMinimumWidth(270)
-        left.setMaximumWidth(360)
-        split.addWidget(left)
+        self.left_scroll = PageScroll(left)          # при 125–200 % и 768 строках — прокрутка, а не наложение
+        self.left_scroll.setMaximumWidth(380)
+        split.addWidget(self.left_scroll)
         split.addWidget(right)
         split.setStretchFactor(1, 1)
         lay = QVBoxLayout(self)
@@ -337,27 +372,65 @@ class ObjectsStudio(QWidget):
         if self.rgb is None:
             QMessageBox.information(self, 'Объекты', 'Выберите растровый слой.')
             return
-        rgb, minpx = self.rgb, self.min_px.value()
+        rgb, minpx, method = self.rgb, self.min_px.value(), self.method.currentData()
 
         def job(token, progress):
             from ..semantics import detect_objects
-            progress(0.1, 'Распознавание')
-            return detect_objects(rgb, None, minpx)
+            progress(0.0, 'Распознавание')
+            return detect_objects(rgb, None, minpx, method=method)
         self.thread = TaskThread(job, self)
         self.thread.succeeded.connect(self._done)
-        self.thread.failed.connect(lambda m: (self.status.setText(f'Ошибка: {m}'), self.run_btn.setEnabled(True)))
-        self.thread.cancelled.connect(lambda: self.run_btn.setEnabled(True))
-        self.run_btn.setEnabled(False)
-        self.status.setText('Распознавание выполняется…')
+        self.thread.failed.connect(lambda m: self._ended(f'Ошибка: {m}'))
+        self.thread.cancelled.connect(lambda: self._ended('Распознавание отменено, результат отброшен.'))
+        self._running_method = method
+        self._started = time.monotonic()
+        self._set_running(True)
+        self.status.setText(f'Распознавание выполняется: {self.method.currentText()}…')
+        self.log.emit('info', f'Распознавание запущено: {self.method.currentText()}, '
+                              f'{rgb.shape[1]}×{rgb.shape[0]} пикс.')
         self.thread.start()
+
+    def cancel(self) -> None:
+        if self.thread is not None and self.thread.isRunning():
+            self.thread.cancel()
+            self.status.setText('Отмена: результат текущего распознавания будет отброшен…')
+
+    def _method_changed(self) -> None:
+        key = self.method.currentData()
+        desc = self._method_desc.get(key, '')
+        self.method_note.setText(('Метод — ' + desc[0].lower() + desc[1:]) if desc else '')
+        self.method.setToolTip(desc)
+
+    def _tick(self) -> None:
+        sec = int(time.monotonic() - getattr(self, '_started', time.monotonic()))
+        self.status.setText(f'Распознавание выполняется: {self.method.itemText(self.method.findData(self._running_method))}'
+                            f' · {sec // 60}:{sec % 60:02d}')
+
+    def _set_running(self, running: bool) -> None:
+        set_available(self.run_btn, not running, 'Распознавание уже выполняется')
+        set_available(self.cancel_btn, running, 'Распознавание не выполняется')
+        self.method.setEnabled(not running)
+        self.progress.setVisible(running)
+        if running:
+            self._busy_timer.start()
+        else:
+            self._busy_timer.stop()
+
+    def _ended(self, text: str) -> None:
+        self._set_running(False)
+        self.status.setText(text)
 
     def _done(self, objects: list) -> None:
         from ..editing import AnnotationEditor
-        self.run_btn.setEnabled(True)
-        self.editor = AnnotationEditor(objects, source='heuristic-color', layer_id=None)
+        from ..semantics import METHODS
+        self._set_running(False)
+        method = (objects[0].get('method') if objects else None) or getattr(self, '_running_method', '')
+        title = METHOD_TITLES.get(method, method)
+        self.editor = AnnotationEditor(objects, source=method, layer_id=None)
         self._persist()
-        self.status.setText(f'Найдено объектов: {len(objects)} (эвристика). Правки хранятся отдельно.')
-        self.log.emit('info', f'Распознавание (эвристика): объектов {len(objects)}')
+        self.status.setText(f'Найдено объектов: {len(objects)} ({title}). Правки хранятся отдельно.')
+        self.status.setToolTip(METHODS.get(method, ''))
+        self.log.emit('info', f'Распознавание ({title}): объектов {len(objects)}')
         self.refresh_table()
         self.update_accuracy()
 
@@ -506,10 +579,13 @@ class ObjectsStudio(QWidget):
             self.refresh_table()
 
     def _sync_buttons(self) -> None:
-        self.b_undo.setEnabled(bool(self.editor and self.editor.can_undo))
-        self.b_redo.setEnabled(bool(self.editor and self.editor.can_redo))
+        no_ed = 'Сначала выполните распознавание объектов'
+        set_available(self.b_undo, bool(self.editor and self.editor.can_undo),
+                      no_ed if self.editor is None else 'Нет правок для отмены')
+        set_available(self.b_redo, bool(self.editor and self.editor.can_redo),
+                      no_ed if self.editor is None else 'Нет отменённых правок')
         for b in (self.b_merge, self.b_split_parts, self.b_split_half):
-            b.setEnabled(self.editor is not None)
+            set_available(b, self.editor is not None, no_ed)
 
     def export(self, which: str) -> None:
         if self.editor is None:
@@ -544,15 +620,21 @@ class ObjectsStudio(QWidget):
                 col = (128, 128, 128)
             cv2.polylines(img, rings, True, (0, 255, 255) if str(o['id']) in sel else col,
                           3 if str(o['id']) in sel else 2)
+            cl = o.get('centerline')                 # осевые линии дорог (cv-pipeline) — тонкой белой линией
+            if isinstance(cl, dict) and o.get('status') != 'rejected':
+                try:
+                    lines = [cl['coordinates']] if cl['type'] == 'LineString' else cl['coordinates']
+                    pts = [np.round(np.array(ln)).astype(np.int32) for ln in lines if len(ln) >= 2]
+                except (KeyError, TypeError, ValueError):
+                    pts = []
+                if pts:
+                    cv2.polylines(img, pts, False, (255, 255, 255), 1)
         self.preview.set_rgb(img)
 
 
-def _row(*widgets) -> QHBoxLayout:
-    r = QHBoxLayout()
-    r.setContentsMargins(0, 0, 0, 0)
-    for w in widgets:
-        r.addWidget(w)
-    return r
+def _row(*widgets) -> ResponsiveRow:
+    """Ряд кнопок с переносом при нехватке ширины (масштаб 125–200 %)."""
+    return responsive_row(*widgets)
 
 
 # ------------------------------------------------------------------------------------------------
@@ -579,7 +661,7 @@ class EpochsStudio(QWidget):
         self.table.itemSelectionChanged.connect(self._show_selected)
         ll.addWidget(self.table, 1)
         self.a, self.b = QComboBox(), QComboBox()
-        form = QFormLayout()
+        form = adaptive_form()
         form.addRow('Эпоха A', self.a)
         form.addRow('Эпоха B', self.b)
         ll.addLayout(form)
@@ -599,7 +681,7 @@ class EpochsStudio(QWidget):
         self.dist = QDoubleSpinBox()
         self.dist.setRange(0, 1e6)
         self.dist.setValue(30.0)
-        f2 = QFormLayout()
+        f2 = adaptive_form()
         f2.addRow('Порог IoU', self.iou)
         f2.addRow('Макс. смещение (ед. CRS)', self.dist)
         ll.addLayout(f2)
@@ -607,7 +689,8 @@ class EpochsStudio(QWidget):
         self.track_btn.setProperty('primary', True)
         self.track_btn.clicked.connect(self.track)
         ll.addWidget(self.track_btn)
-        self.confirm_btn = QPushButton('Подтвердить выбранную неоднозначную связь')
+        self.confirm_btn = QPushButton('Подтвердить связь')
+        self.confirm_btn.setToolTip('Подтвердить выбранную в таблице событий неоднозначную связь объектов')
         self.confirm_btn.clicked.connect(self.confirm)
         ll.addWidget(self.confirm_btn)
         self.fc_btn = QPushButton('Прогноз площади (эксперимент.)')
@@ -621,11 +704,11 @@ class EpochsStudio(QWidget):
         self.recon_btn.clicked.connect(self.reconstruct_clicked)
         ll.addLayout(_row(QLabel('Год'), self.recon_year, self.recon_btn))
         self.recon_save = QPushButton('Сохранить слоем…')
-        self.recon_save.setEnabled(False)
+        set_available(self.recon_save, False, 'Сначала выполните реконструкцию на выбранный год')
         self.recon_save.clicked.connect(self.save_reconstruction_clicked)
         ll.addWidget(self.recon_save)
         self.status = _muted('Источники объектов: векторные слои с датой (атрибут class). '
-                             'Без векторов объекты выделяются эвристикой из растров эпох.')
+                             'Без векторов объекты выделяются распознаванием из растров эпох (метод по умолчанию — конвейер CV).')
         ll.addWidget(self.status)
         right = QSplitter(Qt.Orientation.Vertical)
         self.preview = ImagePane('Выберите растровую эпоху')
@@ -656,8 +739,9 @@ class EpochsStudio(QWidget):
         self.recon_thread: TaskThread | None = None
         split = QSplitter()
         left.setMinimumWidth(280)
-        left.setMaximumWidth(380)
-        split.addWidget(left)
+        self.left_scroll = PageScroll(left)          # при 125–200 % и 768 строках — прокрутка, а не наложение
+        self.left_scroll.setMaximumWidth(400)
+        split.addWidget(self.left_scroll)
         split.addWidget(right)
         split.setStretchFactor(1, 1)
         lay = QVBoxLayout(self)
@@ -668,7 +752,7 @@ class EpochsStudio(QWidget):
         self.project = project
         self.result = None
         self.recon = None
-        self.recon_save.setEnabled(False)
+        set_available(self.recon_save, False, 'Сначала выполните реконструкцию на выбранный год')
         _fill(self.recon_table, [])
         self.recon_info.setText('Реконструкция не выполнялась.')
         self.refresh()
@@ -923,7 +1007,7 @@ class EpochsStudio(QWidget):
                                 f'основание: {basis or "—"}. Метод: {recon.get("method", "—")}. '
                                 'Доверие — эвристическая оценка, не калиброванная вероятность.'
                                 + (f' — внимание: {warn}' if warn else ''))
-        self.recon_save.setEnabled(bool(rows))
+        set_available(self.recon_save, bool(rows), 'Реконструкция не дала объектов на этот год')
         self.out_tabs.setCurrentIndex(1)
 
     def reconstruct_clicked(self) -> None:
@@ -1000,6 +1084,8 @@ class StatCard(QWidget):
     def __init__(self, title: str, values: list[tuple[str, str]], note: str = '') -> None:
         super().__init__()
         self.setObjectName('card')
+        self.setMinimumWidth(180)
+        self.setMaximumWidth(300)
         self.values = dict(values)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 6, 8, 6)
@@ -1030,9 +1116,13 @@ class StatsStudio(QWidget):
         self.rows: list[dict] = []
         self.cards: list[dict] = []
         self.class_rows: list[dict] = []
-        lay = QVBoxLayout(self)
+        body = QWidget()
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(PageScroll(body))          # нехватка высоты (125–200 %) — прокрутка, а не наложение
+        lay = QVBoxLayout(body)
         lay.setContentsMargins(8, 8, 8, 8)
-        top = QHBoxLayout()
+        top = ResponsiveRow()
         self.calc = QPushButton('Рассчитать статистику')
         self.calc.setProperty('primary', True)
         self.calc.clicked.connect(self.compute)
@@ -1045,13 +1135,22 @@ class StatsStudio(QWidget):
         b_csv, b_gj = QPushButton('Экспорт CSV…'), QPushButton('Экспорт GeoJSON центроидов…')
         b_csv.clicked.connect(self.export_csv)
         b_gj.clicked.connect(self.export_geojson)
-        for w in (self.calc, QLabel('DBSCAN eps, пикс.'), self.eps, QLabel('min_samples'), self.mins, b_csv, b_gj):
-            top.addWidget(w)
-        top.addStretch(1)
+        top.addWidget(self.calc)
+        for cap, field in (('DBSCAN eps, пикс.', self.eps), ('min_samples', self.mins)):
+            pair = QWidget()                        # подпись и поле переносятся вместе
+            pl = QHBoxLayout(pair)
+            pl.setContentsMargins(0, 0, 0, 0)
+            pl.addWidget(QLabel(cap))
+            pl.addWidget(field)
+            pair.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+            top.addWidget(pair)
+        for b in (b_csv, b_gj):
+            b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            top.addWidget(b)
+        self.calc.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         lay.addLayout(top)
         lay.addWidget(_head('Области интереса'))
-        self.cards_box = QHBoxLayout()
-        self.cards_box.setContentsMargins(0, 0, 0, 0)
+        self.cards_box = ResponsiveRow()           # карточки ОИ переносятся на следующую строку
         cards_w = QWidget()
         cards_w.setLayout(self.cards_box)
         lay.addWidget(cards_w)
@@ -1147,6 +1246,7 @@ class StatsStudio(QWidget):
         while self.cards_box.count():
             item = self.cards_box.takeAt(0)
             if item.widget() is not None:
+                item.widget().hide()                # не рисуется до фактического удаления
                 item.widget().deleteLater()
         self.cards = self.roi_cards()
         if not self.cards:
@@ -1160,7 +1260,6 @@ class StatsStudio(QWidget):
             note = '' if c['built_share'] is not None else 'Доля застройки — после распознавания объектов на эталоне.'
             self.cards_box.addWidget(StatCard(c['name'], [('Площадь', area), ('Периметр', perim),
                                                           ('Доля застройки', built)], note))
-        self.cards_box.addStretch(1)
 
     # ---- структура классов A/B -------------------------------------------------
     def class_structure(self) -> tuple[list[dict], str]:
@@ -1310,7 +1409,7 @@ class BatchStudio(QWidget):
         self.batch = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
-        top = QHBoxLayout()
+        top = ResponsiveRow()                      # при нехватке ширины кнопки переносятся
         b_add, b_run, b_cancel, b_retry, b_clear = (QPushButton('Добавить пару…'), QPushButton('Запустить пакет'),
                                                     QPushButton('Отменить'), QPushButton('Повторить ошибки'),
                                                     QPushButton('Очистить'))
@@ -1324,9 +1423,15 @@ class BatchStudio(QWidget):
         from ..analysis import METHODS
         for m in METHODS:
             self.method.addItem(m, m)
-        for w in (b_add, QLabel('Метод'), self.method, b_run, b_cancel, b_retry, b_clear):
+        pair = QWidget()
+        pl = QHBoxLayout(pair)
+        pl.setContentsMargins(0, 0, 0, 0)
+        pl.addWidget(QLabel('Метод'))
+        pl.addWidget(self.method)
+        for w in (b_add, pair, b_run, b_cancel, b_retry, b_clear):
+            w.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
             top.addWidget(w)
-        top.addStretch(1)
+        self.b_run, self.b_cancel, self.b_retry, self.b_clear = b_run, b_cancel, b_retry, b_clear
         lay.addLayout(top)
         self.table = _table(['Имя', 'Эталон', 'Совмещаемая', 'Состояние', 'Прогресс', 'Ошибка'])
         lay.addWidget(self.table, 1)
@@ -1337,6 +1442,20 @@ class BatchStudio(QWidget):
         self.timer.setInterval(300)
         self.timer.timeout.connect(self._poll)
         self.out_dir: Path | None = None
+        self._sync_buttons()
+
+    def _sync_buttons(self) -> None:
+        """Нет фиктивных кнопок: недоступное действие отключено, причина — в подсказке."""
+        running = self.batch is not None and self.timer.isActive()
+        failed = self.batch is not None and any(it.state == 'failed' for it in self.batch.items)
+        for b, on, why in ((self.b_run, bool(self.pairs) and not running,
+                            'Добавьте хотя бы одну пару карт' if not self.pairs else 'Пакет уже выполняется'),
+                           (self.b_cancel, running, 'Пакет не выполняется'),
+                           (self.b_retry, failed and not running, 'Нет пар с ошибкой'),
+                           (self.b_clear, bool(self.pairs) and not running,
+                            'Очередь пуста' if not self.pairs else 'Дождитесь завершения или отмените пакет')):
+            b.setEnabled(on)
+            b.setToolTip('' if on else why)
 
     def add_pair(self) -> None:
         files, _ = QFileDialog.getOpenFileNames(self, 'Выберите эталон и совмещаемую карту (2 файла)', '',
@@ -1361,6 +1480,7 @@ class BatchStudio(QWidget):
             rows.append([p['name'], Path(p['reference']).name, Path(p['moving']).name,
                          sm.get('state', 'не запущено'), f'{sm.get("progress", 0) * 100:.0f}%', sm.get('error', '')])
         _fill(self.table, rows)
+        self._sync_buttons()
 
     def run(self) -> None:
         if not self.pairs:
@@ -1381,6 +1501,7 @@ class BatchStudio(QWidget):
             self.batch.add(p['name'], pair_func(p, params, self.out_dir), 'pair', _pair_memory_estimate(p))
         self.batch.start()
         self.timer.start()
+        self._sync_buttons()
         self.log.emit('info', f'Пакет запущен: пар {len(self.pairs)}')
 
     def _poll(self) -> None:
@@ -1388,6 +1509,7 @@ class BatchStudio(QWidget):
         if self.batch is not None and all(it.job is not None and it.state in ('succeeded', 'failed', 'cancelled')
                                           for it in self.batch.items):
             self.timer.stop()
+            self._sync_buttons()
             s = self.batch.save_summary(self.out_dir / 'batch_summary.json') if self.out_dir else None
             c = self.batch.summary()['counts']
             self.status.setText(f'Пакет завершён: успешно {c["succeeded"]}, ошибок {c["failed"]}, '
@@ -1402,6 +1524,7 @@ class BatchStudio(QWidget):
         if self.batch is not None:
             self.batch.retry_failed()
             self.timer.start()
+            self._sync_buttons()
 
 
 # ------------------------------------------------------------------------------------------------
@@ -1429,6 +1552,8 @@ class SourceCatalogDialog(QDialog):
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+        enable_header_tips(self)          # полный текст заголовков столбцов — в подсказке
+
 
 
 class TileSourceDialog(QDialog):
@@ -1465,6 +1590,8 @@ class TileSourceDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addRow(bb)
+        enable_header_tips(self)          # полный текст заголовков столбцов — в подсказке
+
 
     def values(self) -> dict:
         bbox = [float(v) for v in self.bbox.text().replace(';', ',').split(',')]

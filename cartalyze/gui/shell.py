@@ -11,7 +11,7 @@ import math
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QFont, QImageReader, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from .icons import icon, mark_pixmap
+from .layouts import ElidedLabel, PageScroll, fresh_minimum_width, set_available
 from .theme import PALETTES
 
 COMPACT_WIDTH = 1600          # как @media (max-width:1600px) в макете
@@ -86,7 +87,7 @@ class ProjectBlock(QFrame):
         lay.setSpacing(8)
         col = QVBoxLayout()
         col.setSpacing(0)
-        self.name = QLabel('')
+        self.name = ElidedLabel('', min_chars=6)
         f = self.name.font()
         f.setBold(True)
         self.name.setFont(f)
@@ -108,9 +109,7 @@ class ProjectBlock(QFrame):
         self.setToolTip('Проект: сохранить, сохранить как, к списку проектов')
 
     def set_project(self, name: str, saved_at: str | None, dirty: bool) -> None:
-        fm = self.name.fontMetrics()
-        self.name.setText(fm.elidedText(name, Qt.TextElideMode.ElideRight, 320))
-        self.name.setToolTip(name)
+        self.name.setText(name)              # ElidedLabel: сокращение по ширине, полный текст — в подсказке
         if dirty:
             self.state.setText('Не сохранено')
         elif saved_at:
@@ -246,6 +245,7 @@ class HeaderBar(QWidget):
                   self.icon_buttons['export'], self.icon_buttons['assistant']):
             w.setVisible(not start)
         self.spacer.setVisible(start)
+        self._adapt()
 
     def set_current(self, key: str) -> None:
         self._current = key if (key in self.ws_buttons or key in self.more_actions) else None
@@ -260,6 +260,7 @@ class HeaderBar(QWidget):
             self.group.setExclusive(True)
             self.more.setChecked(True)
             self.more.setText(self._more_titles[key])
+        self._adapt()
 
     def current(self) -> str | None:
         """Ключ текущего пространства (включая пространства меню «Ещё»)."""
@@ -276,12 +277,33 @@ class HeaderBar(QWidget):
         if compact == self._compact:
             return
         self._compact = compact
-        for b in self.ws_buttons.values():
-            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly if compact
-                                 else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.more.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly if compact
-                                     else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.project.name.setMaximumWidth(220 if compact else 320)
+        self._adapt()
+
+    def _apply_level(self, level: int) -> None:
+        """0 — вкладки с иконкой и текстом; 1 — только текст (1366); 2 — только иконки, название в подсказке."""
+        style = (Qt.ToolButtonStyle.ToolButtonTextBesideIcon, Qt.ToolButtonStyle.ToolButtonTextOnly,
+                 Qt.ToolButtonStyle.ToolButtonIconOnly)[level]
+        for b in list(self.ws_buttons.values()) + [self.more]:
+            if b.toolButtonStyle() != style:
+                b.setToolButtonStyle(style)
+
+    def _adapt(self) -> None:
+        """Подобрать самый подробный вид вкладок, который помещается по ширине (масштаб 125–200 %, узкое окно)."""
+        if getattr(self, '_adapting', False):
+            return
+        self._adapting = True
+        try:
+            for level in range(1 if self._compact else 0, 3):
+                self._apply_level(level)
+                if fresh_minimum_width(self) <= self.width():
+                    break
+        finally:
+            self._adapting = False
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._adapt()
 
 
 # =============================================================================== строка инструментов
@@ -320,6 +342,15 @@ class ToolRow(QWidget):
         self.view_box = vl
         lay.addWidget(self.view_seg)
         self.view_seg.hide()
+        # «Камера» 3D-сцены (Concept D: Перспектива · P, Сверху · T, Низкий угол · L) — только в пространстве 3D
+        self.cam_seg = QFrame()
+        self.cam_seg.setObjectName('seg')
+        cl = QHBoxLayout(self.cam_seg)
+        cl.setContentsMargins(2, 2, 2, 2)
+        cl.setSpacing(2)
+        self.cam_box = cl
+        lay.addWidget(self.cam_seg)
+        self.cam_seg.hide()
         self.extra_box = QHBoxLayout()
         self.extra_box.setSpacing(6)
         lay.addSpacing(6)
@@ -331,6 +362,7 @@ class ToolRow(QWidget):
         self.tool_buttons: dict[str, QToolButton] = {}
         self.mode_buttons: dict[str, QToolButton] = {}
         self.view_buttons: dict[str, QToolButton] = {}
+        self.cam_buttons: dict[str, QToolButton] = {}
         self.panel_buttons: dict[str, QToolButton] = {}
 
     @staticmethod
@@ -361,6 +393,12 @@ class ToolRow(QWidget):
         self.view_buttons[key] = b
         return b
 
+    def add_camera(self, key: str, action: QAction) -> QToolButton:
+        b = self._button(action, 'segbtn')
+        self.cam_box.addWidget(b)
+        self.cam_buttons[key] = b
+        return b
+
     def add_panel_toggle(self, key: str, action: QAction) -> QToolButton:
         b = self._button(action, 'paneltoggle')
         self.panel_box.addWidget(b)
@@ -371,16 +409,50 @@ class ToolRow(QWidget):
         keys = set(keys)
         for k, b in self.tool_buttons.items():
             b.setVisible(k in keys)
+        self._adapt()
 
     def set_modes_visible(self, on: bool) -> None:
         self.seg.setVisible(on)
         self.sep1.setVisible(on)
+        self._adapt()
 
     def set_compact(self, compact: bool) -> None:
-        self.caption.setVisible(not compact)
-        style = Qt.ToolButtonStyle.ToolButtonIconOnly if compact else Qt.ToolButtonStyle.ToolButtonTextBesideIcon
-        for b in self.panel_buttons.values():
-            b.setToolButtonStyle(style)
+        self._compact = compact
+        self._adapt()
+
+    def _apply_level(self, level: int) -> None:
+        """0 — всё с подписями; 1 — без подписи пространства, переключатели панелей иконками (1366);
+        2 — режимы сравнения иконками; 3 — и инструменты иконками (подписи — в подсказках действий)."""
+        self.caption.setVisible(level == 0)
+        text = Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        only = Qt.ToolButtonStyle.ToolButtonIconOnly
+        for group, from_level in ((self.panel_buttons, 1), (self.mode_buttons, 2), (self.view_buttons, 2),
+                                  (self.cam_buttons, 2),
+                                  (self.tool_buttons, 3)):
+            style = only if level >= from_level else text
+            for b in group.values():
+                if b.toolButtonStyle() != style:
+                    b.setToolButtonStyle(style)
+
+    def _adapt(self) -> None:
+        if getattr(self, '_adapting', False):
+            return
+        self._adapting = True
+        try:
+            for level in range(1 if getattr(self, '_compact', False) else 0, 4):
+                self._apply_level(level)
+                if fresh_minimum_width(self) <= self.width():
+                    break
+        finally:
+            self._adapting = False
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._adapt()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._adapt()
 
 
 # =============================================================================== боковые панели
@@ -476,20 +548,30 @@ class SidePanel(QWidget):
         self.stack = QStackedWidget()
         lay.addWidget(self.stack, 1)
         self.pages: dict[str, tuple[QWidget, str, str]] = {}
+        self._holders: dict[str, QWidget] = {}
+        self._base_min = 0
         self._key = ''
         self._pal = PALETTES['dark']
 
-    def add_page(self, key: str, widget: QWidget, title: str, ic: str) -> None:
+    def add_page(self, key: str, widget: QWidget, title: str, ic: str, scroll: bool | None = None) -> None:
+        """Страница панели; у правой панели — в вертикальной прокрутке (PageScroll), чтобы при 125–200 % и малой
+        высоте окна виджеты не накладывались, а панель не сжималась уже содержимого."""
         self.pages[key] = (widget, title, ic)
-        self.stack.addWidget(widget)
+        holder = PageScroll(widget) if (self.side == 'right' if scroll is None else scroll) else widget
+        self._holders[key] = holder
+        self.stack.addWidget(holder)
         if not self._key:
             self.set_page(key)
+
+    def page_holder(self, key: str) -> QWidget | None:
+        return self._holders.get(key)
 
     def set_page(self, key: str) -> None:
         if key not in self.pages:
             return
         widget, title, ic = self.pages[key]
-        self.stack.setCurrentWidget(widget)
+        self.stack.setCurrentWidget(self._holders.get(key, widget))
+        self._sync_min_width()
         self.title.setText(title)
         self.head_icon.setPixmap(icon(ic, self._pal['accent'], 15).pixmap(15, 15))
         changed = key != self._key
@@ -499,6 +581,22 @@ class SidePanel(QWidget):
 
     def current_key(self) -> str:
         return self._key
+
+    def setMinimumWidth(self, w: int) -> None:  # noqa: N802 — базовый минимум; фактический — не уже страницы
+        self._base_min = w
+        self._sync_min_width()
+
+    def _sync_min_width(self) -> None:
+        holder = self.stack.currentWidget()
+        need = holder.minimumSizeHint().width() if holder is not None else 0
+        if holder is not None:
+            need = max(need, holder.minimumWidth())
+        QWidget.setMinimumWidth(self, max(self._base_min, need))
+
+    def event(self, e) -> bool:
+        if e.type() == QEvent.Type.LayoutRequest:
+            self._sync_min_width()
+        return super().event(e)
 
     def set_theme(self, pal: dict) -> None:
         self._pal = pal
@@ -566,7 +664,16 @@ class EpochTrack(QWidget):
         mono.setStyleHint(QFont.StyleHint.Monospace)
         mono.setPointSizeF(7.5)
         p.setFont(mono)
-        y = lo
+        # подписи лет не должны сливаться (узкая шкала при 125–200 %): шаг подписей растёт до 10/20/50/100… лет
+        label_w = p.fontMetrics().horizontalAdvance('0000') + 6
+        px_per_year = (x1 - x0) / max(1e-9, hi - lo)
+        for cand in (10, 20, 50, 100, 200, 500, 1000):
+            if cand >= step and cand * px_per_year >= label_w:
+                step = cand
+                break
+        else:
+            step = 1000
+        y = math.ceil(lo / step) * step
         while y <= hi + 1e-6:
             x = X(y)
             p.setPen(QPen(QColor(pal['line2']), 1))
@@ -620,7 +727,7 @@ class EpochTrack(QWidget):
             c['cx'] = max(2.0, min(w - cw - 2, cx))
         show_delta = bool(dtxt)
         if len(cards) == 2:
-            lc, rc = sorted(cards, key=lambda c: c['cx'])
+            lc, rc = sorted(cards, key=lambda c: c['x'])   # порядок карточек = порядок лет на оси
             gap = 6.0
             need = lc['cx'] + 34 + lc['tw'] + gap + (dw + gap if dtxt else 0)
             if need > rc['cx']:                     # карточки сталкиваются: делим ширину и укорачиваем подписи
@@ -656,7 +763,10 @@ class EpochTrack(QWidget):
             p.drawText(QRectF(cx + 24, 4, tw + 4, 20), Qt.AlignmentFlag.AlignVCenter,
                        fm.elidedText(c['text'], Qt.TextElideMode.ElideRight, int(tw)))
         self.card_rects = [QRectF(c['cx'], 4, 34 + c['tw'], 20) for c in cards]
-        self.setToolTip(dtxt)
+        # подписи карточек могут сокращаться многоточием — полный текст эпох A/B всегда в подсказке
+        tip = '\n'.join([f"{c['letter']}: {c['text']}" for c in cards] + ([dtxt] if dtxt else []))
+        if tip != self.toolTip():
+            self.setToolTip(tip)
         if show_delta:
             lc_end = min((c['cx'] + 34 + c['tw'] for c in cards), default=0)
             rc_start = max((c['cx'] for c in cards), default=w)
@@ -1283,7 +1393,9 @@ class Scene3DPanel(QWidget):
         b.setProperty('primary', True)
         b.clicked.connect(self.rebuild)
         lay.addWidget(b)
-        lay.addWidget(_label('Перетаскивание — вращение, колесо — дистанция; пресеты камеры — в окне 3D.', 'muted'))
+        hint = _label('Перетаскивание — вращение, колесо — дистанция; пресеты камеры — в окне 3D.', 'muted')
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
         lay.addStretch(1)
 
     def set_state(self, texture: str, dem: str, mask: str) -> None:
@@ -1328,8 +1440,10 @@ class ResearchSidePanel(QWidget):
             it = QListWidgetItem(f'{title} · {rec.get("time") or rec.get("created") or ""}'.strip(' ·'))
             it.setData(Qt.ItemDataRole.UserRole, rec.get('id'))
             self.list.addItem(it)
-        self.save.setEnabled(available)
-        self.report.setEnabled(available and bool(self.records))
+        set_available(self.save, available, reason or 'Нет результата эксперимента')
+        set_available(self.report, available and bool(self.records),
+                      (reason or 'Нет результата эксперимента') if not available
+                      else 'В проекте нет сохранённых результатов экспериментов')
         if not available:
             self.status.setText(reason)
         elif not self.records:

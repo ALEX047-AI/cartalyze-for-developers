@@ -6,9 +6,10 @@ from dataclasses import replace
 import numpy as np
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget
 
 from ..preview3d import CAMERA_PRESETS, Camera, PreviewError, dem_summary, prepare_heights, preset_camera, render
+from .layouts import ResponsiveRow
 
 
 class Preview3DWidget(QWidget):
@@ -40,7 +41,7 @@ class Preview3DWidget(QWidget):
         self.reset_btn = QPushButton('Сбросить вид')
         self.reset_btn.clicked.connect(self.reset_view)
         self.preset_buttons: dict[str, QPushButton] = {}
-        presets = QHBoxLayout()
+        presets = ResponsiveRow()                  # при нехватке ширины — перенос, а не обрезка подписей
         for key, (title, _cam) in CAMERA_PRESETS.items():
             b = QPushButton(title)
             b.clicked.connect(lambda _c=False, k=key: self.apply_preset(k))
@@ -50,7 +51,8 @@ class Preview3DWidget(QWidget):
         self.snapshot_btn.setToolTip('Сохранить текущий вид в PNG')
         self.snapshot_btn.clicked.connect(self._snapshot_clicked)
         presets.addWidget(self.snapshot_btn)
-        presets.addStretch(1)
+        for b in [*self.preset_buttons.values(), self.snapshot_btn]:
+            b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.dem_info = QLabel('Плоский режим: нет данных высот')
         self.dem_info.setObjectName('muted')
         self.dem_info.setWordWrap(True)
@@ -58,9 +60,19 @@ class Preview3DWidget(QWidget):
         self.note = QLabel('')
         self.note.setObjectName('muted')
         self.note.setWordWrap(True)
-        bar = QHBoxLayout()
-        for w in (self.show_mask, QLabel('Наклон'), self.tilt, QLabel('Вертикальный масштаб'), self.vscale, self.reset_btn):
-            bar.addWidget(w)
+        bar = ResponsiveRow()
+        bar.addWidget(self.show_mask)
+        for cap, slider in (('Наклон', self.tilt), ('Вертикальный масштаб', self.vscale)):
+            pair = QWidget()                           # подпись и ползунок переносятся вместе
+            pl = QHBoxLayout(pair)
+            pl.setContentsMargins(0, 0, 0, 0)
+            pl.addWidget(QLabel(cap))
+            slider.setMinimumWidth(90)
+            pl.addWidget(slider, 1)
+            bar.addWidget(pair)
+        bar.addWidget(self.reset_btn)
+        self.show_mask.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.reset_btn.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.canvas = QWidget()
         lay = QVBoxLayout(self)
         lay.addLayout(bar)

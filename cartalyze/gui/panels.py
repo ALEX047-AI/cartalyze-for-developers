@@ -5,7 +5,7 @@ import json
 import time
 
 from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtGui import QColor, QFont, QKeySequence, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
 from ..analysis import METHOD_NOTES, METHODS, engine_status
 from ..project import ROLES, Project, ProjectError
 from .icons import icon
+from .layouts import PageScroll, ResponsiveRow, adaptive_form, responsive_row, set_available
 
 ROLE_TITLES = {'reference': 'Эталон', 'moving': 'Совмещаемая', 'truth': 'Эталон изменений', 'dem': 'Модель высот (DEM)', 'other': 'Прочее'}
 ROLE_SHORT = {'reference': 'Эталон', 'moving': 'Совмещ.', 'truth': 'Истина', 'dem': 'DEM', 'other': '—'}
@@ -55,12 +56,9 @@ GROUP_A, GROUP_B = 'Карта A', 'Карта B'
 GROUP_VECTOR, GROUP_RESULTS, GROUP_OTHER = 'Векторные данные', 'Результаты', 'Прочие данные'
 
 
-def hbox(*widgets) -> QHBoxLayout:
-    row = QHBoxLayout()
-    row.setContentsMargins(0, 0, 0, 0)
-    for w in widgets:
-        row.addWidget(w)
-    return row
+def hbox(*widgets) -> ResponsiveRow:
+    """Ряд кнопок панели: в одну строку, а при нехватке ширины (125–200 %, узкая панель) — с переносом."""
+    return responsive_row(*widgets)
 
 
 def menu_button(title: str, items, slot) -> QToolButton:
@@ -176,6 +174,9 @@ class LayerPanel(QWidget):
         self.tree.setHeaderLabels(['Слой', 'Роль', 'Непр.'])
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        # растягивается имя слоя; растяжение последнего столбца (по умолчанию в QTreeView) при скрытых «Роль/Непр.»
+        # раздувало столбец имени шире видимой области — имена срезались без многоточия
+        self.tree.header().setStretchLastSection(False)
         for col, width in ((1, 62), (2, 40)):
             self.tree.header().setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
             self.tree.header().resizeSection(col, width)
@@ -230,12 +231,12 @@ class LayerPanel(QWidget):
                 row.addWidget(b)
         self.buttons['▲'].setToolTip('Выше внутри группы (на границе группы — выше в порядке отрисовки)')
         self.buttons['▼'].setToolTip('Ниже внутри группы (на границе группы — ниже в порядке отрисовки)')
-        form = QFormLayout()
+        form = adaptive_form()
         form.addRow('Роль', self.role)
         form.addRow('Непрозрачность', self.opacity)
         # свойства выбранного слоя
         self.props: dict[str, QLabel] = {}
-        props = QFormLayout()
+        props = adaptive_form()
         for key, title in (('source', 'Источник'), ('crs', 'CRS'), ('size', 'Размер'), ('extent', 'Охват'),
                            ('sha256', 'Контрольная сумма')):
             lab = QLabel('—')
@@ -328,6 +329,8 @@ class LayerPanel(QWidget):
         self.role.setEnabled(lid is not None)
         self.opacity.setEnabled(lid is not None)
         self.meta_btn.setEnabled(lid is not None)
+        for key in ('Убрать', '▲', '▼'):
+            set_available(self.buttons[key], lid is not None, 'Выберите слой в списке')
         if lid is None:
             self.info.setText('Выберите слой')
             for lab in self.props.values():
@@ -559,12 +562,16 @@ class RegistrationPanel(QWidget):
         self.validation = QCheckBox('Новая пара — независимая контрольная')
         self.table = QTableWidget(0, len(self.COLS))
         self.table.setHorizontalHeaderLabels(self.COLS)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        # столбцы по содержимому (координаты не сокращаются до «20.…»); в узкой панели — горизонтальная прокрутка
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setStretchLastSection(True)
         self.table.horizontalHeaderItem(5).setToolTip('Ошибка пары в пикселях: для основных — подгонка, для контрольных — независимая')
         self.table.cellChanged.connect(self._cell_changed)
         self.delete = QPushButton('Удалить выбранные')
         self.delete.clicked.connect(self.delete_selected)
+        # Concept D/S04a: «Удалить выбранную пару · Del»; клавиша действует, только пока панель регистрации видна
+        self.delete.setShortcut(QKeySequence(QKeySequence.StandardKey.Delete))
+        self.delete.setToolTip('Удалить выбранные пары точек · Del')
         self.clear_btn = QPushButton('Очистить')
         self.clear_btn.clicked.connect(self.clear)
         # метрики
@@ -594,7 +601,7 @@ class RegistrationPanel(QWidget):
         self.saved_note = QLabel('')
         self.saved_note.setObjectName('muted')
         self.saved_note.setWordWrap(True)
-        form = QFormLayout()
+        form = adaptive_form()
         self._detector_label = QLabel('Детектор')
         form.addRow(self._detector_label, self.detector)
         form.addRow('Модель', self.transform_model)
@@ -976,7 +983,7 @@ class ComparisonPanel(QWidget):
         labels = {**EXPORT_TITLES, **getattr(export_mod, 'EXPORT_LABELS', {})}
         self.export = menu_button('Экспорт результата ▾',
                                   [(labels.get(f, f.upper()), f) for f in export_mod.EXPORT_FORMATS], self._export)
-        form = QFormLayout()
+        form = adaptive_form()
         form.addRow('Метод', self.method)
         form.addRow('Порог (0–255)', self.threshold)
         form.addRow('Нормализация', self.photometric)
@@ -996,6 +1003,9 @@ class ComparisonPanel(QWidget):
         lay.addWidget(self.export)
         self.set_idle('Пустой результат: загрузите карты и выполните анализ.')
         self._note()
+        self.cancel.setToolTip('Доступно во время выполнения анализа')
+        self.history.currentItemChanged.connect(lambda *_a: self._sync_run_buttons())
+        self._sync_run_buttons()
 
     # ---- параметры -----------------------------------------------------------
     def set_roi(self, rect) -> None:
@@ -1064,7 +1074,9 @@ class ComparisonPanel(QWidget):
                     f'  порог {rec.params.get("threshold"):g}  различий {st.get("changed_pixels", "?")}')
             item = QListWidgetItem(text)
             item.setData(Qt.ItemDataRole.UserRole, rec.id)
+            item.setToolTip(text)
             self.history.addItem(item)
+        self._sync_run_buttons()
 
     def _emit_run(self, signal) -> None:
         item = self.history.currentItem()
@@ -1080,8 +1092,18 @@ class ComparisonPanel(QWidget):
 
     def set_running(self, running: bool) -> None:
         self.run.setEnabled(not running)
+        self.run.setToolTip('Анализ уже выполняется' if running else '')
         self.cancel.setEnabled(running)
+        self.cancel.setToolTip('' if running else 'Доступно во время выполнения анализа')
         self.export.setEnabled(not running)
+        self.export.setToolTip('Дождитесь завершения анализа' if running else '')
+
+    def _sync_run_buttons(self) -> None:
+        """«Показать» и «Повторить» работают с выбранным запуском — без выбора отключены с причиной."""
+        on = self.history.currentItem() is not None
+        for b in (self.open_run, self.repeat_run):
+            b.setEnabled(on)
+            b.setToolTip('' if on else 'Выберите запуск в списке «История анализов»')
 
     def set_progress(self, fraction: float, message: str) -> None:
         self.progress.setValue(int(fraction * 100))
@@ -1294,6 +1316,7 @@ class ResearchPanel(QWidget):
         self.repeats.setValue(3)
         self.param_box = QWidget()
         self.param_form = QFormLayout(self.param_box)
+        self.param_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         self.param_form.setContentsMargins(0, 0, 0, 0)
         self.param_widgets: dict[str, QWidget] = {}
         self.desc = QLabel('')
@@ -1303,7 +1326,7 @@ class ResearchPanel(QWidget):
         self.run.setProperty('primary', True)
         self.run.clicked.connect(self._run_clicked)
         self.cancel = QPushButton('Отмена')
-        self.cancel.setEnabled(False)
+        set_available(self.cancel, False, 'Доступно во время выполнения эксперимента')
         self.cancel.clicked.connect(self._cancel_clicked)
         self.new_btn = QPushButton('Новый эксперимент')
         self.new_btn.clicked.connect(self.new_experiment)
@@ -1317,7 +1340,7 @@ class ResearchPanel(QWidget):
         self.export = menu_button('Экспорт результата ▾', [('Таблица CSV', 'csv'),
                                                            ('Полный отчёт JSON (с параметрами и версиями)', 'json')],
                                   self._export)
-        self.export.setEnabled(False)
+        set_available(self.export, False, 'Нет результата: запустите эксперимент')
         self.saved = QListWidget()
         self.saved.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.saved.setToolTip('Сохранённые в проекте результаты экспериментов')
@@ -1329,11 +1352,13 @@ class ResearchPanel(QWidget):
         self.saved_note.setWordWrap(True)
         self.result = None
         self._saved_entries: list[dict] = []
-        form = QFormLayout()
+        form = adaptive_form()
         form.addRow('Эксперимент', self.which)
         form.addRow('Повторов', self.repeats)
         self.chart = ResearchChart()
-        left = QVBoxLayout()                       # слева — настройка и пояснения, справа — таблица и график
+        left_w = QWidget()                         # слева — настройка и пояснения, справа — таблица и график
+        left = QVBoxLayout(left_w)
+        left.setContentsMargins(0, 0, 0, 0)
         left.addLayout(form)
         left.addWidget(self.param_box)
         left.addWidget(self.desc)
@@ -1352,7 +1377,7 @@ class ResearchPanel(QWidget):
         right.addWidget(self.table, 3)
         right.addWidget(self.chart, 2)
         lay = QHBoxLayout(self)
-        lay.addLayout(left, 2)
+        lay.addWidget(PageScroll(left_w), 2)       # при нехватке высоты — прокрутка, а не наложение
         lay.addLayout(right, 5)
         self._describe()
         self.refresh_saved()
@@ -1455,7 +1480,7 @@ class ResearchPanel(QWidget):
         self.table.setColumnCount(0)
         self.summary.clear()
         self.chart.clear()
-        self.export.setEnabled(False)
+        set_available(self.export, False, 'Нет результата: запустите эксперимент')
         self.repeats.setValue(3)
         self._describe()
         self.header.setText('Новый эксперимент: выберите эксперимент, задайте параметры и нажмите «Запустить».')
@@ -1466,10 +1491,10 @@ class ResearchPanel(QWidget):
             self.export_requested.emit(fmt)
 
     def set_running(self, running: bool) -> None:
-        self.run.setEnabled(not running)
-        self.cancel.setEnabled(running)
+        set_available(self.run, not running, 'Эксперимент уже выполняется')
+        set_available(self.cancel, running, 'Доступно во время выполнения эксперимента')
         self.which.setEnabled(not running)
-        self.new_btn.setEnabled(not running)
+        set_available(self.new_btn, not running, 'Дождитесь завершения или отмените эксперимент')
         if running:
             self.header.setText(f'Выполняется: {self.which.currentText()}…')
 
@@ -1491,7 +1516,7 @@ class ResearchPanel(QWidget):
         self.table.resizeColumnsToContents()
         self.summary.setPlainText('\n'.join(result.summary) + '\n' + result.meta['reproducibility'])
         self.chart.set_result(result)
-        self.export.setEnabled(True)
+        set_available(self.export, True)
         self.persist_result(result)
 
     # ---- сохранённые результаты ---------------------------------------------
@@ -1531,8 +1556,9 @@ class ResearchPanel(QWidget):
             item.setData(Qt.ItemDataRole.UserRole, e.get('id'))
             self.saved.addItem(item)
         has_api = hasattr(research, 'export_report_html')
-        self.report_btn.setEnabled(has_api and (bool(self._saved_entries) or self.result is not None))
-        self.report_btn.setToolTip('' if has_api else 'Эта версия ядра не формирует HTML-отчёт')
+        set_available(self.report_btn, has_api and (bool(self._saved_entries) or self.result is not None),
+                      'Эта версия ядра не формирует HTML-отчёт' if not has_api
+                      else 'Нет результатов для отчёта: выполните эксперимент или сохраните результат')
 
     def _saved_selected(self, row: int) -> None:
         if 0 <= row < len(self._saved_entries):
@@ -1660,7 +1686,11 @@ class AnnotationPanel(QWidget):
         lay.addWidget(self.list, 1)
         lay.addWidget(self.delete)
         lay.addWidget(self.export)
+        self.list.currentItemChanged.connect(lambda *_a: self._sync_delete())
         self.refresh()
+
+    def _sync_delete(self) -> None:
+        set_available(self.delete, self.list.currentItem() is not None, 'Выберите область или заметку в списке')
 
     def refresh(self) -> None:
         self.list.clear()
@@ -1669,7 +1699,9 @@ class AnnotationPanel(QWidget):
             where = ', '.join(f'{v:.0f}' for v in a['rect'])
             item = QListWidgetItem(f'{kind} #{a["id"]}: {a["text"] or "без названия"} [{where}]')
             item.setData(Qt.ItemDataRole.UserRole, a['id'])
+            item.setToolTip(item.text())
             self.list.addItem(item)
+        self._sync_delete()
 
     def _delete(self) -> None:
         item = self.list.currentItem()
@@ -1730,6 +1762,8 @@ class EnginesPanel(QWidget):
             self.qgis.setText(f'Доступен. {ver}.' + ('  Активный.' if active == 'qgis' else ''))
         else:
             self.qgis.setText(f'Недоступен: {q["reason"]} Native продолжает работать без QGIS.')
-        self.use_qgis.setEnabled(q['available'])
         self.use_native.setEnabled(active != 'native')
+        self.use_native.setToolTip('Native уже активный движок' if active == 'native' else '')
         self.use_qgis.setEnabled(q['available'] and active != 'qgis')
+        self.use_qgis.setToolTip(('QGIS/GDAL недоступен: ' + str(q['reason'])) if not q['available']
+                                 else ('QGIS/GDAL уже активный движок' if active == 'qgis' else ''))

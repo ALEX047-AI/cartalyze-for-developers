@@ -8,6 +8,7 @@ from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolButton, QWidget
 
 from .icons import icon
+from .layouts import ElidedLabel, fresh_minimum_width
 
 
 def scale_denominator(pixel_size_m: float | None, zoom: float, dpi: float = 96.0) -> int | None:
@@ -51,10 +52,11 @@ class MapHeader(QWidget):
         f = self.year.font()
         f.setBold(True)
         self.year.setFont(f)
-        self.title = QLabel('')
+        # название и CRS сокращаются по ширине (полный текст — в подсказке), CRS при нехватке места исчезает
+        self.title = ElidedLabel('', mode=Qt.TextElideMode.ElideMiddle, min_chars=4)
         self.title.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
         self.title.setMaximumWidth(240)
-        self.crs = QLabel('')
+        self.crs = ElidedLabel('', min_chars=0)
         self.crs.setObjectName('crs')
         for w in (self.badge, self.year, self.title, self.crs):
             lay.addWidget(w)
@@ -105,14 +107,42 @@ class MapHeader(QWidget):
         self.year.setText(year)
         self.year.setVisible(bool(year))
         self.title.setText(title)
-        self.title.setToolTip(title)
-        self.title.setText(self.title.fontMetrics().elidedText(title, Qt.TextElideMode.ElideMiddle, 232))
         self.crs.setText(crs)
         self.crs.setVisible(bool(crs))
+        self._adapt()
 
     def set_scale_text(self, text: str) -> None:
         self.scale.setText(text)
         self.scale.setVisible(bool(text))
+        self._adapt()
+
+    def _adapt(self) -> None:
+        """Узкая карта (две карты рядом при 125–200 %): «Синхронно» — только значком, затем скрываются кнопки
+        «−/+» (масштаб остаётся колесом мыши и клавишами −/+, «Весь экстент» — всегда на месте), затем — подпись
+        масштаба (не обрезается, а переносится в строку состояния и подсказку)."""
+        if getattr(self, '_adapting', False) or self.width() <= 0:
+            return
+        self._adapting = True
+        try:
+            for level in range(4):
+                self.sync.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon if level == 0
+                                             else Qt.ToolButtonStyle.ToolButtonIconOnly)
+                for b in (self.btn_out, self.btn_in):
+                    b.setVisible(level < 2)
+                # уровень 3: масштаб убирается из заголовка (он есть в строке состояния и в подсказке «Весь экстент»)
+                self.scale.setVisible(bool(self.scale.text()) and level < 3)
+                self.btn_fit.setToolTip('Весь экстент · Home' + (f'\nМасштаб {self.scale.text()}'
+                                                                if level == 3 and self.scale.text() else ''))
+                self.layout().setSpacing((8, 6, 4, 4)[level])
+                if fresh_minimum_width(self) <= self.width():
+                    break
+        finally:
+            self._adapting = False
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._adapt()
 
     def add_extra(self, widget: QWidget) -> None:
         self.extra.addWidget(widget)
+        self._adapt()

@@ -13,7 +13,6 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
-    QHBoxLayout,
     QHeaderView,
     QLabel,
     QPushButton,
@@ -24,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..statistics import format_quantity, measure_area, measure_azimuth, measure_distance
+from .layouts import ResponsiveRow
 
 __all__ = ['MeasurePanel', 'measure', 'measure_area', 'measure_azimuth', 'measure_distance']
 
@@ -57,7 +57,7 @@ class MeasurePanel(QWidget):
         self.records: list[dict] = []
         self.active: str | None = None
         self.tool_buttons: dict[str, QPushButton] = {}
-        tools = QHBoxLayout()
+        tools = ResponsiveRow()
         for key, title in KIND_TITLES.items():
             b = QPushButton(title)
             b.setCheckable(True)
@@ -72,8 +72,9 @@ class MeasurePanel(QWidget):
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        # значения («78,56 га; периметр 3,56 км») — целиком; в узкой панели — горизонтальная прокрутка
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemSelectionChanged.connect(self._sync_buttons)
         self.copy_btn = QPushButton('Копировать')
         self.copy_btn.setToolTip('Копировать выбранные измерения (или весь журнал) в буфер обмена')
@@ -88,7 +89,7 @@ class MeasurePanel(QWidget):
         lay = QVBoxLayout(self)
         lay.addLayout(tools)
         lay.addWidget(self.table, 1)
-        row = QHBoxLayout()
+        row = ResponsiveRow()
         for b in (self.copy_btn, self.save_btn, self.clear_btn):
             row.addWidget(b)
         lay.addLayout(row)

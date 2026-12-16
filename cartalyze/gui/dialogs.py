@@ -34,6 +34,7 @@ from .. import __version__
 from ..assistant import keystore
 from ..assistant.mistral import AssistantError, MistralClient, MistralConfig
 from ..assistant.profiles import PRESETS, consent_given, load_profile, preset, save_profile, set_consent
+from .layouts import enable_header_tips
 
 TEAM = ['Александр Сухарев', 'Егор Заводчиков', 'Даниил Кулаков']
 
@@ -267,13 +268,15 @@ def cv_models() -> list[dict]:
     """Фактически доступные в программе методы выделения объектов (обученных моделей в поставке нет)."""
     rows = []
     try:
-        from ..semantics import CLASSES, METHOD
-        rows.append({'name': f'Цветовая сегментация ({METHOD})', 'purpose': 'Выделение объектов карты по цвету',
-                     'kind': 'Эвристика (пороги HSV и морфология), не обученная модель',
-                     'classes': ', '.join({'building': 'здания', 'road': 'дороги', 'water': 'вода',
-                                           'forest': 'лес'}.get(c, c) for c in CLASSES)})
+        from ..semantics import CLASSES, DEFAULT_METHOD, METHOD_DESCRIPTIONS, METHODS
     except ImportError:
-        pass
+        CLASSES, METHODS, METHOD_DESCRIPTIONS, DEFAULT_METHOD = (), {}, {}, ''
+    classes = ', '.join({'building': 'здания', 'road': 'дороги', 'water': 'вода', 'forest': 'лес'}.get(c, c)
+                        for c in CLASSES)
+    for key, desc in METHODS.items():                  # одна строка на каждый метод ядра — без устаревших записей
+        rows.append({'name': f'Распознавание объектов ({key})' + (' · по умолчанию' if key == DEFAULT_METHOD else ''),
+                     'purpose': 'Выделение объектов карты (здания, дороги, вода, лес)',
+                     'kind': METHOD_DESCRIPTIONS.get(key, desc), 'classes': classes})
     rows.append({'name': 'Связные области маски различий', 'purpose': 'Объекты изменений: площадь, форма, соседство',
                  'kind': 'Геометрический анализ маски, без распознавания', 'classes': '—'})
     rows.append({'name': 'Классы из атрибутов векторов', 'purpose': 'Классы объектов по полям class/type/landuse',
@@ -517,8 +520,10 @@ class SettingsDialog(QDialog):
         lay.addWidget(_muted('Настройки хранятся в профиле пользователя; ключи API в проекты, настройки и журналы '
                              'не попадают.'))
         lay.addWidget(box)
+        enable_header_tips(self)          # полный текст заголовков столбцов — в подсказке
 
     # ---- построение -------------------------------------------------------------------------------
+
     def _add_page(self, title: str, subtitle: str, content) -> None:
         page = QWidget()
         v = QVBoxLayout(page)

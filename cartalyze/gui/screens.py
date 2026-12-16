@@ -73,13 +73,52 @@ def _wait_thread(app, thread, timeout: float = 120.0) -> None:
     _pump(app, 0.2)
 
 
+def prepare_demo(win, app, work: Path, research: bool = True, ai: bool = True):
+    """Открыть демо-проект и выполнить реальные операции (анализ, объекты, трекинг, статистика, AI, эксперимент).
+
+    research/ai=False — быстрый режим для автотестов вёрстки (страницы остаются, но без результатов этих шагов).
+    """
+    from ..analysis import AnalysisParams, run_analysis
+    from ..demo_project import build_demo_project
+    from ..io_raster import to_rgb_u8
+
+    proj = build_demo_project(work / 'Демо проект')
+    win.project = proj
+    win._rebuild_project_state()
+    ref, mov = proj.layer_by_role('reference'), proj.layer_by_role('moving')
+    r, m = proj.get_data(ref.id), proj.get_data(mov.id)
+    res = run_analysis(to_rgb_u8(r), to_rgb_u8(m), AnalysisParams(method='robust'), proj.registration['source'],
+                       proj.registration['target'], (proj.registration['validation_source'],
+                                                     proj.registration['validation_target']), r.geo)
+    win._analysis_done(res)
+    win.objects_studio.run()
+    _wait_thread(app, win.objects_studio.thread)
+    win.epochs_studio.track()
+    _wait_thread(app, win.epochs_studio.thread)
+    win.stats_studio.compute()
+    win.epochs_studio.table.selectRow(0)
+    if ai:
+        ai_ = win.ai_center
+        ai_.provider.setCurrentIndex(ai_.provider.findData('offline'))
+        for q in ('покажи слои', 'качество регистрации'):
+            ai_.input.setText(q)
+            ai_.send()
+            _wait_thread(app, ai_.thread)
+    if research:
+        # Research Studio: реальный запуск эксперимента тем же путём, что и кнопка «Запустить»
+        rs = win.research
+        idx = rs.which.findData('photometric')
+        rs.which.setCurrentIndex(idx if idx >= 0 else 0)
+        rs.repeats.setValue(1)
+        win.run_research(rs.which.currentData())
+        _wait_thread(app, win.research_thread, timeout=300.0)
+    return proj
+
+
 def capture(out_dir: str | Path, sizes=((1366, 768), (1920, 1080)), themes=('dark', 'light')) -> list[dict]:
     from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
 
-    from ..analysis import AnalysisParams, run_analysis
-    from ..demo_project import build_demo_project
-    from ..io_raster import to_rgb_u8
     from .main_window import MainWindow
 
     app = QApplication.instance() or QApplication([])
@@ -99,34 +138,7 @@ def capture(out_dir: str | Path, sizes=((1366, 768), (1920, 1080)), themes=('dar
             name = f'{w}x{h}_{theme}_start.png'
             win.grab().save(str(out / name))
             shots.append({'file': name, 'page': 'start', 'theme': theme, 'size': [w, h]})
-    proj = build_demo_project(work / 'Демо проект')
-    win.project = proj
-    win._rebuild_project_state()
-    ref, mov = proj.layer_by_role('reference'), proj.layer_by_role('moving')
-    r, m = proj.get_data(ref.id), proj.get_data(mov.id)
-    res = run_analysis(to_rgb_u8(r), to_rgb_u8(m), AnalysisParams(method='robust'), proj.registration['source'],
-                       proj.registration['target'], (proj.registration['validation_source'],
-                                                     proj.registration['validation_target']), r.geo)
-    win._analysis_done(res)
-    win.objects_studio.run()
-    _wait_thread(app, win.objects_studio.thread)
-    win.epochs_studio.track()
-    _wait_thread(app, win.epochs_studio.thread)
-    win.stats_studio.compute()
-    win.epochs_studio.table.selectRow(0)
-    ai = win.ai_center
-    ai.provider.setCurrentIndex(ai.provider.findData('offline'))
-    for q in ('покажи слои', 'качество регистрации'):
-        ai.input.setText(q)
-        ai.send()
-        _wait_thread(app, ai.thread)
-    # Research Studio: реальный запуск эксперимента тем же путём, что и кнопка «Запустить»
-    rs = win.research
-    idx = rs.which.findData('photometric')
-    rs.which.setCurrentIndex(idx if idx >= 0 else 0)
-    rs.repeats.setValue(1)
-    win.run_research(rs.which.currentData())
-    _wait_thread(app, win.research_thread, timeout=300.0)
+    proj = prepare_demo(win, app, work)
     for theme in themes:
         win.apply_theme(theme)
         for w, h in sizes:

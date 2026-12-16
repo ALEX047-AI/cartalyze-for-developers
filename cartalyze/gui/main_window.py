@@ -60,6 +60,7 @@ from .ai_center import AICenter
 from .bottom import BottomPanel, ObjectsTab
 from .dialogs import AboutDialog
 from .icons import icon, mark_pixmap
+from .layouts import ElidedLabel, PageScroll, enable_header_tips, set_available
 from .mapheader import MapHeader, format_scale, scale_denominator
 from .panels import (
     AnnotationPanel,
@@ -208,6 +209,7 @@ class MainWindow(QMainWindow):
         self.apply_theme(self.settings.value('theme', 'dark'))
         self._rebuild_project_state()
         self.refresh_assistant_state()
+        enable_header_tips(self)                 # полный текст сокращённых заголовков таблиц — в подсказке
 
     # =========================================================================== построение
     def _build(self) -> None:
@@ -263,12 +265,13 @@ class MainWindow(QMainWindow):
             self.res_mode.addItem(title, key)
         self.res_mode.setToolTip('Способ показа результата')
         self.res_mode.currentIndexChanged.connect(self._res_mode_changed)
-        self.res_slider_label = QLabel('Прозрачность')
+        self.res_slider_label = ElidedLabel('Прозрачность', min_chars=0)     # при нехватке места — в подсказке
         self.res_slider_label.setObjectName('muted')
         self.res_slider = QSlider(Qt.Orientation.Horizontal)
         self.res_slider.setRange(0, 100)
         self.res_slider.setValue(50)
-        self.res_slider.setFixedWidth(110)
+        self.res_slider.setMinimumWidth(56)
+        self.res_slider.setMaximumWidth(110)
         self.res_slider.valueChanged.connect(self._res_slider_changed)
         self.blink_interval = QSpinBox()
         self.blink_interval.setRange(150, 3000)
@@ -300,7 +303,9 @@ class MainWindow(QMainWindow):
         for page, title in ((self.objects_studio, 'Объекты'), (self.epochs_studio, 'Эпохи'),
                             (self.stats_studio, 'Статистика'), (self.ai_center, 'AI Center'),
                             (self.batch_studio, 'Пакет')):
-            self.tabs.addTab(page, title)
+            # AI Center (пакет E6) — в вертикальной прокрутке: при 125–200 % на 768 строках колонка настроек
+            # иначе сжимается по высоте и поля накладываются
+            self.tabs.addTab(PageScroll(page) if page is self.ai_center else page, title)
             page.log.connect(self.log)
         self.tabs.tabBar().hide()
         self.tabs.setDocumentMode(True)
@@ -477,13 +482,15 @@ class MainWindow(QMainWindow):
 
         # ---- строка состояния
         self.engine_label = QLabel('')
-        self.coord_label = QLabel('')
-        self.crs_label = QLabel('')
+        # при 150–200 % строка состояния переполняется: координаты, CRS и состояние сокращаются (полный текст —
+        # в подсказке), масштаб карты не сокращается никогда
+        self.coord_label = ElidedLabel('', min_chars=8)
+        self.crs_label = ElidedLabel('', min_chars=6)
         self.scale_label = QLabel('')
-        self.hint = QLabel('')
+        self.hint = ElidedLabel('', min_chars=0)          # длинная подсказка сокращается, полный текст — в подсказке
         self.hint.setObjectName('hint')
         self.mode_label = QLabel('')
-        self.state_label = QLabel('Готово')
+        self.state_label = ElidedLabel('Готово', min_chars=8)
         self.progress = QProgressBar()
         self.progress.setFixedWidth(64)
         self.progress.setTextVisible(False)
@@ -675,6 +682,7 @@ class MainWindow(QMainWindow):
         self.act_settings = self._act(None, 'Настройки…', self.open_settings, 'Ctrl+,', 'gear')
         self.act_cancel = self._act(None, 'Отменить анализ', self.cancel_analysis, 'Esc')
         self.act_cancel.setEnabled(False)                 # Esc действует только во время анализа
+        self.act_cancel.setToolTip('Доступно только во время выполнения анализа')
         self.act_start = self._act(None, 'К списку проектов', self.close_project_to_start, 'Ctrl+Shift+O')
         h = self.header
         h.compute.clicked.connect(self.compute_clicked)
@@ -764,6 +772,8 @@ class MainWindow(QMainWindow):
         self._act(h, 'Документация', self.open_docs, QKeySequence('F1'))
         self._act(h, 'О программе', lambda: AboutDialog(self).exec())
         self.header.icon_buttons['menu'].setMenu(mb)
+        for menu in [mb, *mb.findChildren(QMenu)]:
+            menu.setToolTipsVisible(True)             # причины недоступных пунктов видны в подсказке
 
     def _fill_export_menu(self, menu: QMenu) -> None:
         from .. import export as exp
@@ -914,6 +924,16 @@ class MainWindow(QMainWindow):
             tb.add_view(key, act)
             self.stat_view_actions[key] = act
         self.stat_view_actions['tables'].setChecked(True)
+        cams = QActionGroup(self)
+        self.camera_actions = {}
+        for key, title, tip, sc in (('perspective', 'Перспектива', 'Перспективная камера 3D-сцены', 'P'),
+                                    ('top', 'Сверху', 'Ортогональный вид сверху', 'T'),
+                                    ('low', 'Низкий угол', 'Низкий угол обзора', 'L')):
+            act = A('cam_' + key, title, tip, lambda on, k=key: on and self._set_camera(k), sc, True, 'cube')
+            cams.addAction(act)
+            tb.add_camera(key, act)
+            self.camera_actions[key] = act
+        self.camera_actions['perspective'].setChecked(True)
         self.panel_actions = {}
         for key, title, tip, sc, ic, target in (
                 ('layers', 'Слои', 'Панель слоёв', 'F2', 'panelL', lambda: self.left_panel),
@@ -939,9 +959,22 @@ class MainWindow(QMainWindow):
         view.zoom(factor)
 
     def _zoom(self, factor: float) -> None:
-        views = (self.view_res,) if self.tabs.currentIndex() == 1 else (self.view_ref, self.view_mov)
+        """«+»/«−»: при синхронных картах масштабируется эталон, вторая карта следует за ним (раньше масштаб
+        применялся к обеим и через синхронизацию удваивался: +25 % давало +56 %)."""
+        if self.tabs.currentIndex() == 1:
+            views = (self.view_res,)
+        elif self.act_sync.isChecked() and self.view_ref.has_image() and self.view_mov.has_image():
+            views = (self.view_ref,)
+        else:
+            views = tuple(v for v in (self.view_ref, self.view_mov) if v.isVisible()) or (self.view_ref,)
         for v in views:
             v.zoom(factor)
+
+    def _set_camera(self, key: str) -> None:
+        """Камера 3D-сцены из строки инструментов (P/T/L); вне пространства 3D переключает в него."""
+        if self.ws != '3d':
+            self.set_workspace('3d')
+        self.preview3d.apply_preset(key)
 
     def toggle_3d(self) -> None:
         self.tabs.setCurrentIndex(0 if self.tabs.currentIndex() == 2 else 2)
@@ -1084,10 +1117,13 @@ class MainWindow(QMainWindow):
                 self._drop_tool_for(tools)
             self.toolbar.set_modes_visible(key in MAP_WS)
             self.toolbar.view_seg.setVisible(key == 'stat')
+            self.toolbar.cam_seg.setVisible(key == '3d')
             self.toolbar.caption.setText(dict((w[0], w[1]) for w in WORKSPACES + MORE_WORKSPACES)[key].upper())
             act = WS_ACT.get(key)
             self.header.compute.setEnabled(act is not None)
             self.header.compute.setText('Импорт' if key == 'data' else 'Вычислить')
+            self.toolbar._adapt()            # подписи/иконки по ширине (масштаб 125–200 %)
+            self.header._adapt()
             self.header.compute.setToolTip(f'{act} · F5' if act else 'В этом пространстве нечего вычислять')
             self.act_compute.setEnabled(act is not None)
             self._show_ws_page(apply_rec=apply_rec and (prev != key or force))
@@ -1177,6 +1213,8 @@ class MainWindow(QMainWindow):
                 self.toolbar.set_tools_visible(WS_TOOLS.get(page_ws, ()))
                 self.toolbar.set_modes_visible(page_ws in MAP_WS)
                 self.toolbar.view_seg.setVisible(page_ws == 'stat')
+                self.toolbar.cam_seg.setVisible(page_ws == '3d')
+                self.toolbar._adapt()
                 self.epoch_strip.setVisible(page_ws in MAP_WS)
             finally:
                 self._ws_guard = False
@@ -1567,6 +1605,8 @@ class MainWindow(QMainWindow):
             self.act_redo.setEnabled(self.undo_stack.can_redo())
             self.act_undo.setText('Отменить: ' + self.undo_stack.undo_label() if self.undo_stack.can_undo() else 'Отменить')
             self.act_redo.setText('Повторить: ' + self.undo_stack.redo_label() if self.undo_stack.can_redo() else 'Повторить')
+            self.act_undo.setToolTip('' if self.undo_stack.can_undo() else 'Нечего отменять: изменений проекта ещё не было')
+            self.act_redo.setToolTip('' if self.undo_stack.can_redo() else 'Нечего повторять: отменённых действий нет')
 
     def undo_clicked(self) -> None:
         if not self.undo_stack.can_undo():
@@ -3100,6 +3140,8 @@ class MainWindow(QMainWindow):
 
     def export_research_clicked(self, fmt: str) -> None:
         if self.research.result is None:
+            self.research.show_message(f'Нет результата для экспорта в {fmt.upper()}: сначала запустите эксперимент.')
+            self.statusBar().showMessage(f'Экспорт {fmt.upper()} недоступен: нет результата эксперимента', 6000)
             return
         from ..research import export_research
         path, _ = QFileDialog.getSaveFileName(self, 'Экспорт результата эксперимента',
@@ -3123,7 +3165,8 @@ class MainWindow(QMainWindow):
             self.research_side.set_records([], False, f'Список результатов не прочитан: {exc}')
             return
         self.research_side.set_records(recs, True)
-        self.research_side.save.setEnabled(self.research.result is not None)
+        set_available(self.research_side.save, self.research.result is not None,
+                      'Нет результата: запустите эксперимент в Research Studio')
 
     def save_research_to_project(self) -> None:
         saver = _opt('..research', 'save_result')

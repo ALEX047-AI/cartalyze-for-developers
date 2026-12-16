@@ -90,6 +90,7 @@ QCheckBox::indicator:checked {{ background: {accent}; border-color: {accent}; }}
 QAbstractItemView, QTextEdit, QPlainTextEdit {{ background-color: {panel}; alternate-background-color: {bg2};
     border: 1px solid {line}; selection-background-color: {sel}; selection-color: {text}; outline: 0; }}
 QTableView {{ gridline-color: {line}; }}
+QTableView::item {{ padding: 0 4px; }}
 QHeaderView::section {{ background-color: {bg2}; color: {mute}; border: 0; border-bottom: 1px solid {line};
     padding: 4px 8px; font-weight: 600; font-size: 10px; }}
 QListWidget::item {{ padding: 5px 8px; }}
