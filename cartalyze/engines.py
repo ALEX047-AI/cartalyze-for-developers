@@ -24,7 +24,9 @@ class GeoEngine(Protocol):
 
 class NativeEngine:
     name = 'native'
-    def analyze(self, reference, moving, source_points, target_points, validation=None, threshold=20):
+    def analyze(self, reference, moving, source_points, target_points, validation=None, threshold=20,
+                compute_changes=True):
+        """``compute_changes=False`` пропускает базовую маску изменений (не нужна методам, кроме baseline)."""
         import cv2
 
         from .registration import transform_points
@@ -45,7 +47,7 @@ class NativeEngine:
             if predicted.shape != dst.shape or len(dst)==0 or not np.isfinite(predicted).all() or not np.isfinite(dst).all():
                 raise ValueError('Неверные независимые контрольные точки')
             validation_rmse = float(np.sqrt(np.mean(np.sum((predicted-dst)**2, axis=1))))
-        changes = difference_mask(reference, registered, overlap, threshold)
+        changes = difference_mask(reference, registered, overlap, threshold) if compute_changes else None
         return AnalysisOutput(self.name, result.matrix, result.rmse, validation_rmse, registered, overlap, changes)
 
     def analyze_auto(self, reference, moving, method='ORB', threshold=20, validation=None):

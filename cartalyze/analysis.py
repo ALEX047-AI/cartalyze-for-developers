@@ -464,8 +464,14 @@ def _register(reference, moving, params: AnalysisParams, source_points, target_p
             warnings.append(f'Мало опорных точек для {model} ({n}); рекомендуется не менее {RECOMMENDED_POINTS[model]}')
         cancel.check()
         if model == 'affine':
-            engine = NativeEngine() if params.engine == 'native' else QGISEngine()
-            out = engine.analyze(reference, moving, fsrc, fdst, validation=validation, threshold=params.threshold)
+            if params.engine == 'native':
+                # базовая маска нужна только методу baseline; для остальных её расчёт лишь задерживал отмену (CT-17)
+                out = NativeEngine().analyze(reference, moving, fsrc, fdst, validation=validation,
+                                             threshold=params.threshold,
+                                             compute_changes=params.method == 'baseline')
+            else:
+                out = QGISEngine().analyze(reference, moving, fsrc, fdst, validation=validation,
+                                           threshold=params.threshold)
             return _Registration(out.engine, np.asarray(out.matrix, float), float(out.fit_rmse_px),
                                  out.validation_rmse_px, out.registered, out.overlap, out.changes, 'affine',
                                  gcp_inliers=inliers.tolist(), used_src=src, used_dst=dst)

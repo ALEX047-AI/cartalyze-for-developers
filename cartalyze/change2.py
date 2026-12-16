@@ -68,6 +68,60 @@ def denoise(feat: np.ndarray) -> np.ndarray:
     return np.dstack([cv2.medianBlur(np.ascontiguousarray(feat[..., c]), MEDIAN_K) for c in range(feat.shape[2])])
 
 
+BAND_ROWS = 256          # высота полосы для поэтапной обработки с проверкой отмены (результат бит-в-бит)
+
+
+def _noop() -> None:
+    return None
+
+
+def features_banded(rgb: np.ndarray, check=_noop, band: int = BAND_ROWS) -> np.ndarray:
+    """То же, что ``denoise(features(rgb))``, но полосами по строкам с вызовом ``check`` между полосами.
+
+    Медианный фильтр считается с перекрытием MEDIAN_K//2 строк, поэтому результат бит-в-бит равен монолитному.
+    """
+    a = np.asarray(rgb)
+    h = a.shape[0]
+    halo = MEDIAN_K // 2
+    feat = np.empty(a.shape[:2] + (2,), np.uint8)
+    for s in range(0, h, band):
+        feat[s:s + band] = features(a[s:s + band])
+        check()
+    out = np.empty_like(feat)
+    for s in range(0, h, band):
+        e = min(h, s + band)
+        s0, e0 = max(0, s - halo), min(h, e + halo)
+        blk = denoise(feat[s0:e0])
+        out[s:e] = blk[s - s0:s - s0 + (e - s)]
+        check()
+    return out
+
+
+def local_min_diff_banded(a: np.ndarray, b: np.ndarray, radius: int, check=_noop, band: int = BAND_ROWS) -> np.ndarray:
+    """То же, что ``local_min_diff``, полосами по строкам с проверкой отмены; результат бит-в-бит."""
+    h, w = a.shape
+    if radius == 0:
+        return local_min_diff(a, b, 0)
+    out = np.empty((h, w), np.uint8)
+
+    def one_way(x, y, s, e):
+        xs = x[s:e].astype(np.int16)
+        s0, e0 = max(0, s - radius), min(h, e + radius)
+        ys = y[s0:e0].astype(np.int16)
+        p = np.pad(ys, ((radius - (s - s0), radius - (e0 - e)), (radius, radius)), mode='edge')
+        hb = e - s
+        best = np.full((hb, w), 255, np.int16)
+        for dy in range(2 * radius + 1):
+            for dx in range(2 * radius + 1):
+                np.minimum(best, np.abs(xs - p[dy:dy + hb, dx:dx + w]), out=best)
+        return best
+    for s in range(0, h, band):
+        e = min(h, s + band)
+        out[s:e] = np.maximum(one_way(a, b, s, e), one_way(b, a, s, e)).astype(np.uint8)
+        check()
+    return out
+
+
 def histogram(values: np.ndarray, valid: np.ndarray) -> np.ndarray:
     return np.bincount(values[valid].ravel(), minlength=256).astype(np.float64)
 
@@ -203,17 +257,14 @@ def robust_change(reference, registered, valid, threshold: float = 20.0, radius:
     """
     check = check or (lambda: None)
     a, b, v = validate(reference, registered, valid, threshold, radius, min_area)
-    fa = denoise(features(a))
-    check()
-    fb = denoise(features(b))
-    check()
+    fa = features_banded(a, check)
+    fb = features_banded(b, check)
     diffs, models = [], []
     for c in range(2):
         lut, model = robust_linear_lut(joint_histogram(fa[..., c], fb[..., c], v))
         models.append(model)
         check()
-        diffs.append(local_min_diff(fa[..., c], lut[fb[..., c]], radius))
-        check()
+        diffs.append(local_min_diff_banded(fa[..., c], lut[fb[..., c]], radius, check))
     d = np.maximum(diffs[0], diffs[1])
     otsu = otsu_from_hist(histogram(d, v))
     t = effective_threshold(otsu, float(threshold))
