@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MSI Cartalyze для текущего пользователя (WiX Toolset 3.14). Сборка: python packaging/windows/build_msi.py -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Cartalyze $(var.DisplayVersion)" Language="1049" Codepage="1251"
+           Version="$(var.MsiVersion)" Manufacturer="Cartalyze team" UpgradeCode="9B1C7E44-2F0A-4D6B-8C31-7A5E2D9F4B10">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
+             Description="Cartalyze — сравнение и анализ карт" Comments="Версия $(var.DisplayVersion)" SummaryCodepage="1251" Platform="x64" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Установлена более новая версия Cartalyze." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Property Id="ARPPRODUCTICON" Value="CartalyzeIcon" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Icon Id="CartalyzeIcon" SourceFile="$(var.IconFile)" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsDir" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="Cartalyze">
+            <Directory Id="APPDIR" Name="app" />
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="InstallDirCleanup" Guid="3F2A9D61-58C4-4E0B-9B7E-1C6A4F8D2E57" Win64="yes">
+        <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+        <RemoveFolder Id="RemoveInstallDir" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\Cartalyze\Msi" Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="A84C1E3B-6D20-4F7A-B95E-2E8D7C1F0A64" Win64="yes">
+        <Shortcut Id="StartMenuCartalyze" Name="Cartalyze" Description="Cartalyze — сравнение и анализ карт"
+                  Target="[APPDIR]Cartalyze.exe" WorkingDirectory="APPDIR" />
+        <RegistryValue Root="HKCU" Key="Software\Cartalyze\Msi" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="C51E7A92-0B3D-4E68-8F24-6D9A3B7C5E18" Win64="yes">
+        <Shortcut Id="DesktopCartalyze" Name="Cartalyze" Description="Cartalyze — сравнение и анализ карт"
+                  Target="[APPDIR]Cartalyze.exe" WorkingDirectory="APPDIR" />
+        <RegistryValue Root="HKCU" Key="Software\Cartalyze\Msi" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Main" Title="Cartalyze" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="InstallDirCleanup" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+  </Product>
+</Wix>
