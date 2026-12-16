@@ -167,11 +167,19 @@ def engine_status() -> dict:
     return out
 
 
-def find_regions(changes: np.ndarray, georef: GeoRef | None = None, limit: int = 200) -> list[dict]:
-    """Связные области различий, по убыванию площади (в пикселях и, если возможно, в м²)."""
+class RegionList(list):
+    """Список областей; ``total`` — всего связных областей, ``truncated`` — список усечён до ``limit``."""
+    total: int = 0
+    truncated: bool = False
+
+
+def find_regions(changes: np.ndarray, georef: GeoRef | None = None, limit: int = 200) -> RegionList:
+    """Связные области различий, по убыванию площади (в пикселях и, если возможно, в м²); не более ``limit``."""
     count, _, stats, centroids = cv2.connectedComponentsWithStats(changes.astype(np.uint8), connectivity=8)
     order = sorted(range(1, count), key=lambda i: -int(stats[i, cv2.CC_STAT_AREA]))[:limit]
-    regions = []
+    regions = RegionList()
+    regions.total = count - 1
+    regions.truncated = count - 1 > len(order)
     for rank, i in enumerate(order, 1):
         x, y, w, h, area = (int(v) for v in stats[i])
         item = {'id': rank, 'pixels': area, 'bbox_px': [x, y, w, h],
@@ -669,6 +677,8 @@ def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisPara
         if validation is None:
             warnings.append('Независимые контрольные точки не заданы: RMSE подгонки не является оценкой точности')
         regions = find_regions(changes, reference_geo)
+        if regions.truncated:
+            warnings.append(f'Областей различий {regions.total}; в таблицу включены {len(regions)} крупнейших')
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
@@ -679,7 +689,8 @@ def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisPara
         'changed_fraction_of_overlap': (changed / compared_px) if compared_px else None,
         'fraction_basis': 'ОИ ∩ перекрытие' if roi is not None else 'перекрытие',
         'nodata_excluded_pixels': nodata_excluded,
-        'regions': len(regions), 'wall_seconds': time.perf_counter() - started,
+        'regions': regions.total, 'regions_listed': len(regions), 'regions_truncated': regions.truncated,
+        'wall_seconds': time.perf_counter() - started,
         'python_peak_allocated_bytes': int(peak),
         'memory_note': 'tracemalloc учитывает только выделения Python/NumPy, не полный RSS',
         'diagnostics': diag, 'method_note': METHOD_NOTES[params.method],

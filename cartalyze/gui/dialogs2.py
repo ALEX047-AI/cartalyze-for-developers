@@ -985,7 +985,7 @@ def _refresh_result(res, note: dict):
     stats = {**res.statistics, 'overlap_pixels': ov, 'changed_pixels': ch,
              'changed_fraction_of_overlap': (ch / ov) if ov else None}
     regions = find_regions(changes, res.georef)
-    stats['regions'] = len(regions)
+    stats['regions'] = getattr(regions, 'total', len(regions))
     area = pixel_area_m2(res.georef, ch) if res.georef is not None else None
     if area is not None:
         stats['changed_area_m2'] = area
