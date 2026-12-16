@@ -32,7 +32,28 @@ class QGISRunnerTests(unittest.TestCase):
         rep = compare_native_qgis({'reference': ref, 'moving': mov, 'source_points': src, 'target_points': dst},
                                   status=STATUS)
         self.assertEqual(rep['qgis_result']['backend'], 'qgis')
-        self.assertIn(rep['status'], ('VERIFIED', 'FAILED'))
+        self.assertEqual(rep['status'], 'VERIFIED', rep.get('metrics'))
+
+    @unittest.skipUnless(STATUS.available, 'QGIS не установлен: ' + STATUS.reason)
+    def test_ct35_transforms_within_tolerances(self):
+        """CT-35: те же входы в Native (OpenCV) и в процессе QGIS (GDAL) — допуски DEFAULT_TOLERANCES, не ослаблены."""
+        import cv2
+        import numpy as np
+        ref, mov0, _, _ = make_pair()
+        h, w = ref.shape[:2]
+        grid = np.array([[40, 30], [440, 30], [40, 290], [440, 290], [240, 160], [120, 220]], float)
+        cases = {'сдвиг': np.array([[1, 0, 6.0], [0, 1, -4.0]]),
+                 'поворот 4° и масштаб 1.03': cv2.getRotationMatrix2D((240, 160), 4, 1.03),
+                 'аффинное со скосом': np.array([[1, 0.05, 3.0], [0.0, 1, 2.0]])}
+        for name, m in cases.items():
+            moving = cv2.warpAffine(mov0, m, (w, h), flags=cv2.INTER_LINEAR)
+            src = np.hstack([grid, np.ones((len(grid), 1))]) @ m.T
+            rep = compare_native_qgis({'reference': ref, 'moving': moving, 'source_points': src, 'target_points': grid,
+                                       'threshold': 30}, status=STATUS)
+            with self.subTest(name):
+                self.assertEqual(rep['qgis_result']['backend'], 'qgis')
+                self.assertEqual(rep['status'], 'VERIFIED', rep['metrics'])
+                print(f"[CT-35] {name}: {rep['metrics']}")
 
 
 if __name__ == '__main__':

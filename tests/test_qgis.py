@@ -42,6 +42,11 @@ class TestEngineConsistency(unittest.TestCase):
     }
 
     def setUp(self):
+        try:
+            import cv2  # noqa: F401
+        except ImportError:
+            self.skipTest('В интерпретаторе QGIS нет OpenCV: сверка Native/QGIS выполняется межпроцессно '
+                          '(tests.test_qgis_runner.test_ct35_transforms_within_tolerances)')
         from cartalyze.engines import NativeEngine
         try:
             self.q = QGISEngine()

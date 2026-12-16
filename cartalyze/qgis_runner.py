@@ -62,13 +62,64 @@ class QGISStatus:
     root: str = ''
     versions: dict = field(default_factory=dict)
     searched: list = field(default_factory=list)
+    env: dict = field(default_factory=dict)   # переменные окружения процесса QGIS (окружение conda-forge)
 
     def to_dict(self) -> dict:
         return asdict(self)
 
 
+def _conda_root(path: Path) -> Path | None:
+    """Корень окружения conda-forge с QGIS для пути env, env/Library или env/Library/bin (None — не conda)."""
+    for base in (path, path.parent, path.parent.parent):
+        if (base / 'python.exe').is_file() and (base / 'Library' / 'python' / 'qgis').is_dir():
+            return base
+        if (base / 'bin' / 'python3').is_file() and (base / 'share' / 'qgis' / 'python' / 'qgis').is_dir():
+            return base
+    return None
+
+
+def conda_environment(root) -> dict:
+    """Переменные окружения, эквивалентные «conda activate» для QGIS из conda-forge (система не изменяется)."""
+    root = Path(root)
+    if os.name == 'nt':
+        lib = root / 'Library'
+        paths = [root, lib / 'mingw-w64' / 'bin', lib / 'usr' / 'bin', lib / 'bin', root / 'Scripts', root / 'bin']
+        pypath, share, prefix = lib / 'python', lib / 'share', lib
+    else:
+        paths = [root / 'bin']
+        pypath, share, prefix = root / 'share' / 'qgis' / 'python', root / 'share', root
+    return {'PATH': os.pathsep.join(str(x) for x in paths) + os.pathsep + os.environ.get('PATH', ''),
+            'PYTHONPATH': str(pypath), 'QGIS_PREFIX_PATH': str(prefix), 'CONDA_PREFIX': str(root),
+            'GDAL_DATA': str(share / 'gdal'), 'PROJ_DATA': str(share / 'proj'), 'PROJ_LIB': str(share / 'proj'),
+            'QT_QPA_PLATFORM': 'offscreen'}
+
+
+def _child_env(extra: dict) -> dict | None:
+    if not extra:
+        return None
+    env = {k: v for k, v in os.environ.items() if k not in ('PYTHONHOME', 'PYTHONPATH')}
+    env.update(extra)
+    return env
+
+
+def _conda_candidates() -> list[tuple[str, list[str], dict]]:
+    """Окружения conda-forge с QGIS: CARTALYZE_QGIS_ENV, QGIS_PREFIX_PATH, qgis_process в PATH."""
+    found: list[Path] = []
+    hints = [os.environ.get('CARTALYZE_QGIS_ENV', ''), os.environ.get('QGIS_PREFIX_PATH', '')]
+    qp = shutil.which('qgis_process')
+    if qp:
+        hints.append(str(Path(qp).parent))
+    for h in hints:
+        if h:
+            c = _conda_root(Path(h))
+            if c and c not in found:
+                found.append(c)
+    return [(str(c), [str(c / 'python.exe' if os.name == 'nt' else c / 'bin' / 'python3')], conda_environment(c))
+            for c in found]
+
+
 def _candidates() -> list[tuple[str, list[str]]]:
-    """(корень, команда python) — кандидаты интерпретатора QGIS."""
+    """(корень, команда python) — кандидаты интерпретатора QGIS (OSGeo4W, установщик QGIS, Linux)."""
     out: list[tuple[str, list[str]]] = []
     roots: list[str] = []
     if os.environ.get('QGIS_PREFIX_PATH'):
@@ -106,22 +157,22 @@ def _candidates() -> list[tuple[str, list[str]]]:
 
 def _searched() -> list[str]:
     if os.name == 'nt':
-        return ['QGIS_PREFIX_PATH', r'C:\OSGeo4W*\bin\python-qgis*.bat', r'C:\Program Files\QGIS*\bin\python-qgis*.bat',
+        return ['CARTALYZE_QGIS_ENV (conda-forge)', 'QGIS_PREFIX_PATH', r'C:\OSGeo4W*\bin\python-qgis*.bat', r'C:\Program Files\QGIS*\bin\python-qgis*.bat',
                 'PATH: qgis_process']
     return ['QGIS_PREFIX_PATH', 'PATH: qgis_process', '/usr/bin/qgis_process', '/usr/bin/python3 + import qgis']
 
 
 def detect(timeout: float = 60.0) -> QGISStatus:
     """Найти интерпретатор QGIS и проверить импорт qgis.core и osgeo.gdal. Никогда не бросает исключение."""
-    cands = _candidates()
+    cands = _conda_candidates() + [(root, cmd, {}) for root, cmd in _candidates()]
     if not cands:
         return QGISStatus(False, 'QGIS не найден: нет установки QGIS/OSGeo4W и qgis_process в PATH',
                           searched=_searched())
     reasons = []
-    for root, cmd in cands:
+    for root, cmd, extra in cands:
         try:
             proc = subprocess.run([*cmd, '-c', PROBE], capture_output=True, text=True, timeout=timeout,
-                                  encoding='utf-8', errors='replace')
+                                  encoding='utf-8', errors='replace', env=_child_env(extra))
         except (OSError, subprocess.TimeoutExpired) as exc:
             reasons.append(f'{cmd[-1]}: {exc}')
             continue
@@ -131,7 +182,7 @@ def detect(timeout: float = 60.0) -> QGISStatus:
             continue
         info = json.loads(line[len('CARTALYZE_PROBE '):])
         if 'qgis' in info and 'gdal' in info and 'numpy' in info:
-            return QGISStatus(True, '', ' '.join(cmd), cmd, root, info, _searched())
+            return QGISStatus(True, '', ' '.join(cmd), cmd, root, info, _searched(), dict(extra))
         reasons.append(f'{cmd[-1]}: ' + '; '.join(f'{k}={v}' for k, v in info.items() if k.endswith('_error')))
     return QGISStatus(False, 'QGIS найден, но окружение неработоспособно: ' + ' | '.join(reasons),
                       searched=_searched())
@@ -154,7 +205,8 @@ def run_qgis_analysis(status: QGISStatus, reference, moving, source_points, targ
         script.write_text(WORKER, encoding='utf-8')
         cmd = list(status.command)
         proc = subprocess.run([*cmd, str(script), str(work), str(PACKAGE_ROOT)], capture_output=True,
-                              text=True, timeout=timeout, encoding='utf-8', errors='replace')
+                              text=True, timeout=timeout, encoding='utf-8', errors='replace',
+                              env=_child_env(status.env))
         if proc.returncode != 0 or not (work / 'output.npz').is_file():
             raise RuntimeError(f'Процесс QGIS завершился с ошибкой ({proc.returncode}): {proc.stderr[-800:]}')
         out = dict(np.load(work / 'output.npz'))
