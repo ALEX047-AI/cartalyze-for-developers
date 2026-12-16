@@ -20,7 +20,10 @@ if Path('docs/AI_ASSISTANT.md').is_file():
     DATAS.append(('docs/AI_ASSISTANT.md', 'docs'))
 # 2.0: вторая точка входа — консольная cartalyze-cli.exe (selftest, demo, analyze, batch, replay).
 a = Analysis(['run_cartalyze.py', 'run_cli.py'], pathex=['.'], binaries=[], datas=DATAS,
-             hiddenimports=['cartalyze.cli', 'cartalyze.batch', 'cartalyze.manifest', 'keyring.backends.Windows'],
+             hiddenimports=['cartalyze.cli', 'cartalyze.batch', 'cartalyze.manifest', 'keyring.backends.Windows',
+                            'cartalyze.reconstruction', 'cartalyze.events', 'cartalyze.jobs', 'cartalyze.settings',
+                            'cartalyze.registration2', 'cartalyze.gui.dialogs2', 'cartalyze.gui.changes_panel',
+                            'cartalyze.gui.measure_panel', 'cartalyze.gui.shell', 'cartalyze.gui.mapheader'],
              hookspath=[], runtime_hooks=[],
              excludes=EXCLUDES, cipher=block_cipher, noarchive=False)
 # Убираем проверенно ненужное: переводы Qt и библиотеку Qt6Pdf (QtPdf не импортируется).
