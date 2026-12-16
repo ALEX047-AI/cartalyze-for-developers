@@ -7,6 +7,12 @@ $ErrorActionPreference = 'Stop'
 $InstallDir = $PSScriptRoot
 $app = Join-Path $InstallDir 'app'
 if (-not (Test-Path -LiteralPath (Join-Path $app 'Cartalyze.exe'))) { Write-Host "Не похоже на каталог установки Cartalyze: $InstallDir"; exit 2 }
+$running = Get-Process -Name 'Cartalyze','cartalyze-cli' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($app, [StringComparison]::OrdinalIgnoreCase) }
+if ($running) {
+  $m = 'Закройте Cartalyze и повторите удаление.'
+  if ($Quiet) { Write-Host $m } else { Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show($m, 'Удаление Cartalyze') }
+  exit 4
+}
 if (-not $NoShortcuts) {
   foreach ($dir in @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))) {
     $l = Join-Path $dir 'Cartalyze.lnk'
@@ -21,5 +27,8 @@ $rest = Get-ChildItem -LiteralPath $InstallDir -Force | Where-Object { $_.Name -
 if (-not $rest) {
   Start-Process -WindowStyle Hidden cmd.exe -ArgumentList "/c timeout /t 2 >nul & rmdir /s /q `"$InstallDir`""
 }
-if (-not $Quiet) { Write-Host 'Cartalyze удалён. Проекты и %APPDATA%\Cartalyze сохранены.' }
+if (-not $Quiet) {
+  Add-Type -AssemblyName System.Windows.Forms
+  [void][System.Windows.Forms.MessageBox]::Show('Cartalyze удалён. Проекты и настройки (%APPDATA%\Cartalyze) сохранены.', 'Удаление Cartalyze')
+}
 exit 0

@@ -4,6 +4,9 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File packaging\windows\build_setup.ps1 -Zip dist\Cartalyze-2.0.0-windows-x64-portable.zip -Version 2.0.0 -Out dist\Cartalyze-2.0.0-Setup.exe
 #>
+# Команды запуска содержат явный путь .\install.cmd: при NoDefaultCurrentDirectoryInExePath=1 (политика или среда
+# процесса) cmd.exe не ищет команды в текущем каталоге, и «cmd /c install.cmd» молча не выполнялся (причина сбоя rc.1/rc.2).
+# Итоговое сообщение показывает install.ps1 (успех или ошибка); строк не-ASCII в SED нет — IExpress читает SED в ANSI.
 param([Parameter(Mandatory)][string]$Zip, [Parameter(Mandatory)][string]$Version, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = 'Stop'
 $Zip = (Resolve-Path -LiteralPath $Zip).Path
@@ -28,13 +31,13 @@ CAB_ResvCodeSigning=0
 RebootMode=N
 InstallPrompt=
 DisplayLicense=
-FinishMessage=Cartalyze $Version установлен. Ярлык — в меню «Пуск» и на рабочем столе.
+FinishMessage=
 TargetName=$Out
 FriendlyName=Cartalyze $Version
-AppLaunched=cmd /c install.cmd
+AppLaunched=cmd /c .\install.cmd
 PostInstallCmd=<None>
-AdminQuietInstCmd=cmd /c install.cmd -Quiet
-UserQuietInstCmd=cmd /c install.cmd -Quiet
+AdminQuietInstCmd=cmd /c .\install.cmd -Quiet
+UserQuietInstCmd=cmd /c .\install.cmd -Quiet
 SourceFiles=SourceFiles
 [Strings]
 FILE0="Cartalyze-portable.zip"
