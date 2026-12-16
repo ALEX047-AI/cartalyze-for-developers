@@ -254,6 +254,7 @@ class AgentSession:
         if detect_injection(text):
             self._emit('warning', text='Запрос содержит фрагменты, похожие на команды обхода ограничений; '
                                        'инструменты всё равно проверяются по схеме и полномочиям.')
+        start = len(self.history)
         self.history.append({'role': 'user', 'content': text})
         self.transcript.append({'role': 'user', 'text': text})
         result_ids: list[str] = []
@@ -304,16 +305,24 @@ class AgentSession:
             self._emit('done', text=answer, result_ids=result_ids)
             return answer
         except Cancelled:
+            self._rollback(start)
             self._emit('error', kind='cancelled', text='Запрос отменён')
             raise
         except AIError as exc:
+            self._rollback(start)
             self._emit('error', kind=exc.kind, text=str(exc))
             raise
+
+    def _rollback(self, start: int) -> None:
+        """Прерванный ход не остаётся в истории модели: иначе следующий запрос получит «висящее» сообщение
+        пользователя или tool_calls без ответов инструментов (OpenAI-совместимые API отвечают 400)."""
+        del self.history[start:]
 
     def stream_reply(self, text: str, cancel: CancelToken | None = None) -> str:
         """Свободный ответ потоком (без инструментов); фрагменты уходят событиями text_delta."""
         cancel = cancel or CancelToken()
         text = str(text).strip()[:4000]
+        start = len(self.history)
         self.history.append({'role': 'user', 'content': text})
         parts: list[str] = []
         try:
@@ -322,9 +331,11 @@ class AgentSession:
                 parts.append(piece)
                 self._emit('text_delta', text=piece)
         except Cancelled:
+            self._rollback(start)
             self._emit('error', kind='cancelled', text='Поток остановлен пользователем')
             raise
         except AIError as exc:
+            self._rollback(start)
             self._emit('error', kind=exc.kind, text=str(exc))
             raise
         answer = ''.join(parts)
@@ -398,12 +409,17 @@ class AgentSession:
                        + json.dumps(schema, ensure_ascii=False))
         messages = [{'role': 'system', 'content': SYSTEM_PROMPT + '\n\n' + instruction},
                     {'role': 'user', 'content': text}]
+        start = len(self.history)
         self.history.append({'role': 'user', 'content': text})
         errors: list[str] = []
         raw = ''
         for _attempt in range(max(0, int(retries)) + 1):
-            cancel.check()
-            msg = self.provider.chat(messages, None, cancel)
+            try:
+                cancel.check()
+                msg = self.provider.chat(messages, None, cancel)
+            except (Cancelled, AIError):
+                self._rollback(start)
+                raise
             raw = msg.get('content') or ''
             try:
                 value = extract_json(raw)
@@ -418,6 +434,7 @@ class AgentSession:
             messages += [{'role': 'assistant', 'content': raw},
                          {'role': 'user', 'content': 'Ответ не соответствует схеме: ' + '; '.join(errors[:10])
                                                      + '. Верни исправленный JSON.'}]
+        self._rollback(start)
         err = StructuredOutputError('Ответ модели не соответствует схеме: ' + '; '.join(errors[:10]), errors, raw)
         self._emit('error', kind='schema', text=str(err))
         raise err

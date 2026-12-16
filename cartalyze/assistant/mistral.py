@@ -5,6 +5,7 @@ AssistantError с понятной причиной, ключ не попада�
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import urllib.error
@@ -59,14 +60,28 @@ class MistralConfig:
 Transport = Callable[[str, dict, dict, float], dict]
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Перенаправления не выполняются: иначе urllib перешлёт заголовок Authorization на другой адрес."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect())
+
+
 def _http_transport(url: str, headers: dict, payload: dict, timeout: float) -> dict:
     data = None if payload is None else json.dumps(payload).encode('utf-8')
     req = urllib.request.Request(url, data=data, headers=headers,
                                  method='GET' if data is None else 'POST')
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:      # noqa: S310 (https проверен)
+        with _OPENER.open(req, timeout=timeout) as resp:      # noqa: S310 (https проверен)
             return json.loads(resp.read().decode('utf-8'))
     except urllib.error.HTTPError as exc:
+        exc.close()
+        if 300 <= exc.code < 400:
+            raise AssistantError('redirect', f'Сервер вернул перенаправление ({exc.code}); перенаправления '
+                                             'отключены, ключ не пересылается') from None
         raise AssistantError(_status_kind(exc.code), _status_text(exc.code)) from None
     except TimeoutError:
         raise AssistantError('timeout', 'Превышено время ожидания ответа Mistral') from None
@@ -74,8 +89,10 @@ def _http_transport(url: str, headers: dict, payload: dict, timeout: float) -> d
         if isinstance(exc.reason, TimeoutError):
             raise AssistantError('timeout', 'Превышено время ожидания ответа Mistral') from None
         raise AssistantError('network', 'Сеть недоступна: помощник работает только онлайн') from None
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, http.client.HTTPException):
         raise AssistantError('server', 'Некорректный ответ сервера') from None
+    except OSError:
+        raise AssistantError('network', 'Соединение разорвано: помощник работает только онлайн') from None
 
 
 def _status_kind(code: int) -> str:
@@ -84,6 +101,7 @@ def _status_kind(code: int) -> str:
 
 def _status_text(code: int) -> str:
     return {401: 'Ключ API отклонён (401). Проверьте MISTRAL_API_KEY',
+            404: 'Модель или адрес API не найдены (404)',
             402: 'Для API-ключа не подключён тариф/бюджет Mistral (402)',
             403: 'Доступ запрещён (403) для этого ключа или модели',
             429: 'Превышен лимит запросов (429). Повторите позже'}.get(

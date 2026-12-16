@@ -213,7 +213,7 @@ class ClientTests(unittest.TestCase):
         return urllib.error.HTTPError('https://x', code, 'err', {}, io.BytesIO(b'{"secret":"SENSITIVE"}'))
 
     def test_http_status_mapping_without_leaking_secrets(self):
-        with mock.patch('urllib.request.urlopen') as op:
+        with mock.patch('cartalyze.assistant.mistral._OPENER.open') as op:   # без сети: подмена транспорта
             for code, kind in ((401, 'auth'), (403, 'auth'), (402, 'billing'), (429, 'rate_limit'),
                                (500, 'server'), (503, 'server')):
                 op.side_effect = self._http_error(code)
@@ -238,7 +238,7 @@ class ClientTests(unittest.TestCase):
 
     def test_timeout_and_network_errors(self):
         import urllib.error
-        with mock.patch('urllib.request.urlopen') as op:
+        with mock.patch('cartalyze.assistant.mistral._OPENER.open') as op:   # без сети: подмена транспорта
             for exc, kind in ((TimeoutError(), 'timeout'), (urllib.error.URLError(TimeoutError()), 'timeout'),
                               (urllib.error.URLError(OSError('dns')), 'network')):
                 op.side_effect = exc

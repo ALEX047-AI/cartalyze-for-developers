@@ -14,6 +14,7 @@ offline (детерминированный разбор команд, без LL
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -22,6 +23,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from collections.abc import Iterator
 from dataclasses import replace
 from urllib.parse import quote, urlparse
@@ -37,28 +39,87 @@ USER_AGENT = 'Cartalyze-AI-Center'
 class AIError(RuntimeError):
     """Ошибка провайдера; ``kind`` — машинная категория для UI и тестов."""
 
-    KINDS = ('auth', 'forbidden', 'billing', 'rate_limit', 'server', 'http', 'timeout', 'network',
-             'bad_json', 'stream_broken', 'cancelled', 'redirect', 'config', 'no_key', 'unsupported', 'schema')
+    KINDS = ('auth', 'forbidden', 'billing', 'rate_limit', 'not_found', 'server', 'http', 'timeout', 'network',
+             'protocol', 'bad_json', 'stream_broken', 'cancelled', 'redirect', 'config', 'no_key', 'unsupported',
+             'schema')
 
-    def __init__(self, kind: str, message: str, status: int | None = None):
+    def __init__(self, kind: str, message: str, status: int | None = None, retry_after: float | None = None):
         super().__init__(message)
         self.kind = kind
         self.status = status
+        self.retry_after = retry_after
 
 
-_STATUS_KIND = {401: 'auth', 403: 'forbidden', 402: 'billing', 429: 'rate_limit'}
-_STATUS_TEXT = {401: 'Ключ API отклонён (401)', 402: 'Нет оплаченного тарифа/бюджета для ключа (402)',
-                403: 'Доступ к модели или ресурсу запрещён (403)', 429: 'Превышен лимит запросов (429)'}
+_STATUS_KIND = {401: 'auth', 403: 'forbidden', 402: 'billing', 404: 'not_found', 429: 'rate_limit'}
+_STATUS_TEXT = {400: 'Некорректный запрос (400)', 401: 'Ключ API отклонён (401)',
+                402: 'Нет оплаченного тарифа/бюджета для ключа (402)',
+                403: 'Доступ к модели или ресурсу запрещён (403)',
+                404: 'Модель или адрес API не найдены (404): проверьте имя модели и адрес',
+                408: 'Сервер прервал запрос по тайм-ауту (408)',
+                429: 'Превышен лимит запросов (429)',
+                503: 'Модель или сервис временно недоступны (503)',
+                529: 'Сервис перегружен (529)'}
 RETRYABLE = {'rate_limit', 'server', 'timeout'}
+MAX_DETAIL_CHARS = 200
+_KEY_HINTS = ('API_KEY_INVALID', 'API key not valid', 'invalid_api_key', 'Incorrect API key', 'authentication_error')
 
 
-def status_error(code: int, provider: str) -> AIError:
-    kind = _STATUS_KIND.get(code, 'server' if code >= 500 else 'http')
+def scrub(text: str, secrets: tuple = ()) -> str:
+    """Убрать из текста ключ сеанса и строки, похожие на ключи/токены (для сообщений об ошибках)."""
+    from .agent import redact_secrets  # отложенный импорт: agent импортирует providers
+    return redact_secrets(str(text), tuple(s for s in secrets if s))
+
+
+def status_error(code: int, provider: str, detail: str = '', secrets: tuple = (),
+                 retry_after: float | None = None) -> AIError:
+    """Классифицировать HTTP-статус. ``detail`` — сообщение сервера (очищается от ключей и обрезается)."""
     if 300 <= code < 400:
         return AIError('redirect', f'{provider}: сервер вернул перенаправление ({code}); '
                                    'перенаправления отключены, авторизация не пересылается', code)
+    kind = _STATUS_KIND.get(code, 'server' if code >= 500 else 'http')
+    if code == 408:
+        kind = 'timeout'
     text = _STATUS_TEXT.get(code, f'Ошибка сервера (HTTP {code})' if code >= 500 else f'HTTP {code}')
-    return AIError(kind, f'{provider}: {text}', code)
+    if code == 400 and any(h.lower() in detail.lower() for h in _KEY_HINTS):
+        kind, text = 'auth', 'Ключ API отклонён (400: ключ недействителен)'     # так отвечает Gemini
+    msg = f'{provider}: {text}'
+    if kind == 'rate_limit' and retry_after:
+        msg += f'; повторите через {retry_after:g} с'
+    detail = scrub(' '.join(str(detail).split()), secrets)[:MAX_DETAIL_CHARS]
+    if detail:
+        msg += f'. Ответ сервера: «{detail}»'
+    return AIError(kind, msg, code, retry_after)
+
+
+def _error_detail(exc: urllib.error.HTTPError) -> str:
+    """Текст ошибки из тела ответа (форматы OpenAI, Anthropic, Gemini, Ollama); не более 4 КБ."""
+    try:
+        raw = exc.read(4096) or b''
+    except Exception:  # noqa: BLE001
+        raw = b''
+    text = raw.decode('utf-8', errors='replace')
+    try:
+        obj = json.loads(text)
+    except ValueError:
+        return '' if '<' in text[:50] else text.strip()          # HTML-страницу ошибки не показываем
+    err = obj.get('error', obj) if isinstance(obj, dict) else obj
+    if isinstance(err, str):
+        return err
+    if isinstance(err, dict):
+        parts = [str(err.get(k)) for k in ('message', 'status', 'type', 'code') if err.get(k)]
+        details = err.get('details')
+        if isinstance(details, list):
+            parts += [str(d.get('reason')) for d in details if isinstance(d, dict) and d.get('reason')]
+        return ' | '.join(parts)
+    return ''
+
+
+def _retry_after(exc: urllib.error.HTTPError) -> float | None:
+    try:
+        v = float(exc.headers.get('Retry-After', ''))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return v if v >= 0 else None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -66,7 +127,123 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None                     # urllib превратит 3xx в HTTPError: обрабатываем как ошибку
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect())
+# --------------------------------------------------------------------------- отмена на уровне сокета
+_LOCAL = threading.local()
+
+
+class _CancelWatch:
+    """Наблюдатель отмены одного HTTP-запроса.
+
+    При ``CancelToken.cancel()`` сокет запроса закрывается на уровне ОС (shutdown + closesocket): блокирующие
+    connect/recv в рабочем потоке прерываются сразу, а не по тайм-ауту. ``HTTPResponse.close()`` из другого
+    потока для этого не годится — он ждёт блокировку буфера, занятую читающим потоком.
+    """
+
+    POLL = 0.03
+
+    def __init__(self, cancel: CancelToken | None):
+        self.cancel = cancel
+        self.sock: socket.socket | None = None
+        self.fired = False
+        self._lock = threading.Lock()
+        self._done = threading.Event()
+        self.thread: threading.Thread | None = None
+        if cancel is not None:
+            self.thread = threading.Thread(target=self._run, name='cartalyze-ai-cancel', daemon=True)
+            self.thread.start()
+
+    def attach(self, sock: socket.socket) -> None:
+        with self._lock:
+            self.sock = sock
+            if self.fired:
+                self._abort()
+
+    def _abort(self) -> None:
+        sock = self.sock
+        if sock is None:
+            return
+        try:
+            sock.shutdown(socket.SHUT_RDWR)          # будит recv/poll (Linux, macOS)
+        except OSError:
+            pass
+        try:
+            fd = sock.detach()                       # закрыть дескриптор: прерывает select/connect (Windows)
+            if fd is not None and fd >= 0:
+                socket.close(fd)
+        except OSError:
+            pass
+
+    def _run(self) -> None:
+        while not self._done.wait(self.POLL):
+            if self.cancel is not None and self.cancel.cancelled:
+                with self._lock:
+                    self.fired = True
+                    self._abort()
+                return
+
+    def stop(self) -> None:
+        self._done.set()
+        t = self.thread
+        if t is not None and t is not threading.current_thread():
+            t.join(1.0)
+
+
+def _tracked_create_connection(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None, *_a, **_k):
+    """Как ``socket.create_connection``, но сокет регистрируется у наблюдателя отмены до connect()."""
+    watch = getattr(_LOCAL, 'watch', None)
+    host, port = address[0], address[1]
+    err: OSError | None = None
+    for af, st, proto, _cn, sa in socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM):
+        sock = socket.socket(af, st, proto)
+        try:
+            if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                sock.settimeout(timeout)
+            if source_address:
+                sock.bind(source_address)
+            if watch is not None:
+                watch.attach(sock)
+            sock.connect(sa)
+            return sock
+        except OSError as exc:
+            err = exc
+            try:
+                sock.close()
+            except OSError:
+                pass
+            if watch is not None and watch.fired:
+                raise
+    raise err if err is not None else OSError('getaddrinfo вернул пустой список')
+
+
+class _TrackedHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._create_connection = _tracked_create_connection
+
+
+class _TrackedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._create_connection = _tracked_create_connection
+
+    def connect(self):
+        super().connect()
+        watch = getattr(_LOCAL, 'watch', None)
+        if watch is not None:
+            watch.attach(self.sock)                  # после TLS-рукопожатия — обёрнутый сокет
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_TrackedHTTPConnection, req)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_TrackedHTTPSConnection, req, context=self._context)
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect(), _HTTPHandler(), _HTTPSHandler())
 
 
 # --------------------------------------------------------------------------- ключи и профиль
@@ -99,60 +276,66 @@ def is_local_endpoint(endpoint: str) -> bool:
 
 
 # --------------------------------------------------------------------------- HTTP
-class _Response:
-    """Ответ с наблюдателем отмены: при CancelToken.cancel() соединение закрывается."""
+_HTTP_BROKEN = (OSError, ValueError, AttributeError, http.client.HTTPException)
 
-    def __init__(self, resp, cancel: CancelToken | None):
+
+class _Response:
+    """Ответ с наблюдателем отмены: при CancelToken.cancel() сокет закрывается и чтение прерывается сразу."""
+
+    def __init__(self, resp, cancel: CancelToken | None, watch: _CancelWatch | None = None,
+                 timeout: float = 0.0, provider: str = ''):
         self.resp = resp
         self.cancel = cancel
-        self._done = threading.Event()
-        if cancel is not None:
-            threading.Thread(target=self._watch, daemon=True).start()
+        self.watch = watch if watch is not None else _CancelWatch(cancel)
+        self.timeout = timeout
+        self.provider = provider
 
-    def _watch(self) -> None:
-        while not self._done.is_set():
-            if self.cancel is not None and self.cancel.cancelled:
-                try:
-                    self.resp.close()
-                except Exception:  # noqa: BLE001
-                    pass
-                return
-            self._done.wait(0.05)
+    def _cancelled(self) -> bool:
+        return self.cancel is not None and self.cancel.cancelled
+
+    def _prefix(self) -> str:
+        return f'{self.provider}: ' if self.provider else ''
 
     def lines(self) -> Iterator[str]:
         try:
             while True:
-                if self.cancel is not None and self.cancel.cancelled:
+                if self._cancelled():
                     raise Cancelled('Запрос к модели отменён')
                 raw = self.resp.readline()
                 if not raw:
+                    if self._cancelled():
+                        raise Cancelled('Запрос к модели отменён')
                     return
                 yield raw.decode('utf-8', errors='replace').rstrip('\r\n')
         except Cancelled:
             raise
-        except (OSError, ValueError, AttributeError) as exc:
-            if self.cancel is not None and self.cancel.cancelled:
+        except _HTTP_BROKEN as exc:
+            if self._cancelled():
                 raise Cancelled('Запрос к модели отменён') from None
             if isinstance(exc, TimeoutError | socket.timeout):
-                raise AIError('timeout', 'Превышено время ожидания потока') from None
-            raise AIError('stream_broken', 'Поток ответа прерван') from None
+                raise AIError('timeout', f'{self._prefix()}поток ответа остановился: нет данных дольше '
+                                         f'{self.timeout:g} с') from None
+            raise AIError('stream_broken', f'{self._prefix()}поток ответа прерван') from None
 
     def read_json(self):
         try:
             data = self.resp.read()
-        except (OSError, ValueError) as exc:
-            if self.cancel is not None and self.cancel.cancelled:
+        except _HTTP_BROKEN as exc:
+            if self._cancelled():
                 raise Cancelled('Запрос к модели отменён') from None
             if isinstance(exc, TimeoutError | socket.timeout):
-                raise AIError('timeout', 'Превышено время ожидания ответа') from None
-            raise AIError('network', 'Соединение прервано') from None
+                raise AIError('timeout', f'{self._prefix()}превышено время ожидания ответа '
+                                         f'({self.timeout:g} с)') from None
+            raise AIError('network', f'{self._prefix()}соединение прервано при чтении ответа') from None
+        if self._cancelled():
+            raise Cancelled('Запрос к модели отменён')
         try:
             return json.loads(data.decode('utf-8'))
         except (ValueError, UnicodeDecodeError):
-            raise AIError('bad_json', 'Сервер вернул некорректный JSON') from None
+            raise AIError('bad_json', f'{self._prefix()}сервер вернул некорректный JSON') from None
 
     def close(self) -> None:
-        self._done.set()
+        self.watch.stop()
         try:
             self.resp.close()
         except Exception:  # noqa: BLE001
@@ -167,6 +350,7 @@ class Provider:
     needs_key = True
     max_retries = 2
     backoff = 0.5
+    max_retry_after = 10.0          # Retry-After больше этого — без повтора, сразу ошибка
 
     def __init__(self, profile: ProviderProfile, api_key: str | None = None):
         if profile.endpoint:
@@ -208,6 +392,13 @@ class Provider:
     def _url(self, path: str) -> str:
         return self.profile.endpoint.rstrip('/') + path
 
+    def _sleep(self, wait: float, cancel: CancelToken | None) -> None:
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline:
+            if cancel is not None and cancel.cancelled:
+                raise Cancelled('Запрос к модели отменён')
+            time.sleep(min(0.05, wait))
+
     def _open(self, url: str, payload: dict | None, cancel: CancelToken | None, retry: bool,
               method: str | None = None) -> _Response:
         if cancel is not None and cancel.cancelled:
@@ -215,41 +406,57 @@ class Provider:
         if payload is not None and not self.profile.model:
             raise AIError('config', 'Модель не выбрана: выберите из списка или введите имя вручную')
         headers = self._headers()
+        secrets = (self._key() or '',)
+        timeout = float(self.profile.timeout)
         data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode('utf-8')
         attempts = 1 + (self.max_retries if retry else 0)
         last: AIError | None = None
         for n in range(attempts):
             if n:
                 wait = self.backoff * (2 ** (n - 1))
-                deadline = time.monotonic() + wait
-                while time.monotonic() < deadline:
-                    if cancel is not None and cancel.cancelled:
-                        raise Cancelled('Запрос к модели отменён')
-                    time.sleep(min(0.05, wait))
+                if last is not None and last.retry_after:
+                    wait = max(wait, last.retry_after)
+                self._sleep(wait, cancel)
             req = urllib.request.Request(url, data=data, headers=headers,
                                          method=method or ('GET' if data is None else 'POST'))
             self.calls += 1
+            watch = _CancelWatch(cancel)
+            _LOCAL.watch = watch
             try:
-                resp = _OPENER.open(req, timeout=float(self.profile.timeout))  # noqa: S310 (схема проверена)
-                return _Response(resp, cancel)
+                resp = _OPENER.open(req, timeout=timeout)  # noqa: S310 (схема проверена)
             except urllib.error.HTTPError as exc:
-                last = status_error(exc.code, self.name)
+                watch.stop()
+                if cancel is not None and cancel.cancelled:
+                    raise Cancelled('Запрос к модели отменён') from None
+                last = status_error(exc.code, self.name, _error_detail(exc), secrets, _retry_after(exc))
                 try:
                     exc.close()
                 except Exception:  # noqa: BLE001
                     pass
-            except TimeoutError:
-                last = AIError('timeout', f'{self.name}: превышено время ожидания ответа')
-            except urllib.error.URLError as exc:
-                if isinstance(exc.reason, TimeoutError | socket.timeout):
-                    last = AIError('timeout', f'{self.name}: превышено время ожидания ответа')
-                else:
+            except (OSError, http.client.HTTPException, ValueError) as exc:
+                watch.stop()
+                if cancel is not None and cancel.cancelled:
+                    raise Cancelled('Запрос к модели отменён') from None
+                reason = exc.reason if isinstance(exc, urllib.error.URLError) else None
+                if isinstance(reason, TimeoutError | socket.timeout):
+                    last = AIError('timeout', f'{self.name}: не удалось подключиться к серверу за {timeout:g} с')
+                elif isinstance(exc, TimeoutError | socket.timeout):
+                    last = AIError('timeout', f'{self.name}: сервер не ответил за {timeout:g} с')
+                elif isinstance(exc, urllib.error.URLError):
                     raise AIError('network', f'{self.name}: сервис недоступен (нет сети или адрес неверен). '
                                              'Ручные функции Cartalyze работают') from None
-            except (ConnectionError, OSError):
-                raise AIError('network', f'{self.name}: соединение не установлено') from None
+                elif isinstance(exc, http.client.HTTPException | ValueError):
+                    raise AIError('protocol', f'{self.name}: сервер вернул некорректный HTTP-ответ') from None
+                else:
+                    raise AIError('network', f'{self.name}: соединение разорвано или не установлено') from None
+            else:
+                return _Response(resp, cancel, watch, timeout, self.name)
+            finally:
+                _LOCAL.watch = None
             if last.kind not in RETRYABLE:
                 raise last
+            if last.retry_after is not None and last.retry_after > self.max_retry_after:
+                raise last                           # сервер просит ждать дольше разумного: не висим
         assert last is not None
         raise last
 
@@ -306,6 +513,24 @@ def _parse_sse(lines: Iterator[str]) -> Iterator[tuple[str, str]]:
         yield event, '\n'.join(data)
 
 
+def _as_dict(obj, provider: str) -> dict:
+    if not isinstance(obj, dict):
+        raise AIError('bad_json', f'{provider}: неожиданный формат ответа (ожидался объект JSON)')
+    return obj
+
+
+def _args_dict(args) -> dict:
+    """Аргументы вызова как объект (для протоколов, где они передаются объектом). Некорректный JSON из истории
+    (например, от другого провайдера) не ломает следующий запрос: передаётся пустой объект."""
+    if isinstance(args, dict):
+        return args
+    try:
+        val = json.loads(args or '{}')
+    except (TypeError, ValueError):
+        return {}
+    return val if isinstance(val, dict) else {}
+
+
 def _loads(text: str):
     try:
         return json.loads(text)
@@ -340,7 +565,9 @@ class OpenAICompatibleProvider(Provider):
             msg = out['choices'][0]['message']
         except (KeyError, IndexError, TypeError):
             raise AIError('bad_json', 'Ответ не содержит choices[0].message') from None
-        return {'role': 'assistant', 'content': msg.get('content') or '',
+        if not isinstance(msg, dict):
+            raise AIError('bad_json', 'Ответ не содержит choices[0].message')
+        return {'role': 'assistant', 'content': _text_content(msg.get('content')),
                 'tool_calls': _normalize_calls(msg.get('tool_calls') or [])}
 
     def stream(self, messages, cancel=None) -> Iterator[str]:
@@ -354,26 +581,46 @@ class OpenAICompatibleProvider(Provider):
                 chunk = _loads(data)
                 if isinstance(chunk, dict) and 'error' in chunk:
                     raise AIError('server', f'{self.name}: ошибка в потоке')
-                try:
-                    delta = chunk['choices'][0].get('delta', {}).get('content')
-                except (KeyError, IndexError, TypeError, AttributeError):
-                    raise AIError('bad_json', 'Неожиданный формат фрагмента потока') from None
-                if delta:
-                    yield delta
+                choices = chunk.get('choices') if isinstance(chunk, dict) else None
+                if not isinstance(choices, list):
+                    raise AIError('bad_json', f'{self.name}: неожиданный формат фрагмента потока')
+                if not choices:                      # служебный фрагмент (usage) без выбора
+                    continue
+                delta = choices[0].get('delta') if isinstance(choices[0], dict) else None
+                piece = _text_content((delta or {}).get('content')) if isinstance(delta or {}, dict) else ''
+                if piece:
+                    yield piece
         finally:
             r.close()
         if not finished:
             raise AIError('stream_broken', f'{self.name}: поток оборвался до [DONE]')
 
 
+def _text_content(content) -> str:
+    """Текст сообщения: строка или список частей [{'type': 'text', 'text': ...}] (Mistral, часть совместимых API)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return ''.join(str(p.get('text', '')) for p in content
+                       if isinstance(p, dict) and p.get('type', 'text') == 'text')
+    return ''
+
+
+def new_call_id() -> str:
+    """Уникальный id вызова, если провайдер его не дал (Ollama, Gemini): защита от ложного «повтора»."""
+    return f'call_{uuid.uuid4().hex[:16]}'
+
+
 def _normalize_calls(calls) -> list[dict]:
     out = []
-    for i, c in enumerate(calls if isinstance(calls, list) else []):
-        fn = c.get('function', {}) if isinstance(c, dict) else {}
+    for c in calls if isinstance(calls, list) else []:
+        if not isinstance(c, dict):
+            continue
+        fn = c.get('function', {}) if isinstance(c.get('function'), dict) else {}
         args = fn.get('arguments', {})
-        if isinstance(args, dict):
+        if isinstance(args, dict | list):
             args = json.dumps(args, ensure_ascii=False)
-        out.append({'id': str(c.get('id') or f'call_{i}'), 'type': 'function',
+        out.append({'id': str(c.get('id') or new_call_id()), 'type': 'function',
                     'function': {'name': str(fn.get('name', '')), 'arguments': str(args or '{}')}})
     return out
 
@@ -404,7 +651,7 @@ class OllamaProvider(Provider):
         return {'tools': 'model_dependent', 'stream': True, 'list_models': True, 'mode': self.mode, 'live': True}
 
     def list_models(self) -> list[str]:
-        out = self._json(self._url('/api/tags'), None, None)
+        out = _as_dict(self._json(self._url('/api/tags'), None, None), self.name)
         return [str(m.get('name')) for m in (out.get('models') or []) if isinstance(m, dict)]
 
     def _payload(self, messages, tools=None, stream=False) -> dict:
@@ -413,7 +660,7 @@ class OllamaProvider(Provider):
             mm = {'role': m['role'], 'content': m.get('content') or ''}
             if m.get('tool_calls'):
                 mm['tool_calls'] = [{'function': {'name': c['function']['name'],
-                                                  'arguments': _loads(c['function']['arguments'] or '{}')}}
+                                                  'arguments': _args_dict(c['function'].get('arguments'))}}
                                     for c in m['tool_calls']]
             msgs.append(mm)
         p = {'model': self.profile.model, 'messages': msgs, 'stream': stream,
@@ -427,7 +674,7 @@ class OllamaProvider(Provider):
         msg = out.get('message') if isinstance(out, dict) else None
         if not isinstance(msg, dict):
             raise AIError('bad_json', 'Ответ Ollama не содержит message')
-        return {'role': 'assistant', 'content': msg.get('content') or '',
+        return {'role': 'assistant', 'content': _text_content(msg.get('content')),
                 'tool_calls': _normalize_calls(msg.get('tool_calls') or [])}
 
     def stream(self, messages, cancel=None) -> Iterator[str]:
@@ -438,6 +685,8 @@ class OllamaProvider(Provider):
                 if not line.strip():
                     continue
                 obj = _loads(line)
+                if not isinstance(obj, dict):
+                    raise AIError('bad_json', 'Ollama: неожиданный формат строки потока')
                 if obj.get('error'):
                     raise AIError('server', 'Ollama: ошибка в потоке')
                 piece = (obj.get('message') or {}).get('content')
@@ -461,7 +710,7 @@ class AnthropicProvider(Provider):
         return {'x-api-key': key, 'anthropic-version': self.API_VERSION}
 
     def list_models(self) -> list[str]:
-        out = self._json(self._url('/models'), None, None)
+        out = _as_dict(self._json(self._url('/models'), None, None), self.name)
         return [str(m.get('id')) for m in (out.get('data') or []) if isinstance(m, dict)]
 
     @staticmethod
@@ -481,7 +730,7 @@ class AnthropicProvider(Provider):
             elif role == 'assistant' and m.get('tool_calls'):
                 blocks = [{'type': 'text', 'text': m['content']}] if m.get('content') else []
                 blocks += [{'type': 'tool_use', 'id': c['id'], 'name': c['function']['name'],
-                            'input': _loads(c['function']['arguments'] or '{}')} for c in m['tool_calls']]
+                            'input': _args_dict(c['function'].get('arguments'))} for c in m['tool_calls']]
                 out.append({'role': 'assistant', 'content': blocks})
             else:
                 out.append({'role': role, 'content': m.get('content') or ''})
@@ -505,11 +754,11 @@ class AnthropicProvider(Provider):
         blocks = out.get('content') if isinstance(out, dict) else None
         if not isinstance(blocks, list):
             raise AIError('bad_json', 'Ответ Anthropic не содержит content')
-        text = ''.join(b.get('text', '') for b in blocks if b.get('type') == 'text')
-        calls = [{'id': b.get('id', f'call_{i}'), 'type': 'function',
+        text = ''.join(b.get('text', '') for b in blocks if isinstance(b, dict) and b.get('type') == 'text')
+        calls = [{'id': b.get('id') or new_call_id(), 'type': 'function',
                   'function': {'name': b.get('name', ''), 'arguments': json.dumps(b.get('input') or {},
                                                                                   ensure_ascii=False)}}
-                 for i, b in enumerate(blocks) if b.get('type') == 'tool_use']
+                 for b in blocks if isinstance(b, dict) and b.get('type') == 'tool_use']
         return {'role': 'assistant', 'content': text, 'tool_calls': calls}
 
     def stream(self, messages, cancel=None) -> Iterator[str]:
@@ -518,6 +767,8 @@ class AnthropicProvider(Provider):
         try:
             for event, data in _parse_sse(r.lines()):
                 obj = _loads(data)
+                if not isinstance(obj, dict):
+                    raise AIError('bad_json', 'Anthropic: неожиданный формат события потока')
                 kind = event or obj.get('type', '')
                 if kind == 'error':
                     raise AIError('server', 'Anthropic: ошибка в потоке')
@@ -540,12 +791,13 @@ class GeminiProvider(Provider):
         return {'x-goog-api-key': key}          # ключ только в заголовке, не в URL
 
     def list_models(self) -> list[str]:
-        out = self._json(self._url('/models'), None, None)
+        out = _as_dict(self._json(self._url('/models'), None, None), self.name)
         return [str(m.get('name', '')).removeprefix('models/') for m in (out.get('models') or [])
                 if isinstance(m, dict)]
 
     def _model_url(self, method: str) -> str:
-        return self._url(f'/models/{quote(self.profile.model, safe="-._")}:{method}')
+        model = self.profile.model.removeprefix('models/')
+        return self._url(f'/models/{quote(model, safe="-._")}:{method}')
 
     @staticmethod
     def convert_messages(messages: list[dict]) -> tuple[str, list[dict]]:
@@ -559,15 +811,18 @@ class GeminiProvider(Provider):
                     resp = json.loads(m.get('content') or '{}')
                 except ValueError:
                     resp = {'text': m.get('content')}
-                out.append({'role': 'user', 'parts': [{'functionResponse': {
-                    'name': m.get('name') or names.get(m.get('tool_call_id'), ''),
-                    'response': resp if isinstance(resp, dict) else {'value': resp}}}]})
+                part = {'functionResponse': {'name': m.get('name') or names.get(m.get('tool_call_id'), ''),
+                                             'response': resp if isinstance(resp, dict) else {'value': resp}}}
+                if out and out[-1]['role'] == 'user' and out[-1]['parts']                         and all('functionResponse' in x for x in out[-1]['parts']):
+                    out[-1]['parts'].append(part)    # ответы на параллельные вызовы — в одном ходе (требование API)
+                else:
+                    out.append({'role': 'user', 'parts': [part]})
             elif role == 'assistant':
                 parts = [{'text': m['content']}] if m.get('content') else []
                 for c in m.get('tool_calls') or []:
                     names[c['id']] = c['function']['name']
                     parts.append({'functionCall': {'name': c['function']['name'],
-                                                   'args': _loads(c['function']['arguments'] or '{}')}})
+                                                   'args': _args_dict(c['function'].get('arguments'))}})
                 out.append({'role': 'model', 'parts': parts or [{'text': ''}]})
             else:
                 out.append({'role': 'user', 'parts': [{'text': m.get('content') or ''}]})
@@ -595,11 +850,11 @@ class GeminiProvider(Provider):
     def chat(self, messages, tools=None, cancel=None) -> dict:
         out = self._json(self._model_url('generateContent'), self._payload(messages, tools), cancel)
         parts = self._parts(out)
-        text = ''.join(p.get('text', '') for p in parts)
-        calls = [{'id': f'call_{i}', 'type': 'function',
+        text = ''.join(p.get('text', '') for p in parts if isinstance(p, dict) and not p.get('thought'))
+        calls = [{'id': str(p['functionCall'].get('id') or new_call_id()), 'type': 'function',
                   'function': {'name': p['functionCall'].get('name', ''),
                                'arguments': json.dumps(p['functionCall'].get('args') or {}, ensure_ascii=False)}}
-                 for i, p in enumerate(parts) if 'functionCall' in p]
+                 for p in parts if isinstance(p, dict) and isinstance(p.get('functionCall'), dict)]
         return {'role': 'assistant', 'content': text, 'tool_calls': calls}
 
     def stream(self, messages, cancel=None) -> Iterator[str]:
@@ -609,12 +864,17 @@ class GeminiProvider(Provider):
         try:
             for _e, data in _parse_sse(r.lines()):
                 obj = _loads(data)
-                parts = self._parts(obj)
+                if isinstance(obj, dict) and obj.get('error'):
+                    raise AIError('server', 'Gemini: ошибка в потоке')
+                cand = (obj.get('candidates') or [None])[0] if isinstance(obj, dict) else None
+                if not isinstance(cand, dict):
+                    raise AIError('bad_json', 'Gemini: фрагмент потока без candidates')
+                parts = (cand.get('content') or {}).get('parts') or []
                 got = True
                 for p in parts:
-                    if p.get('text'):
+                    if isinstance(p, dict) and p.get('text') and not p.get('thought'):
                         yield p['text']
-                if (obj.get('candidates') or [{}])[0].get('finishReason'):
+                if cand.get('finishReason'):
                     finished = True
         finally:
             r.close()

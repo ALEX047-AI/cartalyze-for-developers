@@ -83,6 +83,7 @@ class AICenter(QWidget):
         self._turn_done = False
         self._turn_tools: list[dict] = []
         self._use_stream_turn = False
+        self._error_shown = False          # ошибка хода уже показана событием сеанса (не дублировать)
         self.bridge = _EventBridge()
         self.bridge.event.connect(self._on_event)
 
@@ -451,6 +452,7 @@ class AICenter(QWidget):
     def _run(self, func, done, label: str) -> None:
         if self.thread is not None and self.thread.isRunning():
             return
+        self._error_shown = False
         self.thread = TaskThread(lambda token, _p: func(token), self)
         self.thread.succeeded.connect(done)
         self.thread.failed.connect(lambda m: self._finish(f'{label}: {m}', error=True))
@@ -466,8 +468,9 @@ class AICenter(QWidget):
             self._end_stream(self._stream_text + ('\n[ответ прерван]' if self._stream_text else ''), [])
         if text:
             self.conn.setText(text)
-            if error:
+            if error and not self._error_shown:
                 self._append('error', text)
+        self._error_shown = False
 
     def load_models(self) -> None:
         self._save_profile()
@@ -638,6 +641,7 @@ class AICenter(QWidget):
             self.cards.addItem(('✓ подтверждено: ' if data.get('approved') else '✗ отклонено: ')
                                + str(data.get('message', ''))[:120])
         elif kind == 'error':
+            self._error_shown = True
             self._append('error', f'{data.get("kind")}: {data.get("text")}')
 
     # ---- отображение ---------------------------------------------------------------------------
