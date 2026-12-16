@@ -190,18 +190,22 @@
 | 8 Distribution and Release Quality | сборка rc.2, установка, восстановление | выполнено (см. Reports/2.0.0-rc.2) |
 | 9 Final Requirements Audit | REQUIREMENTS_MATRIX, START_HERE | выполнено (Reports/2.0.0-rc.2) |
 
-## OPE-005-E — Real-World Validation & Product Hardening (состояние на паузе 16.12.2026 19:20 МСК)
+## OPE-005-E — Real-World Validation & Product Hardening (СТОП по распоряжению владельца 16.12.2026 22:15 МСК)
 | ID | Задача | Статус | Доказательство |
 |---|---|---|---|
-| E-INS-01 | Причина сбоя Setup.exe, исправление, сценарий в профиле | VERIFIED | 1693091; Tests/install_rc3/user_profile_test_fix.log |
+| E-INS-01 | Причина сбоя Setup.exe, исправление, сценарий в профиле | VERIFIED (на сборке rc.2) | 1693091; Tests/install_rc3/user_profile_test_fix.log |
 | E-INS-02 | Inno Setup | VERIFIED (на сборке rc.2) | 5fb8ade; Tests/install_rc3/inno_profile_test_rc2build.log |
-| E-INS-03 | MSI (WiX) | PARTIAL (обновление между версиями не проверено) | d7dbf91 |
+| E-INS-03 | MSI (WiX) | PARTIAL (обновление rc.2→rc.3 не проверено; сборка rc.3 не выполнялась) | d7dbf91 |
 | E-AI-01 | AI Center: все провайдеры на локальных эмуляторах | VERIFIED | 9632be9; Tests/ai/AI_VERIFICATION.md |
-| E-PERF-01 | Регрессия CT-17 | IMPLEMENTED_NOT_VERIFIED (повтор приёмки не выполнен) | f7436d2; Tests/perf |
+| E-PERF-01 | Регрессия CT-17 (отмена) | IMPLEMENTED_NOT_VERIFIED (повтор приёмки не выполнен) | f7436d2; Tests/perf/cancel_gaps_after.txt |
+| E-PERF-02 | Профиль запуска, памяти, отзывчивости | NOT_STARTED (скрипт Tests/perf/perf_profile.py написан, не запускался) | — |
 | E-CV-01 | Конвейер CV, независимая оценка | VERIFIED (реальные карты IoU 0.35–0.44) | 0fc4dfb; Tests/cv/CV_EVAL.md |
-| E-DATA-01 | Research Dataset 1.0 | PARTIAL (данные и манифест есть; проверка не завершена) | ff47c5b; Workspace/Research_Dataset_1.0 |
-| E-DATA-02 | Полевые испытания на реальных картах | NOT_STARTED | — |
-| E-UI-01 | Обрезка подписей 125 %, масштабы 100–200 %, аудит Concept D | IN_PROGRESS (не закоммичено) | Checkpoints/2026-12-16_1915_pause |
-| E-GIS-01 | QGIS (conda-forge) и CT-35 | IN_PROGRESS | Tests/qgis_install.log |
-| E-LNX-01 | Linux-сборка в Docker | IN_PROGRESS (прервана на паузе) | packaging/linux/docker_build.sh |
-| E-REL-01 | rc.3: приёмка, сборка, документы, поставка | NOT_STARTED | — |
+| E-DATA-01 | Research Dataset 1.0 | VERIFIED (49 файлов, проверка SHA-256) | ff47c5b; Workspace/Research_Dataset_1.0 |
+| E-DATA-02 | Полевые испытания на реальных картах | VERIFIED (13 испытаний, 16 дефектов) | Tests/realworld/REALWORLD_REPORT.md |
+| E-DATA-03 | Исправление дефектов полевых испытаний | IMPLEMENTED (13 из 16: 1–9, 12–15; тесты модулей OK; полный прогон после исправлений не выполнен). 10, 11, 16 — в KNOWN_LIMITATIONS | 7157f72, 112f09b, 28b57e9, b6cbc41, 71f49ac, 09fc5e8, 95ea879 |
+| E-UI-01 | Обрезка подписей 125 %, масштабы 100–200 %, аудит Concept D | VERIFIED (0 дефектов, строгий режим) | 2741953, 2fe66b5; Tests/ui_scaling |
+| E-GIS-01 | QGIS 4.4 (conda-forge) и CT-35 | VERIFIED (3 преобразования в допусках) | 242be5f; Tests/qgis/test_qgis_runner.log |
+| E-CT23-01 | Независимая проверка CT-23 | VERIFIED (дефект найден и исправлен, 841/841; демо R1 — 5/6 без изменений) | 63be335; Tests/ct23_independent |
+| E-LNX-01 | Linux-сборка в Docker Ubuntu 24.04 | PARTIAL (1-й прогон: 562 теста, 8 сбоев проверки путей AI — исправлено 95ea879; повторный прогон прерван СТОПом) | Tests/linux/ubuntu_24.04 (1-й прогон перезаписан) |
+| E-REL-01 | rc.3: версия и CHANGELOG | IMPLEMENTED (версия 2.0.0-rc.3 в коде; тег не ставился) | 7033a70 |
+| E-REL-02 | rc.3: полный прогон, приёмка CT/E2E, сборка EXE/установщиков, документы DOCX/PDF, презентация, поставка, тег | NOT_STARTED | полный прогон до исправлений полевых дефектов: 571 OK, Tests/full/unittest_rc3.log |
