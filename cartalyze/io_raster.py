@@ -66,11 +66,14 @@ def _georef_from_tags(tags, width: int, height: int) -> tuple[GeoRef | None, lis
         return tags[code].value if code in tags else None
     keys = val(_TAG_GEOKEYS)
     epsg = None
+    pixel_is_point = False
     if keys is not None:
         keys = list(keys)
         for i in range(4, 4 + 4 * int(keys[3]), 4):
             if keys[i] in (2048, 3072) and keys[i + 1] == 0:
                 epsg = int(keys[i + 3])
+            if keys[i] == 1025 and keys[i + 1] == 0 and int(keys[i + 3]) == 2:     # GTRasterTypeGeoKey = PixelIsPoint
+                pixel_is_point = True
     transform = None
     matrix, scale, tie = val(_TAG_TRANSFORM), val(_TAG_PIXEL_SCALE), val(_TAG_TIEPOINT)
     if matrix is not None and len(matrix) == 16:
@@ -82,9 +85,18 @@ def _georef_from_tags(tags, width: int, height: int) -> tuple[GeoRef | None, lis
         transform = (sx, 0.0, x - i * sx, 0.0, -sy, y + j * sy)
     if transform is None:
         return None, notes
+    if pixel_is_point:
+        # координаты относятся к центру пикселя — перейти к углу (как GDAL); иначе сдвиг на полпикселя
+        a, b, c, d, e, f = transform
+        transform = (a, b, c - 0.5 * a - 0.5 * b, d, e, f - 0.5 * d - 0.5 * e)
+        notes.append('PixelIsPoint: привязка смещена на полпикселя к углу пикселя')
+    if epsg == 32767:
+        notes.append('CRS задана пользовательскими параметрами GeoTIFF (код 32767) и не распознана; '
+                     'привязка сохранена без CRS — задайте систему координат слоя вручную')
+        epsg = None
     try:
         crs = f'EPSG:{epsg}' if epsg else None
-        if crs is None:
+        if crs is None and not any('32767' in n for n in notes):
             notes.append('GeoTIFF содержит привязку, но CRS не распознана (поддерживается EPSG)')
         return GeoRef(transform, crs), notes
     except GeoError as exc:
@@ -151,11 +163,40 @@ def load_raster(path: str | Path, max_pixels: int = MAX_PIXELS_DEFAULT) -> Raste
         raise RasterError(f'Не удалось прочитать {p.name}: {exc}') from exc
 
 
+def _cv2_tiff_fallback(p: Path, exc: Exception) -> np.ndarray:
+    """Прочитать пиксели TIFF через libtiff в составе OpenCV (JPEG-in-TIFF USGS, predictor 3 Copernicus DEM)."""
+    import cv2
+    try:
+        prev = cv2.utils.logging.getLogLevel()
+        cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)   # неизвестные GeoTIFF-теги — не ошибка
+    except AttributeError:
+        prev = None
+    try:
+        a = cv2.imread(str(p), cv2.IMREAD_UNCHANGED)
+    finally:
+        if prev is not None:
+            cv2.utils.logging.setLogLevel(prev)
+    if a is None:
+        raise RasterError(f'Не удалось декодировать TIFF {p.name}: {exc}') from exc
+    if a.ndim == 3 and a.shape[2] == 3:
+        a = cv2.cvtColor(a, cv2.COLOR_BGR2RGB)
+    elif a.ndim == 3 and a.shape[2] == 4:
+        a = cv2.cvtColor(a, cv2.COLOR_BGRA2RGBA)
+    return a
+
+
 def _load_tiff(p: Path) -> RasterData:
     with tifffile.TiffFile(p) as tf:
         page = tf.pages[0]
-        arr = page.asarray()
         geo, notes = _georef_from_tags(page.tags, int(page.imagewidth), int(page.imagelength))
+        try:
+            arr = page.asarray()
+        except Exception as exc:          # noqa: BLE001 — сжатие, которому нужен imagecodecs (JPEG, predictor 3 …)
+            arr = _cv2_tiff_fallback(p, exc)
+            notes.append('Пиксели прочитаны через libtiff (OpenCV): ' + str(page.compression.name if hasattr(
+                page.compression, 'name') else page.compression))
+        extra = page.tags[338].value if 338 in page.tags else ()   # ExtraSamples
+        extra = tuple(extra) if isinstance(extra, (tuple, list)) else (extra,)
         nodata = None
         if _TAG_NODATA in page.tags:
             try:
@@ -167,8 +208,11 @@ def _load_tiff(p: Path) -> RasterData:
     if arr.ndim == 3 and arr.shape[2] == 1:
         arr = arr[:, :, 0]
     if arr.ndim == 3 and arr.shape[2] == 4:
-        arr = arr[:, :, :3]
-        notes.append('Альфа-канал отброшен')
+        if extra and int(extra[-1]) in (1, 2):               # ассоциированная/неассоциированная альфа
+            arr = arr[:, :, :3]
+            notes.append('Альфа-канал отброшен')
+        else:                                                # UNSPECIFIED (напр. NIR Sentinel-2) — данные
+            notes.append('4-й канал сохранён (ExtraSamples не альфа); для отображения используются каналы 1–3')
     if arr.ndim == 3 and arr.shape[2] == 2:
         arr = arr[:, :, 0]
     return RasterData(np.ascontiguousarray(arr), geo, nodata, str(p), notes)
