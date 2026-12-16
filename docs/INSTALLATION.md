@@ -77,7 +77,17 @@ Cartalyze.exe --screenshots DIR   снимки окна на демо-проек
 
 ## QGIS/GDAL (необязательно)
 
-QGIS в сборку не входит. Приложение ищет установку QGIS (`QGIS_PREFIX_PATH`, `C:\OSGeo4W*`, `C:\Program Files\QGIS*`, `qgis_process` в PATH; в Linux — `qgis_process` и системный `python3` с PyQGIS) и запускает вычисление в отдельном процессе интерпретатора QGIS. Без QGIS доступен Native-движок, о чём приложение сообщает (`cartalyze-cli engines`). Работа с QGIS в 2.0 не проверялась (на машине разработки QGIS нет).
+QGIS в сборку не входит. Приложение ищет установку QGIS в таком порядке: окружение conda-forge из переменной `CARTALYZE_QGIS_ENV` (каталог окружения с `python.exe` и `Library/python/qgis`), `QGIS_PREFIX_PATH`, `C:\OSGeo4W*`, `C:\Program Files\QGIS*`, `qgis_process` в PATH; в Linux — `qgis_process` и системный `python3` с PyQGIS. Вычисление выполняется в отдельном процессе интерпретатора QGIS с переменными окружения conda (PATH, PROJ, GDAL). Без QGIS доступен Native-движок, о чём приложение сообщает (`cartalyze-cli engines`).
+
+Проверенный вариант (rc.3): QGIS 4.4.0 / GDAL 3.13.3 из conda-forge в отдельный каталог без прав администратора:
+
+```powershell
+miniforge3\Scripts\conda.exe create -p C:\Cartalyze\qgis_env -c conda-forge qgis -y
+$env:CARTALYZE_QGIS_ENV = 'C:\Cartalyze\qgis_env'
+cartalyze-cli engines
+```
+
+Сверка Native/QGIS (CT-35) — `tests/test_qgis_runner.py`: три преобразования, допуски `qgis_runner.DEFAULT_TOLERANCES`.
 
 ## AI Center (необязательно)
 
