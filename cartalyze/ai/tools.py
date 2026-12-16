@@ -77,7 +77,11 @@ def safe_path(ctx: ToolContext, name: str) -> Path:
     """Путь внутри каталога проекта; абсолютные пути, диски и '..' отклоняются."""
     raw = str(name)
     p = Path(raw)
-    if not raw or p.is_absolute() or p.drive or raw.startswith(('/', '\\')) or '..' in p.parts:
+    # '\' и ':' — разделители путей Windows: правило одинаково на всех ОС (на Linux '..\x' иначе был бы
+    # допустимым именем файла, а проект с ним — непереносимым; найдено сборкой в Ubuntu)
+    parts = raw.replace('\\', '/').split('/')
+    if (not raw or p.is_absolute() or p.drive or raw.startswith(('/', '\\')) or '..' in p.parts or '..' in parts
+            or ':' in raw):
         raise ToolError('Путь вне каталога проекта запрещён')
     root = ctx.project_root()
     target = (root / p).resolve()

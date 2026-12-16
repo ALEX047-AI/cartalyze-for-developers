@@ -26,7 +26,7 @@ import tracemalloc
 from pathlib import Path
 
 EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_TOLERANCE, EXIT_UNAVAILABLE = 0, 1, 2, 3, 4
-SUBCOMMANDS = ('selftest', 'demo', 'analyze', 'batch', 'replay', 'info', 'engines', 'manifest-create', 'research',
+SUBCOMMANDS = ('selftest', 'demo', 'analyze', 'batch', 'replay', 'run', 'info', 'engines', 'manifest-create', 'research',
                'reproject')
 
 
@@ -172,12 +172,26 @@ def _cmd_batch(a) -> int:
     from . import batch
     from .analysis import AnalysisParams
     pairs = json.loads(Path(a.pairs).read_text(encoding='utf-8'))
-    params = AnalysisParams(method=a.method or 'baseline')
+    d = json.loads(a.params) if a.params else {}
+    if not isinstance(d, dict):
+        _print({'error': '--params: ожидается JSON-объект'})
+        return EXIT_USAGE
+    d = {**d, 'method': a.method or d.get('method', 'baseline')}
+    if a.registration:
+        d['registration'] = a.registration
+    params = AnalysisParams.from_dict(d)
     summary = batch.run_pair_batch(pairs, params, a.output)
     _print(summary)
     counts = summary.get('counts', {}) if isinstance(summary, dict) else {}
     failed = counts.get('failed', 0) + counts.get('cancelled', 0)
     return EXIT_ERROR if failed else EXIT_OK
+
+
+def _cmd_run_manifest(a) -> int:
+    from . import manifest
+    report = manifest.run_manifest(a.manifest)
+    _print(report)
+    return EXIT_OK
 
 
 def _cmd_replay(a) -> int:
@@ -294,12 +308,39 @@ def _utf8_when_redirected() -> None:
 def main(argv: list[str] | None = None) -> int:
     _utf8_when_redirected()
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in ('-h', '--help'):
+        _build_parser().print_help()
+        print('\nБез подкоманды действует режим совместимости RC.4 (--reference --moving --points --demo '
+              '--engine); справка по нему: cartalyze-cli --legacy-help')
+        return EXIT_OK
+    if argv and argv[0] == '--legacy-help':
+        argv = ['--help']
     if not argv or argv[0] not in SUBCOMMANDS:
         try:
             legacy_run(argv)
             return EXIT_OK
         except SystemExit as exc:
             return int(exc.code or 0)
+    p = _build_parser()
+    try:
+        args = p.parse_args(argv)
+    except SystemExit as exc:
+        return EXIT_USAGE if exc.code else EXIT_OK
+    handler = {'selftest': _cmd_selftest, 'demo': _cmd_demo, 'info': _cmd_info, 'engines': _cmd_engines,
+               'analyze': _cmd_analyze, 'batch': _cmd_batch, 'replay': _cmd_replay, 'run': _cmd_run_manifest,
+               'manifest-create': _cmd_manifest_create, 'research': _cmd_research,
+               'reproject': _cmd_reproject}[args.cmd]
+    try:
+        return handler(args)
+    except (ImportError, ModuleNotFoundError) as exc:
+        _print({'error': f'Функция недоступна: {exc}'})
+        return EXIT_UNAVAILABLE
+    except Exception as exc:  # noqa: BLE001 — CLI сообщает ошибку и код выхода, не трассировку
+        _print({'error': f'{type(exc).__name__}: {exc}'})
+        return EXIT_ERROR
+
+
+def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog='cartalyze-cli', description='Cartalyze 2.0 — командная строка')
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('selftest')
@@ -316,11 +357,16 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument('--threshold', type=float)
     s.add_argument('--export', help='файл результата; формат — по расширению или --format')
     s.add_argument('--format', help='формат экспорта явно (в т.ч. difference, heatmap — PNG со шкалой)')
-    s = sub.add_parser('batch')
+    s = sub.add_parser('batch', help='пакетный анализ пар файлов')
     s.add_argument('--pairs', required=True, help='JSON: [{"name", "reference", "moving", "source_points"?, "target_points"?}]')
     s.add_argument('--output', required=True)
     s.add_argument('--method')
-    s = sub.add_parser('replay')
+    s.add_argument('--registration', choices=['manual', 'orb', 'sift'],
+                   help='регистрация для всех пар (по умолчанию manual — нужны точки в --pairs)')
+    s.add_argument('--params', help='JSON-объект параметров AnalysisParams')
+    s = sub.add_parser('replay', help='повторить manifest и сравнить с сохранённым запуском')
+    s.add_argument('--manifest', required=True)
+    s = sub.add_parser('run', help='выполнить manifest эксперимента (все методы × повторы)')
     s.add_argument('--manifest', required=True)
     s = sub.add_parser('manifest-create', help='создать и зафиксировать manifest эксперимента')
     s.add_argument('--output', required=True, help='путь manifest.json (пути входов — относительно его каталога)')
@@ -350,22 +396,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument('--output', required=True)
     s.add_argument('--dst-crs', required=True)
     s.add_argument('--resolution', type=float)
-    try:
-        args = p.parse_args(argv)
-    except SystemExit as exc:
-        return EXIT_USAGE if exc.code else EXIT_OK
-    handler = {'selftest': _cmd_selftest, 'demo': _cmd_demo, 'info': _cmd_info, 'engines': _cmd_engines,
-               'analyze': _cmd_analyze, 'batch': _cmd_batch, 'replay': _cmd_replay,
-               'manifest-create': _cmd_manifest_create, 'research': _cmd_research,
-               'reproject': _cmd_reproject}[args.cmd]
-    try:
-        return handler(args)
-    except (ImportError, ModuleNotFoundError) as exc:
-        _print({'error': f'Функция недоступна: {exc}'})
-        return EXIT_UNAVAILABLE
-    except Exception as exc:  # noqa: BLE001 — CLI сообщает ошибку и код выхода, не трассировку
-        _print({'error': f'{type(exc).__name__}: {exc}'})
-        return EXIT_ERROR
+    return p
 
 
 def run(argv=None):
