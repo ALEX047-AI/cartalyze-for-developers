@@ -189,3 +189,19 @@
 | 7 Research and Scientific Validation | научный отчёт HTML, параметры экспериментов | выполнено на синтетике |
 | 8 Distribution and Release Quality | сборка rc.2, установка, восстановление | выполнено (см. Reports/2.0.0-rc.2) |
 | 9 Final Requirements Audit | REQUIREMENTS_MATRIX, START_HERE | выполнено (Reports/2.0.0-rc.2) |
+
+## OPE-005-E — Real-World Validation & Product Hardening (состояние на паузе 16.12.2026 19:20 МСК)
+| ID | Задача | Статус | Доказательство |
+|---|---|---|---|
+| E-INS-01 | Причина сбоя Setup.exe, исправление, сценарий в профиле | VERIFIED | 1693091; Tests/install_rc3/user_profile_test_fix.log |
+| E-INS-02 | Inno Setup | VERIFIED (на сборке rc.2) | 5fb8ade; Tests/install_rc3/inno_profile_test_rc2build.log |
+| E-INS-03 | MSI (WiX) | PARTIAL (обновление между версиями не проверено) | d7dbf91 |
+| E-AI-01 | AI Center: все провайдеры на локальных эмуляторах | VERIFIED | 9632be9; Tests/ai/AI_VERIFICATION.md |
+| E-PERF-01 | Регрессия CT-17 | IMPLEMENTED_NOT_VERIFIED (повтор приёмки не выполнен) | f7436d2; Tests/perf |
+| E-CV-01 | Конвейер CV, независимая оценка | VERIFIED (реальные карты IoU 0.35–0.44) | 0fc4dfb; Tests/cv/CV_EVAL.md |
+| E-DATA-01 | Research Dataset 1.0 | PARTIAL (данные и манифест есть; проверка не завершена) | ff47c5b; Workspace/Research_Dataset_1.0 |
+| E-DATA-02 | Полевые испытания на реальных картах | NOT_STARTED | — |
+| E-UI-01 | Обрезка подписей 125 %, масштабы 100–200 %, аудит Concept D | IN_PROGRESS (не закоммичено) | Checkpoints/2026-12-16_1915_pause |
+| E-GIS-01 | QGIS (conda-forge) и CT-35 | IN_PROGRESS | Tests/qgis_install.log |
+| E-LNX-01 | Linux-сборка в Docker | IN_PROGRESS (прервана на паузе) | packaging/linux/docker_build.sh |
+| E-REL-01 | rc.3: приёмка, сборка, документы, поставка | NOT_STARTED | — |
