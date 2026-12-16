@@ -22,9 +22,10 @@ def run(gui: bool = True) -> list[str]:
     assert abs(x - 3339584.72) < 0.1 and abs(y - 6446275.84) < 0.1
     lines.append('CRS: EPSG:4326 -> EPSG:3857 корректно')
     with tempfile.TemporaryDirectory() as d:
-        for fmt, ext in (('png', 'png'), ('geotiff', 'tif'), ('geojson', 'geojson'), ('html', 'html')):
-            assert export_result(res, ref, fmt, Path(d) / f'o.{ext}')['check']['verified']
-    lines.append('экспорт PNG/GeoTIFF/GeoJSON/HTML с проверкой чтения: OK')
+        for fmt, ext in (('png', 'png'), ('geotiff', 'tif'), ('geojson', 'geojson'), ('html', 'html'),
+                         ('difference', 'png'), ('heatmap', 'png')):
+            assert export_result(res, ref, fmt, Path(d) / f'o_{fmt}.{ext}')['check']['verified']
+    lines.append('экспорт PNG/GeoTIFF/GeoJSON/HTML, карта различий и теплокарта с проверкой чтения: OK')
     # 2.0: демо-проект, архив проекта с хешами, AI-инструмент без сети и ключа
     from .ai.tools import ToolContext, ToolRegistry
     from .demo_project import build_demo_project
