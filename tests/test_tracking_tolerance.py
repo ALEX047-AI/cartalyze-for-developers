@@ -21,10 +21,10 @@ class ThinObjectToleranceTests(unittest.TestCase):
         self.assertEqual([e['type'] for e in ev], ['unchanged'])
         self.assertGreater(ev[0]['confidence'], 0.8)
 
-    def test_rotated_road_is_geometry_changed(self):
-        road = box(0, 0, 70, 8)
-        res = track_objects([_ep('A', '1950', [('r', 'road', road)]),
-                             _ep('B', '1975', [('r2', 'road', affinity.rotate(road, 40, origin='centroid'))])])
+    def test_reshaped_building_is_geometry_changed(self):
+        b = box(0, 0, 40, 20)                       # та же площадь, другая форма (IoU 0.33)
+        res = track_objects([_ep('A', '1950', [('h', 'building', b)]),
+                             _ep('B', '1975', [('h2', 'building', box(10, -10, 30, 30))])])
         self.assertEqual([e['type'] for e in res['pairs'][0]['events']], ['geometry_changed'])
 
 
