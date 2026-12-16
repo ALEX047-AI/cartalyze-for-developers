@@ -43,8 +43,16 @@ def overlay_image(base_rgb: np.ndarray, changes: np.ndarray, alpha: float = 0.55
     return out.astype(np.uint8)
 
 
-def changes_polygons(result: AnalysisResult, min_pixels: int = 1) -> list[Polygon]:
-    """Контуры областей различий в координатах CRS эталона (нужна геопривязка)."""
+GEOJSON_MAX_CONTOURS = 100_000      # больше — GeoJSON непригоден для ГИС, а построение идёт десятки минут
+
+
+def changes_polygons(result: AnalysisResult, min_pixels: int = 1, max_contours: int = GEOJSON_MAX_CONTOURS,
+                     cancel=None) -> list[Polygon]:
+    """Контуры областей различий в координатах CRS эталона (нужна геопривязка).
+
+    ``min_pixels`` — отбросить области меньшей площади (внешние контуры и дыры); ``max_contours`` — предел числа
+    контуров после отбора: при превышении ExportError с рекомендацией (дефект 6 полевых испытаний: 568 тыс. контуров
+    не экспортировались за 25 мин). ``cancel`` — CancelToken (проверяется по ходу)."""
     if result.georef is None or result.georef.crs is None:
         raise GeoError('Эталон не геореферирован: экспорт GeoJSON координат невозможен')
     mask = result.changes.astype(np.uint8)
@@ -53,13 +61,23 @@ def changes_polygons(result: AnalysisResult, min_pixels: int = 1) -> list[Polygo
     if hierarchy is None:
         return polygons
     h = hierarchy[0]
+    if min_pixels > 1:
+        keep = np.array([cv2.contourArea(c) + 0.5 * len(c) + 1 >= min_pixels for c in contours])
+    else:
+        keep = np.ones(len(contours), bool)
+    n = int(keep.sum())
+    if n > max_contours:
+        raise ExportError(f'Слишком много контуров для GeoJSON: {n} (предел {max_contours}). Увеличьте '
+                          'минимальную площадь области, используйте метод robust или экспорт маски GeoTIFF')
     for i, cnt in enumerate(contours):
-        if h[i][3] != -1:
+        if cancel is not None and i % 2000 == 0:
+            cancel.check()
+        if h[i][3] != -1 or not keep[i]:
             continue
         holes = []
         child = h[i][2]
         while child != -1:
-            if len(contours[child]) >= 3:
+            if len(contours[child]) >= 3 and keep[child]:
                 holes.append(_ring(contours[child], result))
             child = h[child][0]
         if len(cnt) < 3:
