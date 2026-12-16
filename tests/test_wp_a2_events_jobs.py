@@ -163,3 +163,24 @@ class JobRegistryTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RunFinishedEventTests(unittest.TestCase):
+    def test_store_result_publishes_run_finished(self):
+        import numpy as np
+        from cartalyze.analysis import AnalysisParams, run_analysis
+        from cartalyze.events import get_bus
+        from cartalyze.project import Project
+        rng = np.random.default_rng(1)
+        ref = rng.integers(0, 255, (64, 64, 3), dtype=np.uint8)
+        mov = ref.copy()
+        mov[10:20, 10:20] = 255
+        pts = [[5, 5], [58, 6], [6, 58], [57, 57]]
+        res = run_analysis(ref, mov, AnalysisParams(), source_points=pts, target_points=pts)
+        got = []
+        tok = get_bus().subscribe('run.finished', lambda **p: got.append(p.get('run_id')))
+        try:
+            rec = Project().store_result(res)
+        finally:
+            get_bus().unsubscribe(tok)
+        self.assertEqual(got, [rec.id])

@@ -544,6 +544,8 @@ class Project:
             self._pending[run_id] = result
         self.runs.append(rec)
         self.dirty = True
+        _publish('run.finished', project=self, run_id=run_id)
+        _publish('project.changed', project=self, reason='run.finished')
         return rec
 
     def _flush_pending(self) -> None:
