@@ -35,6 +35,30 @@ Manifest (`format = "cartalyze-experiment"`, `version = 1`) фиксирует *
 
 CLI: `cartalyze-cli replay --manifest manifest.json` (0 — в допусках, 3 — нет).
 
+Создание и фиксация manifest из командной строки (rc.2):
+
+```text
+cartalyze-cli manifest-create --output exp/manifest.json --synthetic rotation [--repeats 2] [--seed 17]
+cartalyze-cli manifest-create --output exp/manifest.json --reference ref.tif --moving mov.png
+      [--truth truth.png] [--domain domain.png] [--points points.json] [--methods baseline,robust]
+      [--params '{"threshold": 20}'] [--tolerances '{"iou_abs": 1e-9}'] [--data-kind real|synthetic]
+```
+
+Пути входов записываются относительно каталога manifest; `--synthetic CASE` генерирует синтетические входы (`experiments.make_case`) и сам выставляет `data_kind = synthetic`, его нельзя сочетать с `--reference/--moving`. Вывод — JSON с `id`, `frozen_sha256` и SHA-256 входов.
+
+## Сохранение результатов и научный отчёт (rc.2)
+
+- `research.save_result(project, result)` сохраняет результат встроенного эксперимента, записи проекта или итог `manifest.run_manifest` в `project.extra['research']` (до 50 последних записей, до 2000 строк таблицы; при усечении — `rows_truncated`). Запись содержит методику, параметры, seed, число повторов, таблицу, сводку, хеши входов (для manifest), метаданные среды, пометку синтетических данных. `list_results(project)` возвращает копии записей.
+- `research.export_report_html(results, path, title)` пишет **самодостаточный** HTML-отчёт: методика, параметры, seed, хеши входов, таблицы метрик, горизонтальные столбчатые SVG-диаграммы (среднее метрики по группам — методам или движкам), ограничения; синтетические данные помечаются явно. Внешних ресурсов (CSS, JS, шрифтов) нет; текст экранируется.
+- В Research Studio: «Новый эксперимент», параметры, сохранение результата в проекте, «Метаданные…», «Отчёт HTML…»; отчёты исследований также выбираются в диалоге «Экспорт».
+- CLI: `cartalyze-cli research --experiment stress|benchmark|interpolation|adaptive|photometric|refinement [--repeats N] [--report report.html] [--json report.json] [--project P.czproj]` (`--project` сохраняет результат в проект).
+
+Проверка: `tests/test_wp_a2_research.py`, `tests/test_cli.py::test_research_report`.
+
+## Прогнозы и реконструкция в проекте (rc.2)
+
+Прогнозы сохраняются вместе с интервалом неопределённости (`forecast.save_forecast` → `extra.forecasts`, до 50; интервал помечен `calibrated: false`). Историческая реконструкция (`reconstruction.reconstruct`) строит состав объектов на год по трекам между эпохами с эвристическим доверием и сохраняется слоем GeoJSON. Формулы — [MATHEMATICS.md](MATHEMATICS.md#прогноз-и-его-неопределённость-forecastforecast_series), природа и ограничения — [ALGORITHMS.md](ALGORITHMS.md#5-временной-анализ).
+
 **Пример (синтетика, rotation 12°, seed 17, 3 повтора, Windows 11, Python 3.13.17):** manifest `exp-b6a6692b612c`, запуски `20261216-005128-fce0` и повтор `20261216-005129-b038`; `replay_check.json`: `ok = true`, хеши масок совпали для всех методов и повторов.
 
 | Метод | Изменено пикс. | IoU | F1 | Precision | Recall | FP, пикс. |
@@ -49,6 +73,7 @@ CLI: `cartalyze-cli replay --manifest manifest.json` (0 — в допусках,
 ## Регистрация 2.0 (`registration2`)
 
 - Преобразование T оценивается МНК только по точкам роли `fit`: affine (≥ 3 точек) или homography (DLT с нормализацией Хартли, ≥ 4 точек). В режиме `auto` homography выбирается, только если её holdout-RMSE заметно лучше affine.
+- С rc.2 модель (`transform_model`) выбирается и в цикле анализа (`analysis.run_analysis`) для ручной и автоматической регистрации, а ручные точки можно отбраковывать RANSAC (`manual_robust`); формулы — [MATHEMATICS.md](MATHEMATICS.md#совмещение).
 - `RMSE = sqrt(mean(||T(p) − q||²))` считается отдельно по `fit` (оптимистично) и по `holdout` (независимый контроль).
 - Диагностика (пороги зафиксированы заранее): коллинеарность — σ_min/σ_max центрированного облака < 0,02; масштаб линейной части вне [1/8, 8]; анизотропия σ_max/σ_min > 4; перспективные коэффициенты > 1e-3; holdout-RMSE > 2 пикс. → рекомендовать ручную правку; доля inliers < 0,25; перекрытие < 0,3.
 

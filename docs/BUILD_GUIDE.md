@@ -76,7 +76,9 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\build_setup.ps1 `
 
 ## Версия
 
-Версия берётся из `cartalyze/__init__.py` (`__version__ = '2.0.0-rc.1'`) и подставляется в имена архивов CI и Linux tar.gz.
+Версия берётся из `cartalyze/__init__.py` (`__version__ = '2.0.0-rc.1'`) и подставляется в имена архивов CI и Linux tar.gz. На ветке идёт работа над 2.0.0-rc.2: строка версии будет изменена при выпуске; сборка rc.2 ещё не выполнялась. Самопроверка сборки (`--selftest`, `cartalyze-cli selftest`) с rc.2 дополнительно проверяет экспорт карты различий и тепловой карты.
+
+В сборку входят только `docs/USER_GUIDE.md` и `docs/AI_ASSISTANT.md`; остальные документы (в т. ч. `ALGORITHMS.md`, `DATA_FORMATS.md`, `DIAGNOSTICS.md`) поставляются с исходниками.
 
 ## Размеры (история RC)
 

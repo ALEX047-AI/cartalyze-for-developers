@@ -9,7 +9,9 @@ python -m unittest tests.test_change2 tests.test_tiled -v  отдельные м
 ruff check .
 ```
 
-Итоги прогона 2.0.0-rc.1 (число тестов, пропуски, время, среда) — в `Reports/TEST_REPORT.md` комплекта поставки. Исторические итоги RC — `results/tests_*.txt`.
+Итоги прогона 2.0.0-rc.1 (356 тестов, 5 пропущено; время, среда) — в `Reports/TEST_REPORT.md` комплекта поставки. Исторические итоги RC — `results/tests_*.txt`. Полный и приёмочный прогоны 2.0.0-rc.2 не выполнялись.
+
+Уровни испытаний, назначение всех модулей, соответствие CT-01…CT-35 и E2E-01…E2E-10 и команды — в [TEST_PROGRAM.md](TEST_PROGRAM.md).
 
 ## Принципы
 
@@ -43,6 +45,19 @@ ruff check .
 | `test_launchers`, `test_scenario` | точки входа, CLI, сквозной сценарий |
 
 Модули RC.4 (`test_core`, `test_analysis`, `test_project`, `test_geo_io`, `test_gui`, `test_assistant`, `test_qgis` и др.) сохранены.
+
+**Добавлено в 2.0.0-rc.2** (подробно — [TEST_PROGRAM.md](TEST_PROGRAM.md#новые-модули-rc2)):
+
+| Модуль | Что проверяется |
+|---|---|
+| `test_wp_a1_analysis` | homography, RANSAC по ручным точкам, NoData, ROI, блочный режим из анализа, сохранённая матрица, модуль различия, тепловая карта, отмена между этапами |
+| `test_wp_a1_export_geo` | экспорт `difference`/`heatmap`, перепроецирование, `georef_from_gcps`, world-файлы |
+| `test_wp_a2_events_jobs` | шина событий и реестр заданий |
+| `test_wp_a2_project` | формат 3, миграции, расширенный Undo, восстановление после сбоя |
+| `test_wp_a2_reconstruction`, `test_wp_a2_research`, `test_wp_a2_agent` | реконструкция; сохранение исследований и HTML-отчёт; история, поток и структурные ответы AI |
+| `test_cli` | все подкоманды CLI и коды выхода |
+| `test_wp_b2_core`, `test_wp_b2_gui` | измерения, слияние/разделение, области изменений, пресеты 3D; панели и студии (offscreen) |
+| `test_wp_c_dialogs`, `test_wp_c_ai_center` | настройки, диалоги нового проекта/импорта/истории/экспорта; AI Center (поток, профили, keyring) |
 
 ## Испытания CT-01 – CT-20
 
@@ -79,5 +94,6 @@ ruff check .
 - Реальные серверы тайлов XYZ/WMS/WMTS.
 - GitHub Actions — не запускались.
 - MSI и подпись кода — отсутствуют.
-- Ручная визуальная проверка всех экранов; снимки реального окна можно получить `Cartalyze.exe --screenshots DIR`.
+- Ручная визуальная проверка всех экранов; снимки реального окна можно получить `Cartalyze.exe --screenshots DIR`. Оболочка окна в rc.2 перерабатывается — снимки нужно переснять. <!-- SHELL: verify -->
 - Реальные исторические карты.
+- Численная точность homography на зашумлённых точках (тесты проверяют точные данные).

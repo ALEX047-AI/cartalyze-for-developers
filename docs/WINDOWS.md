@@ -1,6 +1,6 @@
 # Windows: запуск и сборка
 
-Статус: **IMPLEMENTED_NOT_VERIFIED**. Скрипты и CI подготовлены, на реальной Windows не запускались.
+Статус: в 2.0.0-rc.1 сборка, самопроверка и запуск `Cartalyze.exe` проверены на Windows 11 (CT-29; см. `Reports/BUILD_REPORT.md` комплекта поставки и [TEST_PROGRAM.md](TEST_PROGRAM.md)); workflow GitHub Actions не запускались; сборка rc.2 не выполнялась. Подробнее о сборке и установщике — [BUILD_GUIDE.md](BUILD_GUIDE.md), [INSTALLATION.md](INSTALLATION.md). Текст ниже сохранён с серии 1.0.0.
 
 ## Из исходников
 1. Установите Python 3.10–3.13 x64 с python.org (с «py launcher»).

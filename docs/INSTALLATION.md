@@ -81,4 +81,4 @@ QGIS в сборку не входит. Приложение ищет устан
 
 ## AI Center (необязательно)
 
-Задайте ключ переменной окружения (`MISTRAL_API_KEY`, `CARTALYZE_API_KEY_GROQ`, `CARTALYZE_API_KEY_OPENROUTER`, `CARTALYZE_API_KEY_ANTHROPIC`, `CARTALYZE_API_KEY_GEMINI`, `CARTALYZE_API_KEY_CUSTOM`) или введите его в AI Center («Ключ на сеанс…»). Ollama работает локально без ключа; режимы Offline и Mock не требуют ни ключа, ни сети. См. [AI_ASSISTANT.md](AI_ASSISTANT.md).
+Задайте ключ переменной окружения (`MISTRAL_API_KEY`, `CARTALYZE_API_KEY_GROQ`, `CARTALYZE_API_KEY_OPENROUTER`, `CARTALYZE_API_KEY_ANTHROPIC`, `CARTALYZE_API_KEY_GEMINI`, `CARTALYZE_API_KEY_CUSTOM`) или введите его в AI Center («Ввести ключ…»; с флажком «Сохранить ключ в системном хранилище» ключ сохраняется в `keyring`, если пакет установлен — он входит в `requirements-dev.txt` и в сборку Windows). Ollama работает локально без ключа; режимы Offline и Mock не требуют ни ключа, ни сети. См. [AI_ASSISTANT.md](AI_ASSISTANT.md).
