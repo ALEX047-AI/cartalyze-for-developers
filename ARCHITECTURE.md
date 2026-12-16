@@ -69,10 +69,18 @@ flowchart LR
 | Просмотр 3D | `preview3d` (без Qt; пресеты камеры, сведения о DEM) |
 | Служебное | `appcore` (журнал с ротацией, перехват исключений), `result_metadata` |
 
-<!-- SHELL: verify -->
-### Оболочка окна (перерабатывается в rc.2)
+### Оболочка окна (Concept D)
 
-Главное окно переводится на раскладку Concept D. В рабочем дереве появляются модули `gui/shell.py`, `gui/mapheader.py` и изменения в `gui/main_window.py`, `gui/viewer.py`, `gui/bottom.py`: заголовок с рабочими пространствами и основными командами, стартовый экран с недавними проектами, предложение восстановления после сбоя при запуске (через `project_ops.find_recoverable`), лента эпох, инструменты измерения на карте. Состав и связи модулей оболочки будут описаны после завершения работ; ядро и панели от оболочки не зависят.
+| Модуль | Содержимое |
+|---|---|
+| `gui/shell.py` | `HeaderBar` (уровень 1: проект, 7 рабочих пространств + «Ещё», «Вычислить», кнопки истории, экспорта, помощника, настроек и «Меню»), `ToolRow` (уровень 2: инструменты пространства, режимы вида, переключатели панелей), `SidePanel` и `Rail` (боковые панели со страницами и их свёрнутое состояние), `EpochStrip`/`EpochTrack` (полоса эпох), `StartScreen` (стартовый экран), `LayerInfoPanel`, `Scene3DPanel`, `ResearchSidePanel` |
+| `gui/mapheader.py` | `MapHeader` — заголовок карты: метка A/B, год, название, CRS, «Синхронно», масштаб, «Весь экстент»; `scale_denominator`/`format_scale` (1:N при 96 dpi) |
+| `gui/viewer.py` | `MapView`: растры, векторные слои, легенда, шторка с перетаскиванием, контуры, измерения |
+| `gui/bottom.py` | `BottomPanel` («Журнал»): вкладки «Сообщения», «Задачи» (`TasksTab` — задания `JobRegistry` с отменой), «Результаты», «Области различий», «Временная шкала» |
+| `gui/main_window.py` | `MainWindow`: сборка оболочки, команды и сочетания клавиш (`_shortcuts`, `_menus`, `_toolbar`), рабочие пространства (`WORKSPACES`, `MORE_WORKSPACES`), режимы вида и показа результата (`RESULT_MODES`), применение настроек (`_engine_default`, `_memory_limit`, `_apply_tiled_default`), `check_recovery` |
+| `gui/app.py` | запуск: масштаб интерфейса (`settings.apply_ui_scale_env`) до создания `QApplication`; `--demo`, открытие `.czproj` из аргументов, иначе `MainWindow.check_recovery()` |
+
+Строки меню нет: команды 1.x собраны в выпадающем «Меню» заголовка (`MainWindow.main_menu`). Ядро и панели от оболочки не зависят. Проверка — `tests/test_wp_b1_shell.py`.
 
 ## События
 
@@ -84,7 +92,7 @@ flowchart LR
 | `layer.added`, `layer.removed` | `Project.add_layer`/`remove_layer`, `project_ops` (undo/redo) | `project`, `layer_id` |
 | `job.updated` | `JobRegistry` | `job` (словарь состояния) |
 | `ai.message` | `ai.agent` | `role = "assistant"`, `text`, `streamed` |
-| `run.finished` | объявлена в `TOPICS`; в ядре и панелях на момент обновления не публикуется <!-- SHELL: verify: может публиковаться новой оболочкой --> | — |
+| `run.finished` | `Project.store_result` (вслед за ней — `project.changed` с `reason = "run.finished"`) | `project`, `run_id` |
 
 Подписка/отписка/публикация защищены блокировкой; подписчики вызываются синхронно в потоке публикатора вне блокировки; исключение подписчика журналируется и не доходит до публикатора. GUI-подписчики сами переносят обработку в GUI-поток. Сбой шины не влияет на операции проекта.
 
@@ -145,4 +153,4 @@ Python QGIS обычно несовместим с Python приложения, 
 
 - rc.4: `appcore`, `photometric`, `objects`, `gui/bottom`, токены Concept D; формат проекта 2 (даты слоёв, эпохи). Рабочие пространства — страницы `QTabWidget` с собственной панелью навигации; режимы вида не пересоздают проект.
 - 2.0.0-rc.1: `contracts`, `project_ops`, `io_adapters`, `vector_ops`, `registration2`, `change2`, `tiled`, `semantics`, `editing`, `tracking`, `statistics`, `forecast`, `batch`, `tiles`, `manifest`, `qgis_runner`, `demo_project`, `ai/`, `gui/studios`, `gui/ai_center`, `gui/screens`; формат проекта 2 сохранён.
-- 2.0.0-rc.2 (в работе): `events`, `jobs`, `settings`, `reconstruction`, `gui/dialogs2`, `gui/changes_panel`, `gui/measure_panel`; формат проекта 3 с явными миграциями; homography, RANSAC по GCP, NoData, ROI и блочный режим в `analysis`; перепроецирование и world-файлы; оболочка Concept D (перерабатывается).
+- 2.0.0-rc.2 (в работе): `events`, `jobs`, `settings`, `reconstruction`, `gui/dialogs2`, `gui/changes_panel`, `gui/measure_panel`; формат проекта 3 с явными миграциями; homography, RANSAC по GCP, NoData, ROI и блочный режим в `analysis`; перепроецирование и world-файлы; оболочка Concept D (`gui/shell`, `gui/mapheader`; заголовок с рабочими пространствами вместо строки меню и навигации `QTabWidget`).

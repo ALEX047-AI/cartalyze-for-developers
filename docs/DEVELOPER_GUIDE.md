@@ -18,7 +18,7 @@
 | Временной анализ | `cartalyze.forecast.forecast_series`, `save_forecast`, `list_forecasts`; `cartalyze.reconstruction.reconstruct`, `save_layer` |
 | Исследования | `cartalyze.research.run_experiment`, `save_result`, `list_results`, `export_report_html` |
 | AI | `cartalyze.ai.providers.create_provider(default_profile('offline'))`, `cartalyze.ai.tools.ToolRegistry`, `cartalyze.ai.agent.AgentSession` (`ask`, `stream_turn`, `ask_structured`), `save_history`/`load_history` |
-| Главное окно | `cartalyze.gui.main_window.MainWindow` (оболочка перерабатывается в rc.2) <!-- SHELL: verify --> |
+| Главное окно | `cartalyze.gui.main_window.MainWindow`; элементы оболочки — `cartalyze.gui.shell`, `cartalyze.gui.mapheader` |
 
 ## Примеры
 
