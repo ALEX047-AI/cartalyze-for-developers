@@ -19,6 +19,7 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QKeyS
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -324,6 +325,7 @@ class MainWindow(QMainWindow):
         self.autosave_timer.setInterval(120_000)
         self.autosave_timer.timeout.connect(self._autosave)
         self.autosave_timer.start()
+        self.session_ending = False          # завершение сеанса Windows / закрытие установщиком
 
         # совместимость 1.x: навигация по 8 разделам (скрыта; видимая навигация — вкладки верхней панели)
         self.nav = QTabBar()
@@ -1644,6 +1646,36 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError) as exc:
             self.log('warn', f'Автосохранение не выполнено: {exc}')
 
+    def on_session_end(self, _manager=None) -> None:
+        """Завершение сеанса Windows или закрытие программы установщиком (Restart Manager, WM_QUERYENDSESSION).
+
+        Вопросы в модальных окнах здесь задать некому: несохранённая работа уходит в автосохранение (её предложат
+        восстановить при следующем запуске), открытые диалоги закрываются отменой, окно закрывается. Раньше
+        открытое окно «Восстановление после сбоя» не давало установщику закрыть программу при обновлении."""
+        if self.session_ending:
+            return
+        self.session_ending = True
+        self.log('info', 'Завершение сеанса: несохранённая работа — в автосохранение, программа закрывается')
+        self._autosave()
+        for w in QApplication.topLevelWidgets():
+            if isinstance(w, QDialog) and w.isVisible():
+                w.reject()
+        QTimer.singleShot(0, self.close)
+
+    def nativeEvent(self, event_type, message):
+        """Windows: WM_QUERYENDSESSION приходит при выходе из системы и от Restart Manager установщика (Inno/MSI
+        при обновлении). Сигнал Qt ``commitDataRequest`` в сборке PySide6 на это сообщение не приходит
+        (проверено), поэтому сообщение разбирается здесь."""
+        if sys.platform == 'win32' and bytes(event_type) == b'windows_generic_MSG' and not self.session_ending:
+            try:
+                import ctypes.wintypes
+                msg = ctypes.wintypes.MSG.from_address(int(message))
+                if msg.message == 0x0011 or (msg.message == 0x0016 and msg.wParam):   # QUERYENDSESSION / ENDSESSION
+                    QTimer.singleShot(0, self.on_session_end)
+            except (ValueError, TypeError, OSError):
+                pass
+        return super().nativeEvent(event_type, message)
+
     def export_archive_clicked(self) -> None:
         if self.project.path is None and not self.save_project_as():
             return
@@ -2658,11 +2690,13 @@ class MainWindow(QMainWindow):
 
     # =========================================================================== проекты
     def confirm_discard(self) -> bool:
-        if not self.project.dirty:
+        if not self.project.dirty or self.session_ending:     # при завершении сеанса — автосохранение
             return True
         r = QMessageBox.question(self, 'Несохранённые изменения', 'Сохранить изменения проекта?',
                                  QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard |
                                  QMessageBox.StandardButton.Cancel)
+        if self.session_ending:
+            return True
         if r == QMessageBox.StandardButton.Cancel:
             return False
         if r == QMessageBox.StandardButton.Save:

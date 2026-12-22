@@ -51,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging().info('Запуск Cartalyze')
     window = MainWindow()
     install_exception_hooks(lambda text: window.log('err', f'Непредвиденная ошибка: {text}. Подробности — в журнале.'))
+    app.commitDataRequest.connect(window.on_session_end)   # завершение сеанса / Restart Manager установщика
     window.show()
     if '--demo' in args:
         window.make_demo()
@@ -60,6 +61,9 @@ def main(argv: list[str] | None = None) -> int:
             window.open_project(projects[0])
         else:
             window.check_recovery()          # несохранённая работа после сбоя (автосохранения)
+    if window.session_ending:                # сеанс завершён, пока был открыт вопрос при запуске
+        setup_logging().info('Завершение работы по запросу системы до начала работы')
+        return 0
     code = app.exec()
     setup_logging().info('Завершение работы, код %s', code)
     return code
