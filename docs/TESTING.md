@@ -9,7 +9,7 @@ python -m unittest tests.test_change2 tests.test_tiled -v  отдельные м
 ruff check .
 ```
 
-Итоги прогона 2.0.0-rc.1 (356 тестов, 5 пропущено; время, среда) — в `Reports/TEST_REPORT.md` комплекта поставки. Исторические итоги RC — `results/tests_*.txt`. Полный и приёмочный прогоны 2.0.0-rc.2 не выполнялись.
+Итоги прогона 2.0.0-rc.3 (593 теста на Windows и в Linux; время, среда) — в `Reports/TEST_REPORT.md` комплекта поставки. Исторические итоги RC — `results/tests_*.txt`. Полный и приёмочный прогоны 2.0.0-rc.2 не выполнялись.
 
 Уровни испытаний, назначение всех модулей, соответствие CT-01…CT-35 и E2E-01…E2E-10 и команды — в [TEST_PROGRAM.md](TEST_PROGRAM.md).
 
@@ -89,7 +89,7 @@ ruff check .
 ## Не проверено
 
 - Linux: тесты и сборка 2.0 (нет среды). В RC.4 проверялись на Ubuntu 24.04.
-- QGIS/GDAL: на машине разработки не установлен; `qgis-tests.yml` не запускался.
+- QGIS/GDAL: проверен с QGIS 4.4.0 из conda-forge (`CARTALYZE_QGIS_ENV`); OSGeo4W и `qgis-tests.yml` не запускались.
 - Живые облачные AI-провайдеры (нет ключей); в RC.4 вызов Mistral блокировался HTTP 402.
 - Реальные серверы тайлов XYZ/WMS/WMTS.
 - GitHub Actions — не запускались.

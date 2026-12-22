@@ -1,14 +1,14 @@
 # Поддерживаемые платформы
 
-| Платформа | Статус в 2.0.0-rc.1 |
+| Платформа | Статус в 2.0.0-rc.3 |
 |---|---|
-| Windows 10/11 x64 (приоритет 1) | Основная среда разработки 2.0 (Windows 11). Бенчмарки и воспроизводимые эксперименты выполнены на Windows 11 (см. [BENCHMARKS.md](BENCHMARKS.md)). Результаты тестов и сборки — `Reports/TEST_REPORT.md`, `Reports/BUILD_REPORT.md` в комплекте поставки. Windows 10 отдельно не проверялся. Установщик — Setup.exe (IExpress) для текущего пользователя; MSI нет; подписи кода нет |
-| Ubuntu 22.04/24.04 x64 (приоритет 2) | IMPLEMENTED_NOT_VERIFIED: `build_linux.sh` (ZIP + tar.gz) и `build-linux.yml` подготовлены, в 2.0 не запускались (нет среды). В 1.0.0-rc.4 тесты, сборка и самопроверка проходили на Ubuntu 24.04 |
+| Windows 10/11 x64 (приоритет 1) | Основная среда разработки 2.0 (Windows 11). Бенчмарки и воспроизводимые эксперименты выполнены на Windows 11 (см. [BENCHMARKS.md](BENCHMARKS.md)). Результаты тестов и сборки — `Reports/TEST_REPORT.md`, `Reports/BUILD_REPORT.md` в комплекте поставки. Windows 10 отдельно не проверялся. Установщики для текущего пользователя — Inno Setup, MSI и Setup.exe (IExpress), проверены установка, обновление (в т. ч. MSI rc.2 → rc.3) и удаление; масштабы экрана 100/125/150/200 % проверены; подписи кода нет |
+| Ubuntu 22.04/24.04 x64 (приоритет 2) | Ubuntu 24.04 — VERIFIED в контейнере Docker без дисплея: зависимости, 593 теста, сборка PyInstaller, самопроверка, tar.gz (`packaging/linux/docker_build.sh`). Рабочий стол Linux и Ubuntu 22.04 не проверялись |
 | Python из исходников | 3.10–3.13 x64; разработка 2.0 — Python 3.13; CI настроен на 3.12 (Linux) и 3.13 (Windows) |
-| QGIS/GDAL backend | BLOCKED в 2.0: QGIS на машине разработки отсутствует, сверка Native/QGIS (CT-35) не выполнялась. Поддерживаемые пути поиска: OSGeo4W, `C:\Program Files\QGIS*`, `QGIS_PREFIX_PATH`, `qgis_process`. В 1.0.0-rc.4 проверялся на Ubuntu 24.04 с QGIS 3.34.4 / GDAL 3.8.4; Windows/OSGeo4W не проверялся никогда |
-| AI-провайдеры | Протоколы Mistral, Groq, OpenRouter, Ollama, Custom, Anthropic, Gemini проверены локальным тестовым HTTP-сервером; живые облачные вызовы не проверялись (нет ключей). Offline и Mock не требуют сети |
+| QGIS/GDAL backend | VERIFIED в 2.0.0-rc.3 с QGIS 4.4.0 / GDAL 3.13.3 из conda-forge (`CARTALYZE_QGIS_ENV`, см. [INSTALLATION.md](INSTALLATION.md)): сверка Native/QGIS (CT-35) на трёх преобразованиях в допусках. Другие пути поиска: OSGeo4W, `C:\Program Files\QGIS*`, `QGIS_PREFIX_PATH`, `qgis_process` — не проверялись |
+| AI-провайдеры | Протоколы Mistral, Groq, OpenRouter, Ollama, Custom, Anthropic, Gemini проверены локальными эмуляторами протоколов (поток, отмена, тайм-ауты, ошибки, вызовы инструментов); живые облачные вызовы не проверялись (нет ключей). Offline и Mock не требуют сети |
 | macOS | не поддерживается и не проверялся |
 
 Разрешения экрана, для которых снимаются скриншоты: 1366×768 и 1920×1080 (`Cartalyze.exe --screenshots DIR`). Язык интерфейса — русский.
 
-Стабильная версия 2.0.0 присваивается после закрытия пунктов «не проверено» в [TESTING.md](TESTING.md) по решению владельца; до тех пор — `2.0.0-rc.1`.
+Стабильная версия 2.0.0 присваивается после закрытия пунктов «не проверено» в [TESTING.md](TESTING.md) по решению владельца; до тех пор — `2.0.0-rc.3`.

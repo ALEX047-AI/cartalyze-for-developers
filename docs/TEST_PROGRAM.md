@@ -2,7 +2,7 @@
 
 Документ описывает уровни испытаний, тестовые модули, соответствие испытаний CT-01…CT-35 и E2E-01…E2E-10 тестам и командам запуска. Принципы тестирования и список непроверенного — [TESTING.md](TESTING.md); ограничения — [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).
 
-**Статусы.** Статусы в таблицах ниже — по итогам прогона **2.0.0-rc.1** (`Reports/2.0.0-rc.1/REQUIREMENTS_MATRIX.md`, `TEST_REPORT.md` комплекта поставки: 356 тестов, 5 пропущено, OK). Для 2.0.0-rc.2 добавлены новые тестовые модули (колонка «Добавлено в rc.2»); полный и приёмочный прогоны rc.2 на момент обновления документа **не выполнялись** — их итоги будут в отчётах rc.2. Все данные испытаний — **синтетические** (детерминированные seed), если не указано иное.
+**Статусы.** Статусы в таблицах ниже — по итогам прогона **2.0.0-rc.1**; строки, изменившиеся в **2.0.0-rc.3** (CT-30, CT-31, CT-35, E2E-07, E2E-08), обновлены. Полная актуальная матрица — `Reports/REQUIREMENTS_MATRIX.md` комплекта поставки rc.3 (593 теста OK на Windows и в Linux; CT — 35 VERIFIED). Данные приёмочных испытаний — **синтетические** (детерминированные seed), если не указано иное; реальные карты — полевые испытания (псевдо-истина).
 
 ## 1. Уровни испытаний
 
@@ -88,14 +88,16 @@
 | CT-27 | Запрет неподдерживаемого инструмента и выхода за каталог | `test_ai_tools` | VERIFIED | Tests/full/… | — |
 | CT-28 | GIS-маршруты без сети и ключа | `test_gui2`, selftest | VERIFIED | Tests/exe/cli.log | — |
 | CT-29 | Реальный запуск Windows EXE и demo | `--selftest`, `--screenshots`, `cartalyze-cli demo/info/analyze` | VERIFIED | Tests/exe/ | — |
-| CT-30 | Установка и удаление без повреждения проектов | Setup /T /C → install.cmd; install.ps1; uninstall | PARTIAL (Setup.exe без параметров не подтверждён) | Tests/install/ | — |
-| CT-31 | Две темы и два разрешения | `--screenshots` | VERIFIED | Screenshots/ | снимки rc.1; оболочку Concept D rc.2 нужно переснять |
+| CT-30 | Установка и удаление без повреждения проектов | Setup.exe /Q, Inno Setup, MSI в профиль пользователя: установка, обновление (в т. ч. MSI rc.2 → rc.3, Inno при запущенной программе), удаление | VERIFIED (rc.3) | Tests/install/ | `test_session_end` (закрытие программы установщиком) |
+| CT-31 | Две темы и два разрешения | `--screenshots`; матрица масштабов `ui_audit --matrix` | VERIFIED (rc.3) | Screenshots/; Tests/ui_scaling/ | 100/125/150/200 %, 0 дефектов |
 | CT-32 | Воспроизводимый эксперимент | `test_manifest`; research_manifest | VERIFIED | Tests/research_manifest | `test_wp_a2_research` (HTML-отчёт), `test_cli` |
 | CT-33 | Документация соответствует сборке | ручная сверка | VERIFIED (rc.1) | Documentation/ | документация rc.2 обновлена; сверка со сборкой rc.2 не выполнялась |
 | CT-34 | Восстановление исходников из bundle | clone → тесты → сборка → selftest | VERIFIED | Tests/restore/ | — |
-| CT-35 | Native/QGIS на одинаковых входах | `test_qgis_runner`; `cartalyze-cli engines` | **BLOCKED** (нет QGIS) | Tests/exe/cli.log | — |
+| CT-35 | Native/QGIS на одинаковых входах | `test_qgis_runner` (межпроцессно), `test_qgis` в интерпретаторе QGIS | VERIFIED (rc.3, QGIS 4.4.0 conda-forge) | Tests/qgis/ | — |
 
 Итог rc.1: VERIFIED — 33, PARTIAL — 1 (CT-30), BLOCKED — 1 (CT-35), FAILED — 0; дополнительная метрика точности событий CT-23 — FAIL (см. KNOWN_LIMITATIONS).
+
+Итог rc.3: VERIFIED — 35, FAILED — 0; дополнительная метрика CT-23 на эталоне демо — 5/6 (FAIL, порог не менялся), независимая проверка трекинга — 841/841.
 
 ## 4. Сквозные испытания E2E
 
@@ -107,8 +109,8 @@
 | E2E-04 | без сети и ключа | `test_gui2`, Offline AI, selftest | VERIFIED | — |
 | E2E-05 | отмена и восстановление после сбоя | CT-17; `test_project_ops` | VERIFIED | `test_wp_a2_project` (`find_recoverable`/`recover`) |
 | E2E-06 | повреждённый архив и лимит RAM | `test_project_ops`, `test_batch`, `test_tiled` | VERIFIED | `test_wp_a1_analysis` (лимит памяти → блочный режим) |
-| E2E-07 | установка → demo → удаление с сохранением проекта | как CT-30 | PARTIAL | — |
-| E2E-08 | обе темы и DPI | снимки при DPR 1,25 | PARTIAL (100/150/200 % не проверялись) | — |
+| E2E-07 | установка → demo → удаление с сохранением проекта | как CT-30 | VERIFIED (rc.3) | — |
+| E2E-08 | обе темы и DPI | матрица 100/125/150/200 % × 2 темы; Linux — строгий `test_ui_scaling` | VERIFIED (rc.3) | — |
 | E2E-09 | воспроизведение исследования из manifest | `cartalyze-cli replay` из EXE | VERIFIED | `test_cli` |
 | E2E-10 | восстановление source/bundle и сборка | клон из bundle → тесты → PyInstaller → selftest | VERIFIED | — |
 

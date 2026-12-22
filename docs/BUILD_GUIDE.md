@@ -38,7 +38,7 @@ build_windows.bat
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\windows\build_setup.ps1 `
-  -Zip dist\Cartalyze-2.0.0-rc.1-windows-x64-portable.zip -Version 2.0.0-rc.1 -Out dist\Cartalyze-2.0.0-rc.1-Setup.exe
+  -Zip dist\Cartalyze-2.0.0-rc.3-windows-x64-portable.zip -Version 2.0.0-rc.3 -Out dist\Cartalyze-2.0.0-rc.3-Setup.exe
 ```
 
 `build_setup.ps1` собирает самораспаковывающийся `Setup.exe` встроенным в Windows IExpress: внутрь кладутся portable ZIP, `install.ps1`, `uninstall.ps1`, `install.cmd`, `VERSION.txt`. После распаковки запускается `install.cmd` → `install.ps1` (установка для текущего пользователя, см. [INSTALLATION.md](INSTALLATION.md)); тихий режим — `-Quiet`.
@@ -50,7 +50,22 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\build_setup.ps1 `
 | `packaging/windows/install.cmd` | обёртка для запуска `install.ps1` из IExpress |
 | `packaging/windows/build_setup.ps1` | сборка `Setup.exe` |
 
-**Не реализовано:** MSI (нет WiX), подпись кода (сертификата нет). Без подписи SmartScreen может предупреждать при запуске.
+### Inno Setup и MSI
+
+Нужны Inno Setup 6 (`ISCC.exe`) и WiX Toolset 3.14 (`heat.exe`, `candle.exe`, `light.exe`); установка в систему не
+обязательна — достаточно распакованных копий.
+
+```powershell
+ISCC.exe /DAppVersion=2.0.0-rc.3 /DSourceDir=dist\Cartalyze /DOutputDir=dist packaging\windows\cartalyze.iss
+python packaging\windows\build_msi.py --wix C:\tools\wix314 --source dist\Cartalyze --version 2.0.0-rc.3 --out dist
+```
+
+`cartalyze.iss` — установка для текущего пользователя, обновление поверх IExpress (запись IExpress удаляется),
+закрытие запущенной программы через Restart Manager. `build_msi.py` собирает пакет для текущего пользователя из каталога
+PyInstaller (heat), версия MSI — `2.0.0.<номер кандидата>`; `MajorUpgrade` с `AllowSameVersionUpgrades` заменяет предыдущий
+кандидат (Windows Installer сравнивает только три первых поля версии; предупреждение ICE61 ожидаемо).
+
+**Не реализовано:** подпись кода (сертификата нет). Без подписи SmartScreen может предупреждать при запуске.
 
 ## Linux
 
@@ -59,7 +74,14 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\build_setup.ps1 `
 ./build_linux.sh
 ```
 
-Тесты (offscreen) → PyInstaller → `Cartalyze --selftest` → `Cartalyze-linux-x64.zip` + `.sha256` → `cartalyze-cli selftest` → `Cartalyze-<версия>-linux-x64.tar.gz` + `.sha256` (tar сохраняет права на исполнение). Нужен `libxcb-cursor0`. **В 2.0 не проверялось** (нет Linux-среды).
+Тесты (offscreen) → PyInstaller → `Cartalyze --selftest` → `Cartalyze-linux-x64.zip` + `.sha256` → `cartalyze-cli selftest` → `Cartalyze-<версия>-linux-x64.tar.gz` + `.sha256` (tar сохраняет права на исполнение). Нужен `libxcb-cursor0`. Проверка в чистом контейнере (Docker):
+
+```bash
+bash packaging/linux/docker_build.sh <каталог_результатов> ubuntu:24.04
+```
+
+Скрипт берёт закоммиченный HEAD (`git archive`), ставит зависимости, выполняет `install_linux.sh` и `build_linux.sh`
+(тесты, сборка, самопроверка) и кладёт tar.gz и журналы в `<каталог>/ubuntu_24.04/`. В 2.0.0-rc.3 — 593 теста OK.
 
 ## GitHub Actions
 
@@ -72,11 +94,11 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\build_setup.ps1 `
 | `security.yml` | вручную | `pip-audit -r requirements-gui.txt`, поиск шаблонов ключей в дереве |
 | `release.yml` | только вручную | вызывает сборки Windows и Linux; релиз **не публикуется** — артефакты (`retention-days: 1`) скачивает и публикует владелец |
 
-Ни один workflow для 2.0.0-rc.1 не запускался; их работоспособность не подтверждена.
+Ни один workflow не запускался (Actions в репозитории отключены); их работоспособность не подтверждена.
 
 ## Версия
 
-Версия берётся из `cartalyze/__init__.py` (`__version__ = '2.0.0-rc.1'`) и подставляется в имена архивов CI и Linux tar.gz. На ветке идёт работа над 2.0.0-rc.2: строка версии будет изменена при выпуске; сборка rc.2 ещё не выполнялась. Самопроверка сборки (`--selftest`, `cartalyze-cli selftest`) с rc.2 дополнительно проверяет экспорт карты различий и тепловой карты.
+Версия берётся из `cartalyze/__init__.py` (`__version__ = '2.0.0-rc.3'`) и подставляется в имена архивов CI и Linux tar.gz. Самопроверка сборки (`--selftest`, `cartalyze-cli selftest`) проверяет экспорт, в том числе карты различий и тепловой карты, демо-проект, архив .czpkg и AI-инструменты офлайн.
 
 В сборку входят только `docs/USER_GUIDE.md` и `docs/AI_ASSISTANT.md`; остальные документы (в т. ч. `ALGORITHMS.md`, `DATA_FORMATS.md`, `DIAGNOSTICS.md`) поставляются с исходниками.
 
