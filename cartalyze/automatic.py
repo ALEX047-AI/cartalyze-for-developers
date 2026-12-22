@@ -62,6 +62,43 @@ def check_plausible(matrix, inlier_source, moving_shape, reference_shape):
                          f'({inter / (wr * hr):.1%}); используйте ручные опорные точки')
 
 
+TILE_CORE = 2048          # признаки крупных листов ищутся по фрагментам полного разрешения
+TILE_MARGIN = 64          # перекрытие фрагментов (окрестность дескриптора); точки берутся только из ядра фрагмента
+TILED_ABOVE_PX = 8_000_000
+
+
+def _detector(method, n):
+    return cv2.ORB_create(nfeatures=int(n)) if method == 'ORB' else cv2.SIFT_create(nfeatures=int(n))
+
+
+def detect_features(gray, method, max_features):
+    """Точки (N,2) и дескрипторы. Для изображений больше ``TILED_ABOVE_PX`` — по фрагментам полного разрешения
+    (масштаб не уменьшается, точность сохраняется): пирамида SIFT на целом листе 26 Мпикс занимала 6,4 ГБ —
+    дефект 11 полевых испытаний. Квота признаков делится пропорционально площади фрагментов."""
+    h, w = gray.shape[:2]
+    if h * w <= TILED_ABOVE_PX:
+        kp, desc = _detector(method, max_features).detectAndCompute(gray, None)
+        return np.float64([k.pt for k in kp]).reshape(-1, 2), desc
+    pts, descs = [], []
+    for y0 in range(0, h, TILE_CORE):
+        for x0 in range(0, w, TILE_CORE):
+            y1, x1 = min(h, y0 + TILE_CORE), min(w, x0 + TILE_CORE)
+            ya, xa = max(0, y0 - TILE_MARGIN), max(0, x0 - TILE_MARGIN)
+            yb, xb = min(h, y1 + TILE_MARGIN), min(w, x1 + TILE_MARGIN)
+            quota = max(50, round(max_features * (y1 - y0) * (x1 - x0) / (h * w)))
+            kp, desc = _detector(method, quota).detectAndCompute(np.ascontiguousarray(gray[ya:yb, xa:xb]), None)
+            if desc is None or not kp:
+                continue
+            p = np.float64([k.pt for k in kp]) + (xa, ya)
+            core = (p[:, 0] >= x0) & (p[:, 0] < x1) & (p[:, 1] >= y0) & (p[:, 1] < y1)
+            if core.any():
+                pts.append(p[core])
+                descs.append(desc[core])
+    if not pts:
+        return np.zeros((0, 2)), None
+    return np.vstack(pts), np.vstack(descs)
+
+
 def automatic_affine(reference, moving, method='ORB', max_features=3500,
                      ratio=0.75, reprojection_threshold=3.0,
                      validation=None, seed=17):
@@ -70,11 +107,9 @@ def automatic_affine(reference, moving, method='ORB', max_features=3500,
     if method not in ('ORB','SIFT'): raise ValueError('Метод должен быть ORB или SIFT')
     if max_features<20 or not (0<ratio<1) or reprojection_threshold<=0:
         raise ValueError('Некорректные параметры регистрации')
-    detector=(cv2.ORB_create(nfeatures=max_features) if method=='ORB'
-              else cv2.SIFT_create(nfeatures=max_features))
     moving_gray=_gray(moving); reference_gray=_gray(reference)
-    kp_src,desc_src=detector.detectAndCompute(moving_gray,None)
-    kp_dst,desc_dst=detector.detectAndCompute(reference_gray,None)
+    kp_src,desc_src=detect_features(moving_gray,method,max_features)
+    kp_dst,desc_dst=detect_features(reference_gray,method,max_features)
     if desc_src is None or desc_dst is None or len(kp_src)<3 or len(kp_dst)<3:
         raise ValueError('Недостаточно признаков для автоматической регистрации')
     norm=cv2.NORM_HAMMING if method=='ORB' else cv2.NORM_L2
@@ -82,8 +117,8 @@ def automatic_affine(reference, moving, method='ORB', max_features=3500,
     good=[first for pair in pairs if len(pair)==2 for first,second in [pair]
           if first.distance < ratio*second.distance]
     if len(good)<3: raise ValueError('Недостаточно надёжных соответствий')
-    source=np.float64([kp_src[m.queryIdx].pt for m in good])
-    target=np.float64([kp_dst[m.trainIdx].pt for m in good])
+    source=np.float64([kp_src[m.queryIdx] for m in good])
+    target=np.float64([kp_dst[m.trainIdx] for m in good])
     cv2.setRNGSeed(seed)
     matrix,mask=cv2.estimateAffine2D(source,target,method=cv2.RANSAC,
         ransacReprojThreshold=reprojection_threshold,maxIters=5000,confidence=0.995,
