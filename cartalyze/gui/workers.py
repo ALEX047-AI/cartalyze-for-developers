@@ -21,6 +21,8 @@ class TaskThread(QThread):
         self.token = CancelToken()
 
     def run(self) -> None:
+        if self._func is None:
+            return
         try:
             result = self._func(self.token, lambda f, m: self.progress.emit(float(f), str(m)))
         except Cancelled:
@@ -32,6 +34,10 @@ class TaskThread(QThread):
                 self.cancelled.emit()
             else:
                 self.succeeded.emit(result)
+        finally:
+            # замыкание задачи держит проект, растры и результат; поток остаётся дочерним объектом окна —
+            # без сброса каждый цикл «открыть–анализ–закрыть» удерживал ~300 МБ (профиль rc.3)
+            self._func = None
 
     def cancel(self) -> None:
         self.token.cancel()

@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import shutil
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -162,6 +163,8 @@ class Project:
         self.last_result: AnalysisResult | None = None
         self._cache: dict[str, RasterData | FeatureSet] = {}
         self._pending: dict[str, AnalysisResult] = {}   # результаты ещё не сохранённого проекта
+        self._io_lock = threading.RLock()                # запись результатов (в т.ч. фоновая) и сохранение
+        self._writers: list[threading.Thread] = []
         # миграции формата, применённые при загрузке; записываются в extra['migrations'] при сохранении
         self.applied_migrations: list[dict] = []
         self.loaded_version: int = PROJECT_VERSION
@@ -525,8 +528,11 @@ class Project:
              'roi': None if roi is None else [float(v) for v in roi]},
             ensure_ascii=False, indent=2, allow_nan=False), encoding='utf-8')
 
-    def store_result(self, result: AnalysisResult) -> RunRecord:
-        """Добавить запуск в историю; файлы пишутся сразу, если проект сохранён, иначе при сохранении."""
+    def store_result(self, result: AnalysisResult, background: bool = False) -> RunRecord:
+        """Добавить запуск в историю; файлы пишутся сразу, если проект сохранён, иначе при сохранении.
+
+        ``background=True`` — файлы сохранённого проекта пишутся в отдельном потоке (сжатие массивов листа 26 Мпикс
+        занимало ~6 с и останавливало интерфейс); до окончания записи результат доступен из памяти."""
         run_id = time.strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:4]
         ref, mov = self.layer_by_role('reference'), self.layer_by_role('moving')
         rec = RunRecord(run_id, time.strftime('%Y-%m-%dT%H:%M:%S'), result.params.to_dict(),
@@ -538,7 +544,13 @@ class Project:
             'epoch_interval_years': self.epoch_interval_years(),
             'rois': [dict(a) for a in self.annotations if a.get('kind') == 'roi'],
             'validation_points': len(self.registration.get('validation_source', []))}
-        if self.path is not None:
+        if self.path is not None and background:
+            with self._io_lock:
+                self._pending[run_id] = result
+            t = threading.Thread(target=self._write_pending_one, args=(rec,), name=f'result-{run_id}')
+            self._writers.append(t)
+            t.start()                                    # не daemon: запись завершается и при выходе
+        elif self.path is not None:
             self._write_result(rec, result)
         else:
             self._pending[run_id] = result
@@ -548,10 +560,29 @@ class Project:
         _publish('project.changed', project=self, reason='run.finished')
         return rec
 
+    def _write_pending_one(self, rec: RunRecord) -> None:
+        with self._io_lock:
+            res = self._pending.get(rec.id)
+            if res is None or self.path is None:
+                return
+            try:
+                self._write_result(rec, res)
+            except OSError:
+                return                                   # останется в памяти и будет записан при сохранении
+            self._pending.pop(rec.id, None)
+
+    def wait_background_writes(self, timeout: float | None = None) -> bool:
+        """Дождаться фоновой записи результатов; True — всё записано."""
+        for t in list(self._writers):
+            t.join(timeout)
+        self._writers = [t for t in self._writers if t.is_alive()]
+        return not self._writers
+
     def _flush_pending(self) -> None:
-        for rec in self.runs:
-            if rec.id in self._pending:
-                self._write_result(rec, self._pending.pop(rec.id))
+        with self._io_lock:
+            for rec in self.runs:
+                if rec.id in self._pending:
+                    self._write_result(rec, self._pending.pop(rec.id))
 
     def load_result(self, run_id: str) -> AnalysisResult:
         """Восстановить сохранённый результат вместе с параметрами запуска."""

@@ -2978,7 +2978,7 @@ class MainWindow(QMainWindow):
         self.comparison.set_running(False)
         self.comparison.show_result(result)
         try:
-            self.project.store_result(result)
+            self.project.store_result(result, background=True)
         except (ProjectError, OSError) as exc:
             self.statusBar().showMessage(f'Результат не сохранён в проект: {exc}', 8000)
         self.comparison.refresh_history()
@@ -2993,7 +2993,8 @@ class MainWindow(QMainWindow):
             self.update_result_view()
             if self.ws in MAP_WS:
                 self.tabs.setCurrentIndex(1)
-        self.update_result_view()
+        if self.view_mode in ('single', 'side', 'points'):
+            self.update_result_view()             # режимы результата обновляют вид сами — без повторной отрисовки
         self.refresh_status()
 
     def _analysis_failed(self, message: str) -> None:
