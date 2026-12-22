@@ -6,7 +6,7 @@
 
 ## Состояние 2.0.0-rc.3
 
-Полный прогон rc.3: 593 автотеста OK на Windows и в Linux (Ubuntu 24.04, Docker); приёмочные испытания CT-01…CT-35 — 35 VERIFIED; E2E-01…E2E-10 — VERIFIED.
+Полный прогон rc.3: 596 автотестов OK на Windows и в Linux (Ubuntu 24.04, Docker); приёмочные испытания CT-01…CT-35 — 35 VERIFIED; E2E-01…E2E-10 — VERIFIED.
 
 | Область | Статус |
 |---|---|

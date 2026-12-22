@@ -9,7 +9,7 @@ python -m unittest tests.test_change2 tests.test_tiled -v  отдельные м
 ruff check .
 ```
 
-Итоги прогона 2.0.0-rc.3 (593 теста на Windows и в Linux; время, среда) — в `Reports/TEST_REPORT.md` комплекта поставки. Исторические итоги RC — `results/tests_*.txt`. Полный и приёмочный прогоны 2.0.0-rc.2 не выполнялись.
+Итоги прогона 2.0.0-rc.3 (596 тестов на Windows и в Linux; время, среда) — в `Reports/TEST_REPORT.md` комплекта поставки. Исторические итоги RC — `results/tests_*.txt`. Полный и приёмочный прогоны 2.0.0-rc.2 не выполнялись.
 
 Уровни испытаний, назначение всех модулей, соответствие CT-01…CT-35 и E2E-01…E2E-10 и команды — в [TEST_PROGRAM.md](TEST_PROGRAM.md).
 
