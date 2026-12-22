@@ -215,6 +215,9 @@ BYTES_PER_PIXEL = 84        # baseline; см. METHOD_BYTES_PER_PIXEL
 # листе USGS 26 Мпикс (Tests/perf/memory_estimate.py, rc.3): baseline/refined 81, matched 88, adaptive 104, robust 38;
 # регистрация ORB/SIFT пик не повышает. Округлено вверх ~4 %. Прежняя оценка (60 по синтетике) занижала пик в 1,35–1,7
 # раза для реальных карт с большим числом областей — дефект 16 полевых испытаний.
+# Подсказка, не критерий: на реальных листах USGS разных изданий попиксельные методы отмечали 25–32 % площади, в т.ч.
+# 25,9 % на контрольной паре без изменений местности (Tests/realworld, дефект 10); robust — 4–15 %.
+HIGH_DIFF_HINT_FRACTION = 0.20
 METHOD_BYTES_PER_PIXEL = {'baseline': 84, 'refined': 84, 'matched': 92, 'adaptive': 108, 'robust': 40}
 TILED_BYTES_PER_REF_PIXEL = 24    # блочный режим: эталон, совмещённое, маски, разность, метки областей
 TILED_BYTES_PER_MOVING_PIXEL = 6
@@ -689,6 +692,11 @@ def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisPara
     finally:
         tracemalloc.stop()
     changed = int(changes.sum())
+    if compared_px and changed / compared_px > HIGH_DIFF_HINT_FRACTION and params.method != 'robust':
+        warnings.append(f'Различия занимают {changed / compared_px:.0%} области сравнения: вероятно, это условные знаки, '
+                        'шрифты и оформление разных изданий, а не изменения местности. Для карт разных изданий '
+                        'используйте метод robust с фотометрической нормализацией histogram и проверьте результат '
+                        'на контрольной паре без изменений')
     stats = {
         'overlap_pixels': overlap_px, 'changed_pixels': changed,
         'compared_pixels': compared_px,
