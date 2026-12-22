@@ -222,7 +222,8 @@ class LayerPanel(QWidget):
             if ic:
                 b.setIcon(icon(ic, self.icon_color, 16))
             b.setToolTip(tip or title)
-            b.setFixedSize(28, 26)
+            # ширина — по тексту и шрифту системы (на Linux DejaVu «▲» шире: 28 < 32 пикс. — сборка в Ubuntu)
+            b.setFixedSize(max(28, b.sizeHint().width()), 26)
             b.clicked.connect(fn)
             self.buttons[title] = b
             if title in ('Карта…', 'GeoJSON…'):

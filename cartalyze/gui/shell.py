@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from .icons import icon, mark_pixmap
-from .layouts import ElidedLabel, PageScroll, fresh_minimum_width, set_available
+from .layouts import ElidedLabel, PageScroll, ResponsiveRow, fresh_minimum_width, set_available
 from .theme import PALETTES
 
 COMPACT_WIDTH = 1600          # как @media (max-width:1600px) в макете
@@ -72,6 +72,25 @@ def _repolish(w: QWidget) -> None:
 
 
 # =============================================================================== верхняя панель
+
+class _FlowStep(QWidget):
+    """Шаг «Порядок работы»: предпочтительная ширина — по самому длинному слову, чтобы перенос строк не резал слова."""
+
+    def set_texts(self, title: QLabel, text: QLabel) -> None:
+        self._title, self._text = title, text
+
+    def sizeHint(self) -> QSize:  # noqa: N802 — переопределение Qt
+        base = super().sizeHint()
+        t = getattr(self, '_title', None)
+        if t is None:
+            return base
+        m = self.layout().contentsMargins()
+        words = [t.fontMetrics().horizontalAdvance(t.text())]
+        words += [self._text.fontMetrics().horizontalAdvance(w) for w in self._text.text().split()]
+        w = max(max(words) + m.left() + m.right() + 4, 96)
+        h = self.layout().heightForWidth(w) if self.layout().hasHeightForWidth() else base.height()
+        return QSize(w, max(h, base.height() if h <= 0 else h))
+
 
 class ProjectBlock(QFrame):
     """Имя проекта и состояние сохранения; щелчок — меню проекта."""
@@ -979,7 +998,9 @@ class StartScreen(QWidget):
         foot.setSpacing(2)
         v = _label(f'Cartalyze {version}', 'mono')
         foot.addWidget(v)
-        foot.addWidget(_label('Исходные данные не изменяются', 'muted'))
+        keep = _label('Исходные данные не изменяются', 'muted')
+        keep.setWordWrap(True)                    # шрифты Linux шире: 212 < 215 пикс. без переноса
+        foot.addWidget(keep)
         ll.addLayout(foot)
         lay.addWidget(left)
         lay.addWidget(self._vsep())
@@ -1042,10 +1063,10 @@ class StartScreen(QWidget):
         flow.setContentsMargins(18, 14, 18, 16)
         flow.setSpacing(14)
         flow.addWidget(_label('ПОРЯДОК РАБОТЫ', 'cap'))
-        steps = QHBoxLayout()
-        steps.setSpacing(0)
+        # шаги переносятся на следующую строку, если не помещаются (узкое окно, крупный масштаб, шрифты Linux)
+        steps = ResponsiveRow(spacing=0)
         for i, (title, text) in enumerate(self.FLOW, 1):
-            st = _styled(QWidget(), 'flowstep')
+            st = _styled(_FlowStep(), 'flowstep')
             st.setProperty('first', i == 1)
             sl = QVBoxLayout(st)
             sl.setContentsMargins(0, 6, 12, 4)
@@ -1059,7 +1080,9 @@ class StartScreen(QWidget):
             d = _label(text, 'muted')
             d.setWordWrap(True)
             sl.addWidget(d)
-            steps.addWidget(st, 1)
+            sl.addStretch(1)                       # содержимое шага — к верху строки
+            st.set_texts(b, d)
+            steps.addWidget(st)
         flow.addLayout(steps)
         cl.addLayout(flow)
         lay.addWidget(center, 1)
