@@ -228,7 +228,7 @@ def run_pair_batch(pairs: list[dict], params, out_dir: str | Path, max_parallel:
         try:
             from .io_raster import raster_info
             ia, ib = raster_info(pair['reference']), raster_info(pair['moving'])
-            mem = estimate_memory_bytes(np.empty((ia['height'], ia['width'], 0)), np.empty((ib['height'], ib['width'], 0)))
+            mem = estimate_memory_bytes(np.empty((ia['height'], ia['width'], 0)), np.empty((ib['height'], ib['width'], 0)), params.method)
         except Exception:      # noqa: BLE001 — повреждённый вход обнаружится при выполнении элемента
             mem = 0
         batch.add(str(pair['name']), pair_func(pair, params, out), 'pair', mem)

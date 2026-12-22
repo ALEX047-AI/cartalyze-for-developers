@@ -242,13 +242,13 @@ class TiledTests(unittest.TestCase):
             self.assertTrue(tiled.statistics['used_tiled'])
 
     def test_auto_switches_to_tiled_over_memory_limit(self):
-        limit = 6 * 2**20
+        limit = 6 * 2**20                     # оценка зависит от метода (baseline — наибольшая из блочных)
         self.assertGreater(estimate_memory_bytes(self.ref, self.mov), limit)
-        res = run_analysis(self.ref, self.mov, AnalysisParams(method='robust'), self.src, self.dst,
+        res = run_analysis(self.ref, self.mov, AnalysisParams(method='baseline'), self.src, self.dst,
                            memory_limit=limit)
         self.assertTrue(res.used_tiled)
         self.assertGreater(res.statistics['diagnostics']['tiled']['strips'], 1)
-        mono = run_analysis(self.ref, self.mov, AnalysisParams(method='robust'), self.src, self.dst)
+        mono = run_analysis(self.ref, self.mov, AnalysisParams(method='baseline'), self.src, self.dst)
         self.assertFalse(mono.used_tiled)
         np.testing.assert_array_equal(res.changes, mono.changes)
         with self.assertRaisesRegex(ValueError, 'памяти'):

@@ -210,16 +210,22 @@ def change_heatmap(mask: np.ndarray, sigma_px: float = 15.0) -> np.ndarray:
     return np.clip(out, 0.0, 1.0).astype(np.float32)
 
 
-BYTES_PER_PIXEL = 60        # измерено на 3-48 Мпикс: ~58 байт/пикс. пика RSS для RGB-пары
+BYTES_PER_PIXEL = 84        # baseline; см. METHOD_BYTES_PER_PIXEL
+# Пик рабочего набора сверх входных растров, байт на пиксель (среднее эталона и совмещаемого), измерено на реальном
+# листе USGS 26 Мпикс (Tests/perf/memory_estimate.py, rc.3): baseline/refined 81, matched 88, adaptive 104, robust 38;
+# регистрация ORB/SIFT пик не повышает. Округлено вверх ~4 %. Прежняя оценка (60 по синтетике) занижала пик в 1,35–1,7
+# раза для реальных карт с большим числом областей — дефект 16 полевых испытаний.
+METHOD_BYTES_PER_PIXEL = {'baseline': 84, 'refined': 84, 'matched': 92, 'adaptive': 108, 'robust': 40}
 TILED_BYTES_PER_REF_PIXEL = 24    # блочный режим: эталон, совмещённое, маски, разность, метки областей
 TILED_BYTES_PER_MOVING_PIXEL = 6
 TILED_MAX_BUDGET = 256 * 2**20
 DEFAULT_MEMORY_LIMIT = 4 * 2**30
 
 
-def estimate_memory_bytes(reference: np.ndarray, moving: np.ndarray) -> int:
-    """Оценка пика памяти монолитного анализа (эмпирическая)."""
-    return int((reference.shape[0] * reference.shape[1] + moving.shape[0] * moving.shape[1]) / 2 * BYTES_PER_PIXEL)
+def estimate_memory_bytes(reference: np.ndarray, moving: np.ndarray, method: str = 'baseline') -> int:
+    """Оценка пика памяти монолитного анализа сверх входных растров (эмпирическая, по методу)."""
+    bpp = METHOD_BYTES_PER_PIXEL.get(method, max(METHOD_BYTES_PER_PIXEL.values()))
+    return int((reference.shape[0] * reference.shape[1] + moving.shape[0] * moving.shape[1]) / 2 * bpp)
 
 
 def estimate_tiled_memory_bytes(reference: np.ndarray, moving: np.ndarray) -> int:
@@ -563,7 +569,7 @@ def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisPara
     params.validate()
     cancel = cancel or CancelToken()
     _validate_images(reference, moving)
-    need = estimate_memory_bytes(reference, moving)
+    need = estimate_memory_bytes(reference, moving, params.method)
     over = need > memory_limit
     if over and params.tiled == 'off':
         raise ValueError(f'Для анализа нужно примерно {need / 2**30:.2f} ГиБ памяти (лимит {memory_limit / 2**30:.2f} ГиБ); '
