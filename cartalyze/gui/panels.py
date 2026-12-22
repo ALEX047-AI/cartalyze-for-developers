@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSlider,
     QTableWidget,
     QTableWidgetItem,
@@ -223,7 +224,9 @@ class LayerPanel(QWidget):
                 b.setIcon(icon(ic, self.icon_color, 16))
             b.setToolTip(tip or title)
             # ширина — по тексту и шрифту системы (на Linux DejaVu «▲» шире: 28 < 32 пикс. — сборка в Ubuntu)
-            b.setFixedSize(max(28, b.sizeHint().width()), 26)
+            b.setFixedHeight(26)                  # ширина — по sizeHint после применения стиля и шрифта
+            b.setMinimumWidth(28)
+            b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             b.clicked.connect(fn)
             self.buttons[title] = b
             if title in ('Карта…', 'GeoJSON…'):
