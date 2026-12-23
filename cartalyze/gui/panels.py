@@ -519,19 +519,23 @@ class RegistrationPanel(QWidget):
         self.mode.addItem('Автоматическая ORB + RANSAC', 'orb')
         self.mode.addItem('Автоматическая SIFT + RANSAC', 'sift')
         self.mode.addItem('Сохранённое преобразование', 'saved')
+        self.mode.addItem('По координатам (геопривязка карт)', 'georef')
         self.mode.hide()
         self.mode.currentIndexChanged.connect(self._mode_changed)
         # сегментированный переключатель Ручная / Авто
         self.seg_manual = QPushButton('Ручная')
         self.seg_auto = QPushButton('Авто (ORB/SIFT)')
+        self.seg_georef = QPushButton('По координатам')
+        self.seg_georef.setToolTip('Карты с геопривязкой совмещаются по их координатам, без опорных точек')
         self.segments = QButtonGroup(self)
-        for i, b in enumerate((self.seg_manual, self.seg_auto)):
+        for i, b in enumerate((self.seg_manual, self.seg_auto, self.seg_georef)):
             b.setCheckable(True)
             b.setProperty('segment', True)
             self.segments.addButton(b, i)
         self.seg_manual.setChecked(True)
         self.seg_manual.clicked.connect(lambda: self._set_mode('manual'))
         self.seg_auto.clicked.connect(lambda: self._set_mode(self.detector.currentData()))
+        self.seg_georef.clicked.connect(lambda: self._set_mode('georef'))
         self.detector = QComboBox()
         self.detector.addItem('ORB + RANSAC', 'orb')
         self.detector.addItem('SIFT + RANSAC', 'sift')
@@ -612,7 +616,7 @@ class RegistrationPanel(QWidget):
         form.addRow('Движок', self.engine)
         robust_row = hbox(self.robust, self.robust_threshold, self.preview_outliers)
         lay = QVBoxLayout(self)
-        lay.addLayout(hbox(self.seg_manual, self.seg_auto))
+        lay.addLayout(hbox(self.seg_manual, self.seg_auto, self.seg_georef))
         lay.addWidget(self.mode)
         lay.addLayout(form)
         lay.addWidget(self.auto_note)
@@ -645,6 +649,7 @@ class RegistrationPanel(QWidget):
         self.segments.setExclusive(False)
         self.seg_manual.setChecked(manual)
         self.seg_auto.setChecked(auto)
+        self.seg_georef.setChecked(key == 'georef')
         self.segments.setExclusive(True)
         if auto:
             self.detector.setCurrentIndex(max(0, self.detector.findData(key)))
@@ -653,7 +658,10 @@ class RegistrationPanel(QWidget):
         self.detector.setVisible(auto)
         self._detector_label.setVisible(auto)
         self.auto_note.setVisible(auto)
-        self.saved_note.setVisible(key == 'saved')
+        self.saved_note.setVisible(key in ('saved', 'georef'))
+        if key == 'georef':
+            self.saved_note.setText('Карты совмещаются по их геопривязке (координатам). Нужна привязка у обеих карт; '
+                                    'точность определяется точностью привязки.')
         if key == 'saved':
             st = self.project.extra.get('saved_transform') or {}
             self.saved_note.setText(f'Используется сохранённое преобразование ({st.get("model", "?")}, '

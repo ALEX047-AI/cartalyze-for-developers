@@ -20,11 +20,30 @@ PAGES = [('start', None, None), ('data', 'data', 'single'), ('registration', 're
          ('measure_area', 'data', 'measure'), ('journal', 'chg', 'journal'), ('panels_collapsed', 'cmp', 'collapsed'),
          ('statistics', 'stat', None), ('statistics_map', 'stat', 'stat_map'), ('3d', '3d', None),
          ('research', 'res', None), ('objects', 'objects', None), ('epochs', 'epochs', None),
-         ('ai_center', 'ai', None), ('batch', 'batch', None)]
+         ('ai_center', 'ai', None), ('batch', 'batch', None),
+         # простой режим 2.1: шаги 1–5 и стартовый экран
+         ('simple_maps', 'simple', '0'), ('simple_align', 'simple', '1'), ('simple_compare', 'simple', '2'),
+         ('simple_changes', 'simple', '3'), ('simple_report', 'simple', '4'), ('simple_welcome', 'simple', 'welcome')]
+SIMPLE_PAGES = tuple(p[0] for p in PAGES if p[1] == 'simple')
 
 
 def _show(win, ws: str, target: str | None) -> None:
     """Привести окно в состояние снимка реальными командами интерфейса."""
+    if ws == 'simple':
+        win.log_drawer.hide()
+        if target == 'welcome':
+            win.set_ui_mode('simple')
+            win._leave_workspace()
+            return
+        if win.stack.currentWidget() is not win.workspace:
+            win._enter_workspace()
+        win.set_ui_mode('simple')
+        win.guided.go(int(target))
+        return
+    if win.ui_mode != 'expert':
+        win.set_ui_mode('expert')
+    if win.stack.currentWidget() is not win.workspace:
+        win._enter_workspace()
     win.left_panel.show()
     win.right_panel.show()
     win.log_drawer.hide()
@@ -126,6 +145,7 @@ def capture(out_dir: str | Path, sizes=((1366, 768), (1920, 1080)), themes=('dar
     out.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix='cz-screens-'))
     settings = QSettings(str(work / 'settings.ini'), QSettings.Format.IniFormat)
+    settings.setValue('ui/mode', 'expert')          # снимки 1.x/2.0 — режим эксперта; простой — страницы simple_*
     win = MainWindow(settings=settings)
     shots: list[dict] = []
     # стартовый экран

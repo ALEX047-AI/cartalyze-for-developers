@@ -17,7 +17,7 @@ import math
 import tempfile
 import time
 import tracemalloc
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import cv2
@@ -32,7 +32,7 @@ from .refinement import refined_mask
 from .tasks import CancelToken, ProgressFn, noop_progress
 
 METHODS = ('baseline', 'refined', 'matched', 'adaptive', 'robust')
-REGISTRATIONS = ('manual', 'orb', 'sift', 'saved')
+REGISTRATIONS = ('manual', 'orb', 'sift', 'saved', 'georef')
 ENGINES = ('native', 'qgis')
 TRANSFORM_MODELS = ('affine', 'homography')
 TILED_MODES = ('auto', 'off', 'on')
@@ -561,12 +561,13 @@ def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisPara
                  reference_geo: GeoRef | None = None, cancel: CancelToken | None = None,
                  progress: ProgressFn = noop_progress,
                  memory_limit: int = DEFAULT_MEMORY_LIMIT, reference_valid=None, moving_valid=None,
-                 saved_matrix=None) -> AnalysisResult:
+                 saved_matrix=None, moving_geo: GeoRef | None = None) -> AnalysisResult:
     """Выполнить анализ. Вход не изменяется. Движок QGIS при недоступности даёт ошибку.
 
     ``reference_valid``/``moving_valid`` — булевы маски валидных данных (False = NoData) размера
     соответствующего растра; учитываются при ``params.use_nodata``. ``saved_matrix`` — матрица 3x3
-    (moving -> reference) для ``registration='saved'``. Если оценка памяти превышает ``memory_limit``,
+    (moving -> reference) для ``registration='saved'``; для ``registration='georef'`` матрица строится по
+    геопривязке ``reference_geo`` и ``moving_geo`` (карты с привязкой — «совмещение по координатам"). Если оценка памяти превышает ``memory_limit``,
     при ``params.tiled != 'off'`` сравнение выполняется блочно (``cartalyze.tiled``).
     """
     params.validate()
@@ -610,8 +611,18 @@ def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisPara
     try:
         progress(0.05, 'Регистрация')
         cancel.check()
-        reg = _register(reference, moving, params, source_points, target_points, validation, saved_matrix,
-                        warnings, cancel)
+        if params.registration == 'georef':
+            from .geo import alignment_matrix
+            if reference_geo is None or moving_geo is None:
+                raise ValueError('Совмещение по координатам: у обеих карт должна быть геопривязка')
+            geo_m, _kind = alignment_matrix(moving_geo, reference_geo, (moving.shape[1], moving.shape[0]))
+            reg = _register(reference, moving, replace(params, registration='saved',
+                                                       transform_model='affine' if _kind == 'affine' else 'homography'),
+                            source_points, target_points, validation, geo_m, [], cancel)
+            warnings.append('Совмещение по координатам (геопривязке карт): точность определяется точностью их привязки')
+        else:
+            reg = _register(reference, moving, params, source_points, target_points, validation, saved_matrix,
+                            warnings, cancel)
         cancel.check()
         progress(0.5, 'Область сравнения')
         h, w = reference.shape[:2]
@@ -721,7 +732,7 @@ def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisPara
         warnings.append('Эталон не геореферирован: площади и расстояния не вычисляются')
     progress(1.0, 'Готово')
     digest = hashlib.sha256(changes.tobytes()).hexdigest()
-    manual_like = params.registration in ('manual', 'saved')
+    manual_like = params.registration in ('manual', 'saved', 'georef')
     meta = {'cartalyze_version': __version__, 'params': params.to_dict(), 'engine': reg.engine,
             'matrix': np.asarray(reg.matrix).tolist(), 'changes_sha256': digest,
             'transform_model': reg.model, 'used_tiled': bool(use_tiled),
@@ -733,7 +744,7 @@ def run_analysis(reference: np.ndarray, moving: np.ndarray, params: AnalysisPara
             'auto_inliers': reg.auto_info.get('auto_inliers'),
             'auto_matches': reg.auto_info.get('auto_matches'),
             'nodata_used': nodata_used, 'roi': roi,
-            'fit_rmse_defined': not (params.registration == 'saved' and reg.used_src is None),
+            'fit_rmse_defined': not (params.registration in ('saved', 'georef') and reg.used_src is None),
             'disclaimer': 'Различия пикселей не равны подтверждённым изменениям территории.'}
     return AnalysisResult(params, np.asarray(reg.matrix, float), reg.registered, overlap,
                           changes, float(reg.fit_rmse), reg.validation_rmse,

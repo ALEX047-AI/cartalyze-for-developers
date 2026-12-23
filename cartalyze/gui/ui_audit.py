@@ -414,6 +414,7 @@ def run_audit(sizes, themes, shots_dir: str | None = None, quick: bool = True, d
     app = QApplication.instance() or QApplication([])
     work = Path(tempfile.mkdtemp(prefix='cz-uiaudit-'))
     settings = QSettings(str(work / 'settings.ini'), QSettings.Format.IniFormat)
+    settings.setValue('ui/mode', 'expert')          # «start» — экран эксперта; простой режим — страницы simple_*
     win = MainWindow(settings=settings)
     win.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen, True)
     shots = Path(shots_dir) if shots_dir else None

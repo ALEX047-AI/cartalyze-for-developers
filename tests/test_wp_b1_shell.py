@@ -40,6 +40,7 @@ class ShellTests(unittest.TestCase):
         from cartalyze.gui.main_window import MainWindow
         cls.tmp = Path(tempfile.mkdtemp(prefix='cz b1 '))
         cls.settings = QSettings(str(cls.tmp / 'settings.ini'), QSettings.Format.IniFormat)
+        cls.settings.setValue('ui/mode', 'expert')  # тест интерфейса эксперта (Concept D); простой режим — test_guided_ui
         cls.win = MainWindow(settings=cls.settings)
         cls.win.resize(1366, 768)
         cls.win.show()
@@ -298,6 +299,7 @@ class ShellTests(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp(prefix='cz b1 rec '))
         try:
             s = QSettings(str(tmp / 's.ini'), QSettings.Format.IniFormat)
+            s.setValue('ui/mode', 'expert')
             win = MainWindow(settings=s)
             asked = []
             entry = {'project_path': None, 'autosave_path': str(tmp / 'a.czproj'), 'autosave_mtime': time.time(),
@@ -357,6 +359,7 @@ class StartScreenTests(unittest.TestCase):
         try:
             proj = build_demo_project(tmp / 'demo')
             s = QSettings(str(tmp / 's.ini'), QSettings.Format.IniFormat)
+            s.setValue('ui/mode', 'expert')
             s.setValue('recent', [str(proj.path)])
             win = MainWindow(settings=s)
             win._fill_recent()

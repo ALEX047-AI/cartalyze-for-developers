@@ -207,7 +207,7 @@ class MainWindow(QMainWindow):
         self.resize(1366, 768)
         self.setMinimumSize(1000, 600)
         self._build()
-        self.apply_theme(self.settings.value('theme', 'dark'))
+        self.apply_theme(self.settings.value('theme', 'light' if str(self.settings.value('ui/mode', 'simple')) != 'expert' else 'dark'))
         self._rebuild_project_state()
         self.refresh_assistant_state()
         enable_header_tips(self)                 # полный текст сокращённых заголовков таблиц — в подсказке
@@ -473,10 +473,19 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.stack.addWidget(self.start)
         self.stack.addWidget(self.workspace)
+        # ---- простой режим 2.1: шаги 1–5, стартовый экран и мастер поверх того же окна
+        from .guided import GuidedController
+        self.ui_mode = 'simple' if str(self.settings.value('ui/mode', 'simple')) != 'expert' else 'expert'
+        self.guided = GuidedController(self)
+        self.step_rail = self.guided.rail
+        self.welcome = self.guided.welcome
+        self.stack.addWidget(self.welcome)
+        self.right_panel.add_page('guide', self.guided.panel, 'Шаги', 'target', scroll=False)
         root = QWidget()
         rlay = QVBoxLayout(root)
         rlay.setContentsMargins(0, 0, 0, 0)
         rlay.setSpacing(0)
+        rlay.addWidget(self.step_rail)
         rlay.addWidget(self.header)
         rlay.addWidget(self.toolbar)
         rlay.addWidget(self.stack, 1)
@@ -725,6 +734,8 @@ class MainWindow(QMainWindow):
         self._act(e, 'Сохранить последнее измерение как заметку', self.save_measurement_annotation)
         self._act(e, 'Очистить измерения на карте', self.clear_measurements)
         v = mb.addMenu('Вид')
+        self.act_ui_mode = self._act(v, 'Простой режим' if self.ui_mode == 'expert' else 'Режим эксперта',
+                                     self.toggle_ui_mode, QKeySequence('Ctrl+Shift+E'))
         self._act(v, 'Тёмная тема', lambda: self.apply_theme('dark'))
         self._act(v, 'Светлая тема', lambda: self.apply_theme('light'))
         v.addSeparator()
@@ -1051,6 +1062,9 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._equalize_maps)
         self.update_hint()
         self.refresh_status()
+        self._apply_ui_layout()
+        if first and self.ui_mode == 'simple':
+            self.guided.go(self._initial_step())
 
     def _initial_ws(self) -> str:
         p = self.project
@@ -1075,6 +1089,7 @@ class MainWindow(QMainWindow):
         self._fill_start_engines()
         self._fill_recent()
         self.refresh_status()
+        self._apply_ui_layout()
 
     def set_workspace(self, key: str, force: bool = False, apply_rec: bool = True) -> None:
         """Переключить рабочее пространство: страница центра, контекстная панель, инструменты, «Вычислить»."""
@@ -1135,6 +1150,81 @@ class MainWindow(QMainWindow):
         self._sync_panel_toggles()
         self.update_hint()
         self.refresh_status()
+        self._apply_ui_layout()
+
+    # =========================================================================== простой режим / эксперт
+    def _initial_step(self) -> int:
+        p = self.project
+        if p.last_result is not None:
+            return 3
+        if p.layer_by_role('reference') is not None and p.layer_by_role('moving') is not None:
+            return 1
+        return 0
+
+    def set_ui_mode(self, mode: str) -> None:
+        """«Простой» (шаги 1–5) или «Эксперт» (Concept D, все инструменты). Проект и результаты не меняются."""
+        mode = 'expert' if mode == 'expert' else 'simple'
+        prev = self.ui_mode
+        self.ui_mode = mode
+        self.settings.setValue('ui/mode', mode)
+        if hasattr(self, 'act_ui_mode'):
+            self.act_ui_mode.setText('Простой режим' if mode == 'expert' else 'Режим эксперта')
+        in_ws = self.stack.currentWidget() is self.workspace
+        if mode == 'expert':
+            self.stack.setCurrentWidget(self.workspace if in_ws else self.start)
+            if in_ws:
+                self._ws_guard = True
+                self.left_panel.setVisible(self.settings.value('ui/left_collapsed', False) not in (True, 'true'))
+                self._ws_guard = False
+                self.toolbar.show()
+                self.set_workspace(self.ws, force=True)
+                if self.right_panel.current_key() == 'guide':
+                    self.right_panel.set_page(WS_PANEL.get(self.ws, 'data'))
+            else:
+                self._fill_recent()
+        self._apply_ui_layout()
+        if mode == 'simple' and in_ws and prev != mode:
+            self.guided.go(self._initial_step() if self.ws not in ('data', 'reg', 'cmp', 'chg') else
+                           {'data': 0, 'reg': 1, 'cmp': 2, 'chg': 3}[self.ws])
+        self.log('info', 'Включён ' + ('режим эксперта' if mode == 'expert' else 'простой режим (шаги 1–5)'))
+
+    def toggle_ui_mode(self) -> None:
+        self.set_ui_mode('simple' if self.ui_mode == 'expert' else 'expert')
+
+    def _apply_ui_layout(self) -> None:
+        """Видимость частей окна по режиму: в простом — полоса шагов и панель шага, без панелей эксперта."""
+        if not hasattr(self, 'guided'):
+            return
+        simple = self.ui_mode == 'simple'
+        in_ws = self.stack.currentWidget() is self.workspace
+        self.step_rail.setVisible(simple and in_ws)
+        self.header.setVisible(not simple)
+        if simple:
+            if not in_ws and self.stack.currentWidget() is not self.welcome:
+                self.stack.setCurrentWidget(self.welcome)
+            if self.stack.currentWidget() is self.welcome:
+                self.welcome.set_recent([p for p in (self.settings.value('recent', []) or []) if p])
+            self.toolbar.hide()
+            self._ws_guard = True
+            for w in (self.left_panel, self.left_rail, self.right_rail):
+                w.hide()
+            self.epoch_strip.hide()
+            if in_ws and self.ws not in FULL_WS:
+                self.right_panel.show()
+                self.right_panel.set_page('guide')
+            self._ws_guard = False
+            self.right_panel.collapse.hide()
+            self.right_panel.setMinimumWidth(400)
+        else:
+            if self.stack.currentWidget() is self.welcome:
+                self.stack.setCurrentWidget(self.start)
+            self.epoch_strip.show()
+            self.right_panel.collapse.show()
+            self.right_panel.setMinimumWidth(280)
+            if in_ws:
+                self.toolbar.show()
+                self.left_rail.setVisible(self.left_panel.isHidden() and self.ws not in FULL_WS)
+                self.right_rail.setVisible(self.right_panel.isHidden() and self.ws not in FULL_WS)
 
     def _drop_tool_for(self, tools) -> None:
         for b in (self.registration.pick, self.annotations.roi_btn, self.annotations.note_btn):
@@ -1368,7 +1458,7 @@ class MainWindow(QMainWindow):
             self.tabs.setCurrentIndex(0)
             if mode == 'points':
                 self.right_panel.show()
-                self.right_panel.set_page('reg')
+                self.right_panel.set_page('guide' if self.ui_mode == 'simple' else 'reg')
             self.refresh_views(fit=False)
         else:
             res_key = {'overlay': 'blend', 'slider': 'swipe', 'changes': 'overlay', 'blink': 'blink'}[mode]
@@ -1592,6 +1682,12 @@ class MainWindow(QMainWindow):
         self._snap = snapshot(self.project)
         self._sync_undo()
         self.update_title()
+        if hasattr(self, 'guided') and not self._restoring:
+            self.guided.last_report = None
+            if self.ui_mode == 'simple' and self.stack.currentWidget() is self.workspace:
+                self.guided.go(self._initial_step())
+            else:
+                self.guided.refresh()
 
     # ---- Undo/Redo, автосохранение, архив, восстановление ---------------------------
     def _record(self, label: str) -> None:
@@ -2968,7 +3064,7 @@ class MainWindow(QMainWindow):
                     if callable(vm):
                         kw[name] = vm()
             return run_analysis(to_rgb_u8(r), to_rgb_u8(m), params, main_s or None, main_t or None,
-                                validation, r.geo, token, progress, **kw)
+                                validation, r.geo, token, progress, moving_geo=m.geo, **kw)
 
         self.thread = TaskThread(job, self)
         self.thread.progress.connect(self.comparison.set_progress)
@@ -3030,6 +3126,7 @@ class MainWindow(QMainWindow):
         if self.view_mode in ('single', 'side', 'points'):
             self.update_result_view()             # режимы результата обновляют вид сами — без повторной отрисовки
         self.refresh_status()
+        self.guided.refresh()
 
     def _analysis_failed(self, message: str) -> None:
         self._analysis_ended(f'Ошибка анализа: {message}')

@@ -87,6 +87,9 @@ QComboBox QAbstractItemView {{ background-color: {panel}; border: 1px solid {lin
 QCheckBox {{ spacing: 6px; background: transparent; }}
 QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {line2}; border-radius: 3px; background: {field}; }}
 QCheckBox::indicator:checked {{ background: {accent}; border-color: {accent}; }}
+QRadioButton::indicator {{ width: 14px; height: 14px; border: 1px solid {line2}; border-radius: 8px; background: {field}; }}
+QRadioButton::indicator:checked {{ background: {accent}; border: 4px solid {field}; outline: 1px solid {accent}; }}
+QRadioButton::indicator:disabled {{ background: {bg2}; }}
 QAbstractItemView, QTextEdit, QPlainTextEdit {{ background-color: {panel}; alternate-background-color: {bg2};
     border: 1px solid {line}; selection-background-color: {sel}; selection-color: {text}; outline: 0; }}
 QTableView {{ gridline-color: {line}; }}
@@ -211,6 +214,38 @@ QLabel#envdot[warn="true"] {{ background-color: {warn}; }}
 QTableWidget#recent {{ border: 0; background-color: {sxc}; }}
 QTableWidget#recent::item {{ padding: 4px 6px; border-bottom: 1px solid {line}; }}
 QTableWidget#recent::item:selected {{ background-color: {accent_soft}; color: {text}; }}
+/* ---- простой режим 2.1: крупнее шрифт, понятные карточки ---- */
+QWidget#steprail {{ background-color: {panel}; border-bottom: 1px solid {line2}; }}
+QWidget#steprail QPushButton {{ font-size: 13px; min-height: 26px; padding: 4px 12px; }}
+QPushButton#gbrand {{ font-size: 16px; font-weight: 700; color: {accent}; background: transparent; border: 0; }}
+QPushButton#gstep {{ font-size: 14px; background: transparent; border: 1px solid transparent; border-radius: 14px; padding: 4px 14px; color: {dim}; }}
+QPushButton#gstep:hover {{ background-color: {hover}; }}
+QPushButton#gstep:checked {{ background-color: {accent}; color: {onaccent}; font-weight: 600; }}
+QLabel#garrow {{ color: {mute}; font-size: 16px; }}
+QWidget#guide QLabel {{ font-size: 14px; }}
+QWidget#guide QPushButton {{ font-size: 14px; min-height: 28px; padding: 4px 14px; }}
+QWidget#guide QRadioButton, QWidget#guide QCheckBox {{ font-size: 14px; }}
+QWidget#guide QLineEdit, QWidget#guide QListWidget {{ font-size: 14px; }}
+QWidget#guide QRadioButton#gopt {{ font-weight: 600; }}
+QWidget#guide QLabel#gtitle {{ font-size: 30px; font-weight: 700; color: {accent}; }}
+QWidget#guide QLabel#glead {{ font-size: 15px; color: {dim}; }}
+QWidget#guide QLabel#gh1 {{ font-size: 20px; font-weight: 700; }}
+QWidget#guide QLabel#gh2 {{ font-size: 15px; font-weight: 600; }}
+QWidget#guide QLabel#gsection {{ font-size: 15px; font-weight: 600; }}
+QWidget#guide QLabel#gmuted {{ font-size: 13px; color: {mute}; }}
+QWidget#guide QLabel#gvalue {{ font-size: 15px; font-weight: 600; }}
+QWidget#guide QLabel#gbignum {{ font-size: 21px; font-weight: 700; color: {accent}; }}
+QWidget#guide QLabel#gnote {{ font-size: 13px; background-color: {accent_soft}; border-radius: 6px; padding: 8px 10px; }}
+QWidget#guide QLabel#gnote[level="poor"] {{ background-color: {warn_soft}; }}
+QWidget#guide QLabel#err {{ color: {err}; }}
+QWidget#guide QFrame#gcard {{ background-color: {panel}; border: 1px solid {line2}; border-radius: 10px; }}
+QWidget#guide QPushButton#gaction {{ text-align: left; font-size: 14px; padding: 12px 16px; border-radius: 10px; background-color: {panel}; border: 1px solid {line2}; }}
+QWidget#guide QPushButton#gaction:hover {{ border-color: {accent}; }}
+QWidget#guide QPushButton#gaction[primary="true"] {{ background-color: {accent}; color: {onaccent}; border-color: {accent}; font-weight: 600; }}
+QWidget#guide QPushButton#gbig {{ font-size: 16px; font-weight: 700; }}
+QWidget#guide QLabel#gactiontitle {{ font-size: 17px; font-weight: 700; background: transparent; }}
+QWidget#guide QLabel#gactiontext {{ font-size: 13px; background: transparent; }}
+QWidget#guide QPushButton#gaction[primary="true"] QLabel {{ color: {onaccent}; }}
 """
 
 

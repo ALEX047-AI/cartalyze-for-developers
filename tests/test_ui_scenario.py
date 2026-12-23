@@ -54,7 +54,9 @@ class MainScenarioTest(unittest.TestCase):
         from cartalyze.gui import main_window as mw
         from cartalyze.gui.main_window import MainWindow
         app = self.app
-        win = MainWindow(settings=QSettings(str(self.dir / 's.ini'), QSettings.Format.IniFormat))
+        settings = QSettings(str(self.dir / 's.ini'), QSettings.Format.IniFormat)
+        settings.setValue('ui/mode', 'expert')  # тест интерфейса эксперта (Concept D); простой режим — test_guided_ui
+        win = MainWindow(settings=settings)
         win.resize(1366, 768)
         win.show()
         app.processEvents()

@@ -276,3 +276,36 @@ def georef_from_gcps(pixel_pts, world_pts, crs) -> tuple[GeoRef, float]:
     pred = georef.pixel_to_xy(p)
     rmse = float(np.sqrt(np.mean(np.sum((pred - q) ** 2, axis=1))))
     return georef, rmse
+
+
+def alignment_matrix(moving_geo: GeoRef, reference_geo: GeoRef, moving_size: tuple[int, int],
+                     samples: int = 9) -> tuple[np.ndarray, str]:
+    """Матрица 3x3 «пиксель совмещаемой → пиксель эталона» по геопривязке обеих карт.
+
+    ``moving_size`` — (ширина, высота) совмещаемой карты. При одинаковой CRS преобразование точное (affine).
+    При разных CRS по сетке ``samples``×``samples`` точек подбирается homography (МНК); возвращается также
+    модель ('affine' | 'homography'). Нужны CRS у обеих карт либо у обеих их отсутствие (общая система).
+    """
+    if (moving_geo.crs is None) != (reference_geo.crs is None):
+        raise GeoError('Совмещение по координатам: CRS задана только у одной из карт')
+    w, h = int(moving_size[0]), int(moving_size[1])
+    if w <= 0 or h <= 0:
+        raise GeoError('Некорректный размер карты')
+    same = moving_geo.crs is None or parse_crs(moving_geo.crs) == parse_crs(reference_geo.crs)
+    if same:
+        def to_h(geo: GeoRef) -> np.ndarray:
+            a, b, c, d, e, f = geo.transform
+            # центр пикселя: xy = A @ (p + 0.5) + t
+            m = np.array([[a, b, c + 0.5 * (a + b)], [d, e, f + 0.5 * (d + e)], [0, 0, 1]], float)
+            return m
+        m = np.linalg.inv(to_h(reference_geo)) @ to_h(moving_geo)
+        return m / m[2, 2], 'affine'
+    xs, ys = np.meshgrid(np.linspace(0, w - 1, samples), np.linspace(0, h - 1, samples))
+    src = np.column_stack([xs.ravel(), ys.ravel()])
+    world = transform_coords(moving_geo.pixel_to_xy(src), moving_geo.crs, reference_geo.crs)
+    dst = reference_geo.xy_to_pixel(world)
+    import cv2
+    m, _ = cv2.findHomography(src.astype(np.float64), dst.astype(np.float64), 0)
+    if m is None or not np.isfinite(m).all():
+        raise GeoError('Не удалось построить преобразование по координатам')
+    return m / m[2, 2], 'homography'

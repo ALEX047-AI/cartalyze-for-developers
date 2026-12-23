@@ -46,6 +46,7 @@ class GuiBase(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         self.ref, self.mov, self.src, self.dst, *_ = write_pair(self.dir / 'm')
         self.settings = QSettings(str(self.dir / 's.ini'), QSettings.Format.IniFormat)
+        self.settings.setValue('ui/mode', 'expert')  # тест интерфейса эксперта (Concept D); простой режим — test_guided_ui
         self.win = MainWindow(settings=self.settings)
 
     def tearDown(self):

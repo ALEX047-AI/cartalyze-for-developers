@@ -157,7 +157,7 @@ def _cmd_analyze(a) -> int:
             raise ValueError('Режим «saved»: в проекте нет сохранённого преобразования (extra.saved_transform)')
         kw['saved_matrix'] = saved
     res = run_analysis(to_rgb_u8(r), to_rgb_u8(m), params, reg['source'] or None, reg['target'] or None, val, r.geo,
-                       **kw)
+                       moving_geo=m.geo, **kw)
     rec = proj.store_result(res)
     save_with_backup(proj)
     out = {'run_id': rec.id, 'statistics': {k: v for k, v in res.statistics.items() if k != 'diagnostics'},
@@ -361,7 +361,7 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument('--pairs', required=True, help='JSON: [{"name", "reference", "moving", "source_points"?, "target_points"?}]')
     s.add_argument('--output', required=True)
     s.add_argument('--method')
-    s.add_argument('--registration', choices=['manual', 'orb', 'sift'],
+    s.add_argument('--registration', choices=['manual', 'orb', 'sift', 'georef'],
                    help='регистрация для всех пар (по умолчанию manual — нужны точки в --pairs)')
     s.add_argument('--params', help='JSON-объект параметров AnalysisParams')
     s = sub.add_parser('replay', help='повторить manifest и сравнить с сохранённым запуском')

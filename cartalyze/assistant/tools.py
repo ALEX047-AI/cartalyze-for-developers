@@ -141,7 +141,8 @@ def _t_compare(ctx, a):
         kwargs['validation'] = (reg['validation_source'], reg['validation_target'])
     try:
         res = run_analysis(to_rgb_u8(ref_data), to_rgb_u8(_raster(ctx, mov.id)), params,
-                           reference_geo=ref_data.geo, cancel=ctx.cancel, **kwargs)
+                           reference_geo=ref_data.geo, cancel=ctx.cancel,
+                           moving_geo=getattr(ctx.project.get_data(mov.id), 'geo', None), **kwargs)
     except (ValueError, RuntimeError) as exc:
         raise ToolError(str(exc)) from exc
     ctx.project.last_result = res

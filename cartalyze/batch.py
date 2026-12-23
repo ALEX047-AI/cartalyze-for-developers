@@ -194,7 +194,8 @@ def pair_func(pair: dict, params, out: Path):
         ref, mov = to_rgb_u8(rd), to_rgb_u8(md)
         cancel.check()
         res = run_analysis(ref, mov, params, pair.get('source_points'), pair.get('target_points'),
-                           reference_geo=rd.geo, cancel=cancel, progress=progress, **nodata_kwargs(params, rd, md))
+                           reference_geo=rd.geo, cancel=cancel, progress=progress, moving_geo=md.geo,
+                           **nodata_kwargs(params, rd, md))
         folder = out / str(pair['name'])
         folder.mkdir(parents=True, exist_ok=True)
         ok, buf = cv2.imencode('.png', res.changes.astype(np.uint8) * 255)
