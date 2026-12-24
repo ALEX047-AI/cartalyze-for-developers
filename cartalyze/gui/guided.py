@@ -860,8 +860,12 @@ class GuidedController:
         a.manual_box.setVisible(key == 'manual')
         if mode == 'saved':
             a.recommend.setText('Используется сохранённое совмещение из режима эксперта.')
+        elif geo and key == 'georef':
+            a.recommend.setText('Выбрано «По координатам»: у обеих карт есть привязка к местности — это самый '
+                                'точный способ.')
         elif geo:
-            a.recommend.setText('Рекомендуем «По координатам»: у обеих карт есть привязка к местности.')
+            a.recommend.setText('У обеих карт есть привязка к местности: «По координатам» обычно точнее и быстрее '
+                                'выбранного способа.')
         else:
             a.recommend.setText('У карт нет привязки к местности: попробуйте «Автоматически». Если результат '
                                 'на шаге 4 покажет плохое совмещение — поставьте точки вручную.')
@@ -928,6 +932,8 @@ class GuidedController:
         c.run.setEnabled(ready and not running)
         if not ready:
             c.status.setText('Сначала выберите две карты (шаг 1).')
+        elif c.status.text().startswith('Сначала выберите'):
+            c.status.setText('')                        # карты уже выбраны: прежняя подсказка устарела
 
     def _set_kind(self, key: str) -> None:
         method, photo = MAP_KINDS[key]
@@ -1019,7 +1025,8 @@ class GuidedController:
         ch.tips.setText('\n'.join('• ' + t for t in s['tips']))
         ch.tips.setVisible(bool(s['tips']))
         ch.regions.clear()
-        for r in list(res.regions)[:50]:
+        min_px = max(1, int(getattr(res.params, 'min_area', 1) or 1))
+        for r in [r for r in res.regions if int(r.get('pixels', 0)) >= min_px][:50]:
             area = fmt_area(r.get('area_m2')) if r.get('area_m2') is not None else f'{r["pixels"]} пикс'
             it = QListWidgetItem(f'№ {r["id"]}  —  {area}')
             it.setData(Qt.ItemDataRole.UserRole, list(r['bbox_px']))

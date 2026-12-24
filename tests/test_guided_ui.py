@@ -126,6 +126,13 @@ class GuidedFlowTests(GuidedBase):
         self.assertEqual(p.layer_by_role('reference').date, '1975')       # год из имени файла
         self.assertEqual(p.layer_by_role('moving').date, '2000')
         self.assertEqual(w.registration.mode.currentData(), 'georef')     # обе карты с привязкой
+        g._refresh_align()
+        self.assertIn('Выбрано «По координатам»', g.panel.align.recommend.text())
+        self.assertFalse(g.panel.compare.status.text().startswith('Сначала выберите'))   # карты выбраны
+        w.registration.mode.setCurrentIndex(w.registration.mode.findData('orb'))
+        g._refresh_align()
+        self.assertIn('«По координатам» обычно точнее', g.panel.align.recommend.text())  # не противоречит выбору
+        w.registration.mode.setCurrentIndex(w.registration.mode.findData('georef'))
         self.assertTrue(wait_for(lambda: p.last_result is not None and g.step == 3), 'анализ не завершился')
         res = p.last_result
         self.assertEqual(res.params.registration, 'georef')

@@ -111,6 +111,7 @@ class ProToolDialogsTests(unittest.TestCase):
             self.assertIsNotNone(rep)
             self.assertGreater(rep['f1'], 0.95)
             self.assertIn('κ', dlg.summary.text())
+            self.assertTrue(dlg.summary.text().startswith(('По пикселям', 'По блокам')), dlg.summary.text())
             out = dlg.save(str(Path(d) / 'a.json'))
             self.assertTrue(out.is_file())
 

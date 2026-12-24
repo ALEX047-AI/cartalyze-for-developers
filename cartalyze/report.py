@@ -80,11 +80,27 @@ def plain_summary(result) -> dict:
         tips.append('Совмещение неточное: добавьте опорные точки или выберите другой способ совмещения.')
     if frac is not None and frac < 0.0005:
         tips.append('Изменений почти нет. Если вы их ожидали — увеличьте чувствительность.')
-    regions = int(s.get('regions') or 0)
+    regions, small, min_px = counted_regions(result)
+    if small:
+        tips.append(f'Ещё {small} {_plural(small, "мелкое пятно", "мелких пятна", "мелких пятен")} меньше {min_px} '
+                    'пикс. не считаются областями (как в режиме эксперта): обычно это шум.')
     return {'fraction': frac, 'fraction_text': fmt_pct(frac), 'area_text': fmt_area(s.get('changed_area_m2')),
             'compared_area_text': fmt_area(s.get('compared_area_m2')), 'regions': regions,
             'quality_level': level, 'quality_text': quality, 'tips': tips,
             'headline': _headline(frac, regions)}
+
+
+def counted_regions(result) -> tuple[int, int, int]:
+    """(областей, мелких пятен, порог в пикселях): области не меньше ``params.min_area`` — так же, как список
+    областей в режиме эксперта; если список областей усечён, считаются все связные области."""
+    s = result.statistics
+    total = int(s.get('regions') or 0)
+    min_px = max(1, int(getattr(result.params, 'min_area', 1) or 1))
+    listed = list(getattr(result, 'regions', None) or [])
+    if not listed or s.get('regions_truncated') or len(listed) < total:
+        return total, 0, min_px
+    n = sum(1 for r in listed if int(r.get('pixels', 0)) >= min_px)
+    return n, total - n, min_px
 
 
 def _headline(frac, regions: int) -> str:
@@ -153,13 +169,14 @@ def build_report(result, reference_rgb: np.ndarray, title: str = 'Сравнен
     a_cap = f'Карта A{(" · " + years[0]) if years[0] else ""}{(" — " + names[0]) if names[0] else ""}'
     b_cap = f'Карта B{(" · " + years[1]) if years[1] else ""}{(" — " + names[1]) if names[1] else ""} (совмещена с A)'
     rows = []
-    for r in list(result.regions)[:max_regions]:
+    min_px = max(1, int(getattr(p, 'min_area', 1) or 1))
+    for r in [r for r in result.regions if int(r.get('pixels', 0)) >= min_px][:max_regions]:
         x, y, w, h = r['bbox_px']
         pixels = f'{r["pixels"]:,}'.replace(',', ' ')
         rows.append(f'<tr><td>{r["id"]}</td><td>{fmt_area(r.get("area_m2"))}</td><td>{pixels}</td>'
                     f'<td>{x}, {y} · {w}×{h}</td></tr>')
     more = ''
-    total = int(s.get('regions') or 0)
+    total = summ['regions']
     if total > len(rows):
         more = f'<p class="muted">Показаны {len(rows)} крупнейших из {total} областей.</p>'
     tips = ''.join(f'<li>{esc(t)}</li>' for t in summ['tips'])

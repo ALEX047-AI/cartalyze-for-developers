@@ -44,6 +44,27 @@ class SummaryTests(unittest.TestCase):
         self.assertIn('1 область', s['headline'])
         self.assertEqual(s['quality_level'], 'unknown')        # по координатам — RMSE не оцениваем
 
+    def test_specks_below_min_area_counted_like_expert_panel(self):
+        """2.1: простой режим считал 102 области, список режима эксперта — 34 (без пятен меньше min_area)."""
+        import dataclasses
+
+        import numpy as np
+
+        from cartalyze.objects import change_regions
+        _ref, res = _result()
+        mask = np.array(res.changes, dtype=bool)
+        mask[2, 2] = mask[5, 40] = True                          # два пятна по 1 пикселю
+        from cartalyze.analysis import find_regions
+        regs = find_regions(mask, res.georef)
+        stats = {**res.statistics, 'regions': regs.total, 'regions_truncated': False}
+        r = dataclasses.replace(res, changes=mask, regions=list(regs), statistics=stats)
+        s = plain_summary(r)
+        expert = change_regions(mask, r.georef, min_pixels=r.params.min_area)
+        self.assertEqual(regs.total, 3)
+        self.assertEqual(s['regions'], len(expert))
+        self.assertEqual(s['regions'], 1)
+        self.assertTrue(any('мелких пятна' in t for t in s['tips']), s['tips'])
+
     def test_no_change(self):
         _ref, res = _result(change=False)
         s = plain_summary(res)
