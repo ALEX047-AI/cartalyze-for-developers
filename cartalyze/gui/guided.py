@@ -59,6 +59,16 @@ def _label(text: str = '', name: str | None = None, wrap: bool = True) -> QLabel
     return lab
 
 
+def _indented(widget: QWidget, left: int = 26, bottom: int = 4) -> QWidget:
+    """Отступ пояснения под переключателем — полями контейнера, а не самого QLabel (у QLabel с полями и переносом
+    высота строк считалась без полей: последняя строка обрезалась при 125–200 %)."""
+    box = QWidget()
+    lay = QVBoxLayout(box)
+    lay.setContentsMargins(left, 0, 0, bottom)
+    lay.addWidget(widget)
+    return box
+
+
 def _button(text: str, primary: bool = False, tip: str = '') -> QPushButton:
     b = QPushButton(text)
     if primary:
@@ -423,10 +433,9 @@ class AlignPage(_Page):
             self.group.addButton(rb)
             self.options[key] = rb
             note = _label(text, 'gmuted')
-            note.setContentsMargins(26, 0, 0, 4)
             self.notes[key] = note
             self.lay.addWidget(rb)
-            self.lay.addWidget(note)
+            self.lay.addWidget(_indented(note))
         self.manual_box, ml = _card()
         self.pick = _button('Ставить точки')
         self.pick.setCheckable(True)
@@ -466,9 +475,8 @@ class ComparePage(_Page):
             self.kind_group.addButton(rb)
             self.kinds[key] = rb
             note = _label(text, 'gmuted')
-            note.setContentsMargins(26, 0, 0, 4)
             self.lay.addWidget(rb)
-            self.lay.addWidget(note)
+            self.lay.addWidget(_indented(note))
         self.lay.addWidget(_label('Чувствительность', 'gh2'))
         row = QHBoxLayout()
         row.addWidget(QLabel('меньше'))

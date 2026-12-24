@@ -113,6 +113,11 @@ class MapHeader(QWidget):
 
     def set_scale_text(self, text: str) -> None:
         self.scale.setText(text)
+        # ширина — по шрифту после применения стилей (моноширинный 11px): иначе подпись сжимается раскладкой
+        self.scale.ensurePolished()
+        m = self.scale.contentsMargins()
+        self.scale.setMinimumWidth(self.scale.fontMetrics().horizontalAdvance(text) + m.left() + m.right() + 10
+                                   if text else 0)
         self.scale.setVisible(bool(text))
         self._adapt()
 
