@@ -376,6 +376,37 @@ class ObjectsStudioTests(B2Base):
         self.assertIsNone(st.accuracy_report)
         self.assertIn('не измерена', st.accuracy.text())
 
+    def test_learn_from_user_edits(self):
+        """2.1: проверенные объекты становятся примерами; слой распознаётся моделью пользователя."""
+        from cartalyze.gui.studios import ObjectsStudio
+        p = demo_project()
+        st = ObjectsStudio(p)
+        st.set_project(p)
+        ref = p.layer_by_role('reference')
+        st.layer.setCurrentIndex(st.layer.findData(ref.id))
+        self.assertFalse(st.b_learn.isEnabled())
+        st.run()
+        _wait(st.thread)
+        objs = st.editor.effective_objects()
+        by_cls = {}
+        for o in objs:
+            by_cls.setdefault(o['class'], o)
+        self.assertGreaterEqual(len(by_cls), 2)
+        cls = list(by_cls)
+        st.editor.accept(by_cls[cls[0]]['id'])
+        st.editor.reject(by_cls[cls[1]]['id'])
+        st.refresh_table()
+        self.assertTrue(st.b_learn.isEnabled())
+        self.assertTrue(st.learn_from_edits())
+        _wait(st.thread, 300)
+        self.assertEqual(st.editor.source, 'cv-examples')
+        self.assertTrue(st.editor.effective_objects())
+        pts = p.extra['cv_examples']['points']
+        self.assertEqual({c for *_, c in pts}, {cls[0], 'other'})
+        self.assertIn('накоплено примеров: ' + str(len(pts)), st.examples_note.text())
+        st.forget_examples()
+        self.assertNotIn('cv_examples', p.extra)
+
     def test_accuracy_not_measured_without_truth(self):
         from cartalyze.gui.studios import ObjectsStudio
         p, *_ = self.pair_project()

@@ -45,7 +45,8 @@ from .workers import TaskThread
 
 CLASS_TITLES = {'building': 'Здания', 'road': 'Дороги', 'water': 'Вода', 'forest': 'Лес'}
 # короткие названия методов распознавания (ключи — semantics.METHODS)
-METHOD_TITLES = {'cv-pipeline': 'Конвейер CV', 'heuristic-color': 'Эвристика HSV'}
+METHOD_TITLES = {'cv-pipeline': 'Конвейер CV', 'heuristic-color': 'Эвристика HSV',
+                 'cv-examples': 'Обучен на ваших примерах'}
 CLASS_COLORS = {'building': (219, 98, 104), 'road': (229, 173, 84), 'water': (91, 143, 214), 'forest': (99, 184, 122)}
 EDIT_TITLES = {'change_class': 'смена класса', 'edit_geometry': 'правка геометрии', 'add': 'добавление',
                'delete': 'удаление', 'accept': 'принят', 'reject': 'отклонён', 'merge': 'слияние', 'split': 'разделение'}
@@ -297,6 +298,17 @@ class ObjectsStudio(QWidget):
         self.b_undo.clicked.connect(self.undo)
         self.b_redo.clicked.connect(self.redo)
         ll.addLayout(_row(self.b_undo, self.b_redo))
+        ll.addWidget(_head('Обучение на ваших правках'))
+        ll.addWidget(_muted('Исправьте класс неверных объектов, отклоните ложные (например, горизонтали, '
+                            'принятые за дороги) и примите верные. Затем дообучите: правки станут примерами '
+                            'для этой карты, и слой будет распознан заново. Примеры накапливаются.'))
+        self.b_learn = QPushButton('Дообучить по моим правкам')
+        self.b_learn.clicked.connect(self.learn_from_edits)
+        self.b_forget = QPushButton('Сбросить примеры')
+        self.b_forget.clicked.connect(self.forget_examples)
+        ll.addLayout(_row(self.b_learn, self.b_forget))
+        self.examples_note = _muted('')
+        ll.addWidget(self.examples_note)
         b_ep, b_ec = QPushButton('Экспорт предсказания…'), QPushButton('Экспорт исправленного…')
         b_ep.clicked.connect(lambda: self.export('prediction'))
         b_ec.clicked.connect(lambda: self.export('corrected'))
@@ -403,7 +415,7 @@ class ObjectsStudio(QWidget):
 
     def _tick(self) -> None:
         sec = int(time.monotonic() - getattr(self, '_started', time.monotonic()))
-        self.status.setText(f'Распознавание выполняется: {self.method.itemText(self.method.findData(self._running_method))}'
+        self.status.setText(f'Распознавание выполняется: {METHOD_TITLES.get(self._running_method, self._running_method)}'
                             f' · {sec // 60}:{sec % 60:02d}')
 
     def _set_running(self, running: bool) -> None:
@@ -586,6 +598,70 @@ class ObjectsStudio(QWidget):
                       no_ed if self.editor is None else 'Нет отменённых правок')
         for b in (self.b_merge, self.b_split_parts, self.b_split_half):
             set_available(b, self.editor is not None, no_ed)
+        reviewed = self._reviewed_count()
+        set_available(self.b_learn, reviewed > 0, no_ed if self.editor is None else
+                      'Нет проверенных объектов: примите, исправьте или отклоните хотя бы несколько')
+        stored = len(self._stored_examples())
+        set_available(self.b_forget, stored > 0, 'Примеров нет')
+        self.examples_note.setText(f'Проверено объектов: {reviewed}; накоплено примеров: {stored}.')
+
+    # ---- обучение на правках (cv-examples) ---------------------------------------
+    def _reviewed_count(self) -> int:
+        if self.editor is None:
+            return 0
+        from ..cv_examples import REVIEWED
+        return sum(1 for o in self.editor.effective_objects(include_rejected=True)
+                   if o.get('status') in REVIEWED or o.get('status') == 'rejected')
+
+    def _stored_examples(self) -> list:
+        d = self.project.extra.get('cv_examples') or {}
+        return list(d.get('points', [])) if d.get('raster_layer') == self.layer.currentData() else []
+
+    def forget_examples(self) -> None:
+        self.project.extra.pop('cv_examples', None)
+        self.project.dirty = True
+        self.changed.emit()
+        self.log.emit('info', 'Примеры для обучения сброшены')
+        self._sync_buttons()
+
+    def learn_from_edits(self) -> bool:
+        if self.thread is not None and self.thread.isRunning():
+            return False
+        if self.editor is None or self.rgb is None:
+            return False
+        from ..cv_examples import examples_from_objects
+        new = examples_from_objects(self.editor.effective_objects(include_rejected=True), self.rgb.shape[:2])
+        pts = self._stored_examples() + [list(p) for p in new]
+        if len({c for *_, c in pts}) < 2:
+            QMessageBox.information(self, 'Обучение', 'Нужны примеры хотя бы двух классов: например, примите '
+                                                      'верные дороги и отклоните ложные.')
+            return False
+        self.project.extra['cv_examples'] = {'raster_layer': self.layer.currentData(), 'points': pts}
+        self.project.dirty = True
+        rgb, minpx = self.rgb, self.min_px.value()
+
+        def job(token, progress):
+            from ..cv_classify import detect
+            from ..cv_examples import background, example_data, train
+            progress(0.0, 'Обучение')
+            X, y = example_data(rgb, [tuple(p) for p in pts])
+            model = train(X, y, background())
+            items = detect(rgb, None, minpx, model=model)
+            for k, it in enumerate(items, 1):
+                it['id'] = k
+                it['method'] = 'cv-examples'
+            return items
+        self.thread = TaskThread(job, self)
+        self.thread.succeeded.connect(self._done)
+        self.thread.failed.connect(lambda m: self._ended(f'Ошибка обучения: {m}'))
+        self.thread.cancelled.connect(lambda: self._ended('Обучение отменено.'))
+        self._running_method = 'cv-examples'
+        self._started = time.monotonic()
+        self._set_running(True)
+        self.status.setText(f'Обучение на {len(pts)} примерах и распознавание…')
+        self.log.emit('info', f'Дообучение по правкам: примеров {len(pts)}')
+        self.thread.start()
+        return True
 
     def export(self, which: str) -> None:
         if self.editor is None:

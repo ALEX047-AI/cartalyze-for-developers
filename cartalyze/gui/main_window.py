@@ -763,12 +763,15 @@ class MainWindow(QMainWindow):
         self._act(m, 'Ручная регистрация', lambda: self._open_side('reg'))
         self._act(m, 'Автоматическая регистрация (ORB/SIFT)', lambda: self._open_side('reg', 'orb'))
         self._act(m, 'Показать контрольные точки', lambda: self.set_view_mode('points'))
+        m.addSeparator()
+        self._act(m, 'Привязать скан по опорным точкам…', self.georeference_dialog, QKeySequence('Ctrl+Shift+G'))
         a = mb.addMenu('Анализ')
         self._act(a, 'Выполнить анализ', self.run_analysis_clicked, QKeySequence('Ctrl+R'))
         a.addAction(self.act_cancel)
         self._act(a, 'Параметры сравнения', lambda: self._open_side('cmp'))
         self._act(a, 'Области интереса и заметки', lambda: self._open_side('stat'))
         a.addAction(self.act_history)
+        self._act(a, 'Оценка точности по эталону…', self.accuracy_dialog)
         self._act(a, 'Research Studio', lambda: self.set_workspace('res'))
         self._act(a, 'Объекты и редактор разметки', lambda: self.set_workspace('objects'))
         self._act(a, 'Эпохи и трекинг', lambda: self.set_workspace('epochs'))
@@ -1187,6 +1190,25 @@ class MainWindow(QMainWindow):
             self.guided.go(self._initial_step() if self.ws not in ('data', 'reg', 'cmp', 'chg') else
                            {'data': 0, 'reg': 1, 'cmp': 2, 'chg': 3}[self.ws])
         self.log('info', 'Включён ' + ('режим эксперта' if mode == 'expert' else 'простой режим (шаги 1–5)'))
+
+    # =========================================================================== инструменты 2.1
+    def georeference_dialog(self, path: str | None = None):
+        from .pro_tools import GeoreferenceDialog
+        dlg = GeoreferenceDialog(self, path)
+        dlg.added.connect(self._add_georeferenced)
+        dlg.exec()
+        return dlg
+
+    def _add_georeferenced(self, path: str) -> None:
+        self._import(path)
+        self.log('ok', f'Привязанный скан добавлен в проект: {path}')
+
+    def accuracy_dialog(self):
+        from .pro_tools import AccuracyDialog
+        res = self.project.last_result
+        dlg = AccuracyDialog(self, res, getattr(res, 'georef', None) if res is not None else None)
+        dlg.exec()
+        return dlg
 
     def toggle_ui_mode(self) -> None:
         self.set_ui_mode('simple' if self.ui_mode == 'expert' else 'expert')

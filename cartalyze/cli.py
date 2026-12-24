@@ -27,7 +27,7 @@ from pathlib import Path
 
 EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_TOLERANCE, EXIT_UNAVAILABLE = 0, 1, 2, 3, 4
 SUBCOMMANDS = ('selftest', 'demo', 'analyze', 'batch', 'replay', 'run', 'info', 'engines', 'manifest-create', 'research',
-               'reproject')
+               'reproject', 'georeference')
 
 
 def _print(obj) -> None:
@@ -164,6 +164,40 @@ def _cmd_analyze(a) -> int:
            'warnings': res.warnings}
     if fmt:
         out['export'] = export_result(res, to_rgb_u8(r), fmt, a.export)['check']
+    if a.accuracy:
+        from .accuracy import assess_result, load_reference_mask, write_report
+        ref_mask = load_reference_mask(a.accuracy, res.changes.shape, r.geo)
+        acc = assess_result(res, ref_mask, a.accuracy_block)
+        out['accuracy'] = {k: acc[k] for k in ('basis', 'block', 'n', 'overall_accuracy', 'oa_ci95', 'kappa',
+                                               'precision', 'recall', 'f1', 'iou', 'matrix')}
+        if a.accuracy_report:
+            out['accuracy']['report'] = str(write_report(acc, a.accuracy_report))
+    _print(out)
+    return EXIT_OK
+
+
+def _cmd_georeference(a) -> int:
+    """Привязка скана по опорным точкам из CSV (col;row;x;y или через запятую) → новый GeoTIFF."""
+    import csv
+
+    from .georeference import solve, worst_point, write_geotiff
+    text = Path(a.gcps).read_text(encoding='utf-8-sig')
+    dialect = ';' if text.count(';') > text.count(',') else ','
+    px, world = [], []
+    for row in csv.reader(text.splitlines(), delimiter=dialect):
+        try:
+            vals = [float(v.replace(',', '.')) if dialect == ';' else float(v) for v in row[:4]]
+        except ValueError:
+            continue                                   # заголовок или пустая строка
+        if len(vals) == 4:
+            px.append(vals[:2])
+            world.append(vals[2:])
+    sol = solve(px, world, a.crs)
+    out = {'points': sol['points'], 'rmse': sol['rmse'], 'loo_rmse': sol['loo_rmse'],
+           'worst_point': (worst_point(sol) or 0) + 1, 'pixel_size': sol['pixel_size'],
+           'residuals': [round(v[2], 6) for v in sol['residuals']], 'warnings': sol.get('warnings', [])}
+    if a.output:
+        out['output'] = str(write_geotiff(a.input, a.output, sol['georef']))
     _print(out)
     return EXIT_OK
 
@@ -329,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
     handler = {'selftest': _cmd_selftest, 'demo': _cmd_demo, 'info': _cmd_info, 'engines': _cmd_engines,
                'analyze': _cmd_analyze, 'batch': _cmd_batch, 'replay': _cmd_replay, 'run': _cmd_run_manifest,
                'manifest-create': _cmd_manifest_create, 'research': _cmd_research,
-               'reproject': _cmd_reproject}[args.cmd]
+               'reproject': _cmd_reproject, 'georeference': _cmd_georeference}[args.cmd]
     try:
         return handler(args)
     except (ImportError, ModuleNotFoundError) as exc:
@@ -341,7 +375,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog='cartalyze-cli', description='Cartalyze 2.0 — командная строка')
+    p = argparse.ArgumentParser(prog='cartalyze-cli', description='Cartalyze 2.1 — командная строка')
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('selftest')
     s.add_argument('--no-gui', action='store_true')
@@ -357,6 +391,9 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument('--threshold', type=float)
     s.add_argument('--export', help='файл результата; формат — по расширению или --format')
     s.add_argument('--format', help='формат экспорта явно (в т.ч. difference, heatmap — PNG со шкалой)')
+    s.add_argument('--accuracy', metavar='REF', help='эталон изменений (маска PNG/TIFF или вектор) для оценки точности')
+    s.add_argument('--accuracy-block', type=int, default=1, help='оценка по блокам N×N пикс. (1 — по пикселям)')
+    s.add_argument('--accuracy-report', help='CSV/JSON отчёт точности')
     s = sub.add_parser('batch', help='пакетный анализ пар файлов')
     s.add_argument('--pairs', required=True, help='JSON: [{"name", "reference", "moving", "source_points"?, "target_points"?}]')
     s.add_argument('--output', required=True)
@@ -396,6 +433,11 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument('--output', required=True)
     s.add_argument('--dst-crs', required=True)
     s.add_argument('--resolution', type=float)
+    s = sub.add_parser('georeference', help='привязать скан по опорным точкам (CSV: col, row, x, y)')
+    s.add_argument('--input', required=True)
+    s.add_argument('--gcps', required=True)
+    s.add_argument('--crs', required=True, help='CRS координат точек, например EPSG:4267')
+    s.add_argument('--output', help='новый GeoTIFF (без него — только диагностика)')
     return p
 
 
