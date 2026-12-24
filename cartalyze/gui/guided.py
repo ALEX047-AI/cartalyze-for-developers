@@ -34,6 +34,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .layouts import responsive_row
+
 # (ключ, подпись, что делает шаг) — порядок шагов фиксирован
 STEPS = (('maps', 'Карты', 'Выберите старую карту (A) и новую (B)'),
          ('align', 'Совмещение', 'Наложите карты одна на другую'),
@@ -297,7 +299,8 @@ class CompareWizard(QDialog):
             bl.addLayout(row)
             info = _label('', 'gmuted')
             bl.addWidget(info)
-            path.textChanged.connect(lambda _t, i=len(self.paths): self._inspect(i))
+            index = len(self.paths)
+            path.textChanged.connect(lambda _t, i=index: self._inspect(i))
             self.paths.append(path)
             self.years.append(year)
             self.infos.append(info)
@@ -446,13 +449,10 @@ class AlignPage(_Page):
         row.addWidget(self.count, 1)
         ml.addLayout(row)
         ml.addWidget(_label('Выбирайте чёткие места: перекрёстки, углы зданий, мосты, изгибы рек.', 'gmuted'))
-        row2 = QHBoxLayout()
         self.undo_point = _button('Удалить последнюю пару')
         self.clear_points = _button('Удалить все')
-        row2.addWidget(self.undo_point)
-        row2.addWidget(self.clear_points)
-        row2.addStretch(1)
-        ml.addLayout(row2)
+        # ряд с переносом: со шрифтами Linux две кнопки в ряд шире страницы при 125–150 %
+        ml.addLayout(responsive_row(self.undo_point, self.clear_points))
         self.lay.addWidget(self.manual_box)
         self.recommend = _label('', 'gnote')
         self.lay.addWidget(self.recommend)

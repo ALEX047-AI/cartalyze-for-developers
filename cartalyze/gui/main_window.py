@@ -15,7 +15,16 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QPointF, QSettings, QStandardPaths, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QKeySequence, QPainterPath, QPalette, QTransform
+from PySide6.QtGui import (
+    QAction,
+    QActionGroup,
+    QColor,
+    QDesktopServices,
+    QKeySequence,
+    QPainterPath,
+    QPalette,
+    QTransform,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,

@@ -150,12 +150,18 @@ class GuidedFlowTests(GuidedBase):
         pdf = g.save_report('pdf', str(self.dir / 'r.pdf'))
         self.assertTrue(html.read_text(encoding='utf-8').count('data:image/png;base64,') == 4)
         self.assertTrue(pdf.read_bytes().startswith(b'%PDF'))
-        import pymupdf
-        with pymupdf.open(str(pdf)) as doc:
-            text = ''.join(pg.get_text() for pg in doc)
-            images = sum(len(pg.get_images()) for pg in doc)
-        self.assertGreaterEqual(images, 4)
-        if self.app.platformName() != 'offscreen':          # у offscreen-платформы нет шрифтов: текст — квадраты
+        # изображения считаются по объектам PDF (без внешних пакетов: в Linux-сборке нет pymupdf); текст — pymupdf
+        self.assertGreaterEqual(pdf.read_bytes().count(b'/Subtype /Image'), 4)
+        try:
+            import pymupdf
+        except ImportError:
+            pymupdf = None
+        text = ''
+        if pymupdf is not None:
+            with pymupdf.open(str(pdf)) as doc:
+                text = ''.join(pg.get_text() for pg in doc)
+                self.assertGreaterEqual(sum(len(pg.get_images()) for pg in doc), 4)
+        if pymupdf is not None and self.app.platformName() != 'offscreen':  # у offscreen нет шрифтов: текст — квадраты
             self.assertIn('Сравнение карт', text)
             self.assertIn(res.metadata['changes_sha256'][:16], text.replace('\n', ''))
         self.assertEqual(g.rail.done, {0, 1, 2, 3, 4})

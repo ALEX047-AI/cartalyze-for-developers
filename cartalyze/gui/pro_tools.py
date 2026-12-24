@@ -377,8 +377,9 @@ class AccuracyDialog(QDialog):
             self.summary.setText(f'Оценка не выполнена: {exc}')
             return None
         lo, hi = rep['oa_ci95']
+        block = '' if rep['block'] == 1 else f" {rep['block']}×{rep['block']}"
         self.summary.setText(
-            f'По {rep["basis"]}{"" if rep["block"] == 1 else f" {rep["block"]}×{rep["block"]}"} (n = {rep["n"]}): '
+            f'По {rep["basis"]}{block} (n = {rep["n"]}): '
             f'OA {_num(rep["overall_accuracy"])} (95 % ДИ {_num(lo)}–{_num(hi)}), κ {_num(rep["kappa"])}\n'
             f'Изменения: P {_num(rep["precision"])} · R {_num(rep["recall"])} · F1 {_num(rep["f1"])} · '
             f'IoU {_num(rep["iou"])}\nДоля изменений: в эталоне {_num(rep["ref_fraction"])}, '
