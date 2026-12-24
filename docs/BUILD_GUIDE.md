@@ -38,7 +38,7 @@ build_windows.bat
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File packaging\windows\build_setup.ps1 `
-  -Zip dist\Cartalyze-2.1.0-rc.1-windows-x64-portable.zip -Version 2.1.0-rc.1 -Out dist\Cartalyze-2.1.0-rc.1-Setup.exe
+  -Zip dist\Cartalyze-2.1.0-rc.2-windows-x64-portable.zip -Version 2.1.0-rc.2 -Out dist\Cartalyze-2.1.0-rc.2-Setup.exe
 ```
 
 `build_setup.ps1` собирает самораспаковывающийся `Setup.exe` встроенным в Windows IExpress: внутрь кладутся portable ZIP, `install.ps1`, `uninstall.ps1`, `install.cmd`, `VERSION.txt`. После распаковки запускается `install.cmd` → `install.ps1` (установка для текущего пользователя, см. [INSTALLATION.md](INSTALLATION.md)); тихий режим — `-Quiet`.
@@ -56,8 +56,8 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\build_setup.ps1 `
 обязательна — достаточно распакованных копий.
 
 ```powershell
-ISCC.exe /DAppVersion=2.1.0-rc.1 /DSourceDir=dist\Cartalyze /DOutputDir=dist packaging\windows\cartalyze.iss
-python packaging\windows\build_msi.py --wix C:\tools\wix314 --source dist\Cartalyze --version 2.1.0-rc.1 --out dist
+ISCC.exe /DAppVersion=2.1.0-rc.2 /DSourceDir=dist\Cartalyze /DOutputDir=dist packaging\windows\cartalyze.iss
+python packaging\windows\build_msi.py --wix C:\tools\wix314 --source dist\Cartalyze --version 2.1.0-rc.2 --out dist
 ```
 
 `cartalyze.iss` — установка для текущего пользователя, обновление поверх IExpress (запись IExpress удаляется),
@@ -81,7 +81,7 @@ bash packaging/linux/docker_build.sh <каталог_результатов> ubu
 ```
 
 Скрипт берёт закоммиченный HEAD (`git archive`), ставит зависимости, выполняет `install_linux.sh` и `build_linux.sh`
-(тесты, сборка, самопроверка) и кладёт tar.gz и журналы в `<каталог>/ubuntu_24.04/`. В 2.1.0-rc.1 — 633 теста OK (7 пропусков), в 2.0.0-rc.3 — 596.
+(тесты, сборка, самопроверка) и кладёт tar.gz и журналы в `<каталог>/ubuntu_24.04/`. В 2.1.0-rc.2 — 633 теста OK (7 пропусков), в 2.0.0-rc.3 — 596.
 
 ## GitHub Actions
 
@@ -98,7 +98,7 @@ bash packaging/linux/docker_build.sh <каталог_результатов> ubu
 
 ## Версия
 
-Версия берётся из `cartalyze/__init__.py` (`__version__ = '2.1.0-rc.1'`) и подставляется в имена архивов CI и Linux tar.gz. Самопроверка сборки (`--selftest`, `cartalyze-cli selftest`) проверяет экспорт, в том числе карты различий и тепловой карты, демо-проект, архив .czpkg и AI-инструменты офлайн.
+Версия берётся из `cartalyze/__init__.py` (`__version__ = '2.1.0-rc.2'`) и подставляется в имена архивов CI и Linux tar.gz. Самопроверка сборки (`--selftest`, `cartalyze-cli selftest`) проверяет экспорт, в том числе карты различий и тепловой карты, демо-проект, архив .czpkg и AI-инструменты офлайн.
 
 В сборку входят только `docs/USER_GUIDE.md` и `docs/AI_ASSISTANT.md`; остальные документы (в т. ч. `ALGORITHMS.md`, `DATA_FORMATS.md`, `DIAGNOSTICS.md`) поставляются с исходниками.
 

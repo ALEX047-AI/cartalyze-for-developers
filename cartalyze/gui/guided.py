@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -544,10 +544,10 @@ class ChangesPage(_Page):
         self.tips = _label('', 'gmuted')
         bl.addWidget(self.tips)
         bl.addWidget(_label('Показать на карте', 'gh2'))
-        vgrid = QGridLayout()
-        vgrid.setSpacing(6)
         self.view_group = QButtonGroup(self)
         self.view_buttons: dict[str, QPushButton] = {}
+        vgrid = QGridLayout()
+        vgrid.setSpacing(6)
         for i, (key, title) in enumerate(VIEWS):
             b = _button(title)
             b.setCheckable(True)
@@ -555,9 +555,9 @@ class ChangesPage(_Page):
             self.view_buttons[key] = b
             vgrid.addWidget(b, i // 2, i % 2)
         bl.addLayout(vgrid)
-        bl.addWidget(_label('Крупнейшие области', 'gh2'))
-        bl.addWidget(_label('Щёлкните строку, чтобы показать область на карте.', 'gmuted'))
+        bl.addWidget(_label('Крупнейшие области — щёлкните строку, чтобы показать область на карте', 'gh2'))
         self.regions = QListWidget()
+        self.regions.setToolTip('Щёлкните строку, чтобы показать область на карте')
         self.regions.setMinimumHeight(120)
         bl.addWidget(self.regions, 1)
         bl.addWidget(_label('Различие пикселей — ещё не изменение местности: проверьте крупные области глазами.',
@@ -1030,6 +1030,7 @@ class GuidedController:
             area = fmt_area(r.get('area_m2')) if r.get('area_m2') is not None else f'{r["pixels"]} пикс'
             it = QListWidgetItem(f'№ {r["id"]}  —  {area}')
             it.setData(Qt.ItemDataRole.UserRole, list(r['bbox_px']))
+            it.setSizeHint(QSize(0, ch.regions.fontMetrics().height() + 10))   # компактные строки списка
             ch.regions.addItem(it)
         if not any(b.isChecked() for b in ch.view_buttons.values()):
             ch.view_buttons['overlay'].setChecked(True)

@@ -1,7 +1,7 @@
 ; Установщик Cartalyze для Inno Setup 6 (https://jrsoftware.org/isinfo.php).
 ; Установка для текущего пользователя, без прав администратора: %LOCALAPPDATA%\Programs\Cartalyze.
 ; Сборка (из корня репозитория, после PyInstaller):
-;   ISCC.exe /DAppVersion=2.1.0-rc.1 /DSourceDir=dist\Cartalyze /DOutputDir=dist packaging\windows\cartalyze.iss
+;   ISCC.exe /DAppVersion=2.1.0-rc.2 /DSourceDir=dist\Cartalyze /DOutputDir=dist packaging\windows\cartalyze.iss
 ; Проекты и настройки пользователя (%APPDATA%\Cartalyze, документы) не затрагиваются ни при установке, ни при удалении.
 
 #ifndef AppVersion
