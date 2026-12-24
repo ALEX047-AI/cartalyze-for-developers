@@ -2,7 +2,7 @@
 
 Требуется WiX Toolset 3.14 (каталог с heat/candle/light; https://github.com/wixtoolset/wix3/releases).
 Пример (из корня репозитория):
-    python packaging/windows/build_msi.py --wix C:/tools/wix314 --source dist/Cartalyze --version 2.0.0-rc.3 --out dist
+    python packaging/windows/build_msi.py --wix C:/tools/wix314 --source dist/Cartalyze --version 2.1.0-rc.1 --out dist
 
 Особенности MSI для текущего пользователя: файлы ставятся в %LOCALAPPDATA%\\Programs\\Cartalyze\\app; каждому каталогу
 добавляется RemoveFolder (удаление пустых папок), ключи компонентов-ярлыков — в HKCU. Проверки ICE38/ICE64/ICE91

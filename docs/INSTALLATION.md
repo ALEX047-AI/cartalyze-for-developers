@@ -1,11 +1,11 @@
-# Установка Cartalyze 2.0.0-rc.3
+# Установка Cartalyze 2.1.0-rc.1
 
 ## Готовая сборка для Windows
 
 Сборка — PyInstaller onedir: в папке `Cartalyze\` два исполняемых файла — `Cartalyze.exe` (окно) и `cartalyze-cli.exe` (консоль). Python не нужен. Сборка не подписана: Windows SmartScreen может показать предупреждение. Целостность проверяйте по SHA-256 (`SHA256SUMS.txt` или файл `.sha256` рядом с архивом):
 
 ```powershell
-Get-FileHash .\Cartalyze-2.0.0-rc.3-windows-x64-portable.zip -Algorithm SHA256
+Get-FileHash .\Cartalyze-2.1.0-rc.1-windows-x64-portable.zip -Algorithm SHA256
 ```
 
 Имена артефактов зависят от способа сборки (см. [BUILD_GUIDE.md](BUILD_GUIDE.md)); размеры — в `Reports/BUILD_REPORT.md` комплекта поставки.
@@ -21,7 +21,7 @@ Get-FileHash .\Cartalyze-2.0.0-rc.3-windows-x64-portable.zip -Algorithm SHA256
 - протокол `install.log` в каталоге установки;
 - обновление заменяет только каталог `app`.
 
-> **Статус проверки (2.0.0-rc.3).** Проверены установка `Setup.exe /Q` в профиль пользователя (ярлыки, запись HKCU),
+> **Статус проверки (2.1.0-rc.1, так же как в 2.0.0-rc.3).** Проверены установка `Setup.exe /Q` в профиль пользователя (ярлыки, запись HKCU),
 > запуск по ярлыку, обновление повторным запуском, отказ при запущенной программе (с записью в `install.log`) и удаление.
 > IExpress возвращает код 0 и при неудачной установке — смотрите итоговое окно и `install.log`. Рекомендуемые
 > установщики — Inno Setup (вариант 3) и MSI (вариант 4).
@@ -44,7 +44,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Zip .\Cartalyze-portable.z
 сохраняется в автосохранение и будет предложена к восстановлению). Тихий режим:
 
 ```powershell
-.\Cartalyze-2.0.0-rc.3-Setup-Inno.exe /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /CLOSEAPPLICATIONS
+.\Cartalyze-2.1.0-rc.1-Setup-Inno.exe /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /CLOSEAPPLICATIONS
 ```
 
 Удаление — «Программы и компоненты» или `unins000.exe` в каталоге установки; пользовательские файлы сохраняются.
@@ -54,8 +54,8 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -Zip .\Cartalyze-portable.z
 удаление через «Программы и компоненты». Новая версия заменяет предыдущую (проверено обновление 2.0.0-rc.2 → rc.3).
 
 ```powershell
-msiexec /i Cartalyze-2.0.0-rc.3-x64.msi /qn          # тихая установка
-msiexec /x Cartalyze-2.0.0-rc.3-x64.msi /qn          # удаление
+msiexec /i Cartalyze-2.1.0-rc.1-x64.msi /qn          # тихая установка
+msiexec /x Cartalyze-2.1.0-rc.1-x64.msi /qn          # удаление
 ```
 
 ## Готовая сборка для Linux
