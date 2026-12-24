@@ -1200,7 +1200,11 @@ class MainWindow(QMainWindow):
         return dlg
 
     def _add_georeferenced(self, path: str) -> None:
-        self._import(path)
+        free = [r for r in ('reference', 'moving') if self.project.layer_by_role(r) is None]
+        if self.ui_mode == 'simple' and free:
+            self.guided.add_map(free[0], path)          # в простом режиме — в первую свободную ячейку A/B
+        else:
+            self._import(path)
         self.log('ok', f'Привязанный скан добавлен в проект: {path}')
 
     def accuracy_dialog(self):

@@ -183,6 +183,18 @@ class GuidedFlowTests(GuidedBase):
         self.assertTrue(wait_for(lambda: w.project.last_result is not None and g.step == 3))
         self.assertEqual(w.project.last_result.params.registration, 'manual')
 
+    def test_georeferenced_scan_goes_to_free_slot(self):
+        """Кнопка «Привязать скан…» на шаге 1; записанный GeoTIFF занимает свободную ячейку A/B."""
+        w, g = self.win, self.win.guided
+        a, b = write_georef_pair(self.dir / 'g')
+        self.assertTrue(g.compare_wizard({'a': str(a), 'b': str(b), 'run_now': False}))
+        g.go(0)
+        self.assertTrue(g.panel.maps.georef.isVisibleTo(g.panel))
+        w.project.remove_layer(w.project.layer_by_role('moving').id)
+        w._add_georeferenced(str(b))
+        self.assertIsNotNone(w.project.layer_by_role('moving'))
+        self.assertEqual(w.project.layer_by_role('moving').name.split('.')[0], 'karta_2000')
+
     def test_wizard_validation(self):
         from cartalyze.gui.guided import CompareWizard
         ref, _mov, *_ = write_pair(self.dir / 'v')

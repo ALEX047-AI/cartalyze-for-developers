@@ -399,6 +399,10 @@ class MapsPage(_Page):
         self.lay.addWidget(self.swap)
         self.lay.addWidget(_label('Подходят PNG, JPEG и TIFF/GeoTIFF. Если у карт есть привязка к местности '
                                   '(GeoTIFF), программа совместит их сама и посчитает площади в гектарах.', 'gmuted'))
+        self.georef = _button('Привязать скан к местности…', primary=False)
+        self.georef.setToolTip('Скан без координат: отметьте 4–10 точек с известными координатами (углы рамки, '
+                               'перекрестия сетки) — получится GeoTIFF, площади будут в гектарах')
+        self.lay.addWidget(self.georef)
         self.lay.addStretch(1)
 
 
@@ -640,6 +644,7 @@ class GuidedController:
             c['choose'].clicked.connect(lambda _c=False, rl=role: self.choose_map(rl))
             c['year'].editingFinished.connect(lambda rl=role, e=c['year']: self._set_year(rl, e.text()))
         g.maps.swap.clicked.connect(self._swap)
+        g.maps.georef.clicked.connect(lambda: self.win.georeference_dialog())
         # шаг 2
         for key, rb in g.align.options.items():
             rb.toggled.connect(lambda on, k=key: on and self._set_registration(k))
