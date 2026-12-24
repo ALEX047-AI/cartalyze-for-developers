@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QPointF, QSettings, QStandardPaths, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QKeySequence, QPainterPath, QTransform
+from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QKeySequence, QPainterPath, QPalette, QTransform
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QTabBar,
     QTabWidget,
+    QToolTip,
     QVBoxLayout,
     QWidget,
 )
@@ -1622,10 +1623,19 @@ class MainWindow(QMainWindow):
         name = name if name in ('dark', 'light') else 'dark'
         app = QApplication.instance()
         css = stylesheet(name)
-        if app.styleSheet() != css:                 # повторная установка перерисовывает все окна приложения
-            app.setStyleSheet(css)
-        self.settings.setValue('theme', name)
+        # Таблица стилей — на окне, а не на приложении: смена таблицы приложения перерисовывает каждый виджет
+        # всех окон процесса и занимала 10–20 с (замер 2.1: 1534 виджета); на окне — 1,5–2 с. Диалоги и меню
+        # создаются с родителем-окном и наследуют её; подсказки (QToolTip) — верхнего уровня, им задаётся палитра.
+        if app.styleSheet():
+            app.setStyleSheet('')
+        if self.styleSheet() != css:
+            self.setStyleSheet(css)
         pal = PALETTES[name]
+        tip = QToolTip.palette()
+        tip.setColor(QPalette.ColorRole.ToolTipBase, QColor(pal['panel']))
+        tip.setColor(QPalette.ColorRole.ToolTipText, QColor(pal['text']))
+        QToolTip.setPalette(tip)
+        self.settings.setValue('theme', name)
         self.theme_name = name
         for act, key in self._icon_actions:
             act.setIcon(icon(key, pal['dim'], 18))

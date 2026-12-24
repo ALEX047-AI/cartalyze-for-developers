@@ -85,6 +85,22 @@ class GuidedStartTests(GuidedBase):
         self.assertEqual(w.theme_name, 'light')
         self.assertEqual(set(w.welcome.actions), {'compare', 'open', 'demo'})
 
+    def test_theme_stylesheet_is_on_window_not_application(self):
+        """2.1: таблица стилей приложения перерисовывала все окна процесса (смена темы 11–22 с)."""
+        from cartalyze.gui.theme import stylesheet
+        w = self.win
+        w.apply_theme('dark')
+        self.assertEqual(self.app.styleSheet(), '')
+        self.assertEqual(w.styleSheet(), stylesheet('dark'))
+        w.apply_theme('light')
+        self.assertEqual(w.styleSheet(), stylesheet('light'))
+        from PySide6.QtGui import QPalette
+        from PySide6.QtWidgets import QToolTip
+
+        from cartalyze.gui.theme import PALETTES
+        self.assertEqual(QToolTip.palette().color(QPalette.ColorRole.ToolTipBase).name(),
+                         PALETTES['light']['panel'].lower())
+
     def test_expert_setting_keeps_concept_d(self):
         s = QSettings(str(self.dir / 'e.ini'), QSettings.Format.IniFormat)
         s.setValue('ui/mode', 'expert')
