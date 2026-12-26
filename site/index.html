@@ -12,7 +12,7 @@
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 "Segoe UI",system-ui,-apple-system,Roboto,"Noto Sans",sans-serif}
 a{color:var(--accent)}
-img{max-width:100%;display:block;border-radius:10px;border:1px solid var(--line)}
+img{max-width:100%;height:auto;display:block;border-radius:10px;border:1px solid var(--line)}
 .wrap{max-width:1120px;margin:0 auto;padding:0 24px}
 header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
 header .wrap{display:flex;align-items:center;gap:24px;height:60px}
@@ -38,7 +38,7 @@ section{padding:64px 0;border-top:1px solid var(--line)}
 .card p{margin:0;color:var(--muted);font-size:16px}
 .steps{display:grid;gap:40px}
 .step{display:grid;grid-template-columns:1fr 1.6fr;gap:36px;align-items:center}
-.step:nth-child(even) .txt{order:2}
+.step:nth-child(even){grid-template-columns:1.6fr 1fr}.step:nth-child(even) .txt{order:2}
 .num{display:inline-flex;width:34px;height:34px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;align-items:center;justify-content:center;margin-bottom:10px}
 .step p{color:var(--muted);margin:0}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px}
@@ -57,7 +57,7 @@ code{font-family:Consolas,"Cascadia Mono",monospace;font-size:14px;background:va
 .person{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px 20px;min-width:240px}
 .person span{display:block;color:var(--muted);font-size:14px}
 footer{padding:32px 0 48px;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
-@media (max-width:860px){.hero,.step,.two{grid-template-columns:1fr}.step:nth-child(even) .txt{order:0}.grid3,.stats{grid-template-columns:1fr 1fr}h1{font-size:34px}nav{display:none}}
+@media (max-width:860px){.hero,.step,.step:nth-child(even),.two{grid-template-columns:1fr}.step:nth-child(even) .txt{order:0}.grid3,.stats{grid-template-columns:1fr 1fr}h1{font-size:34px}nav{display:none}}
 @media (max-width:520px){.grid3,.stats{grid-template-columns:1fr}}
 </style>
 </head>
