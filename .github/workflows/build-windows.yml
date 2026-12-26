@@ -16,6 +16,9 @@ concurrency:
 jobs:
   build:
     runs-on: windows-2022
+    env:
+      PYTHONUTF8: '1'          # консоль раннера не в кодировке UTF-8
+      PYTHONIOENCODING: utf-8
     timeout-minutes: 60
     steps:
       - name: Получение кода (репозиторий SHA-256)

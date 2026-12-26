@@ -71,7 +71,7 @@ class MainScenarioTest(unittest.TestCase):
             demo[0].click()
         app.processEvents()
         self.assertIs(win.stack.currentWidget(), win.workspace)
-        self.assertTrue(str(win.project.path).startswith(str(self.dir)))
+        self.assertTrue(Path(win.project.path).resolve().is_relative_to(Path(self.dir).resolve()))  # 8.3-имена TEMP на Windows
         # 2–3. Регистрация и вычисление — вкладка «Регистрация», кнопка «Вычислить» (F5)
         win.header.ws_buttons['reg'].click()
         self.assertEqual(win.ws, 'reg')
