@@ -18,7 +18,15 @@ jobs:
     container:
       image: qgis/qgis:release-3_40
     steps:
-      - uses: actions/checkout@v4
+      - name: git
+        run: apt-get update && apt-get install -y git
+      - name: Получение кода (репозиторий SHA-256)
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
       - name: Зависимости
         run: python3 -m pip install --break-system-packages -r requirements.txt
       - name: Тесты QGIS-исполнителя

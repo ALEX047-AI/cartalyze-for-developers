@@ -1,5 +1,5 @@
 # Сборка Linux (onedir + tar.gz). Только ручной запуск; артефакты хранятся 1 день.
-# Локально сборка Linux не проверялась (нет Linux-окружения) — см. Reports/PLATFORM_MATRIX.md.
+# Та же сборка проверяется локально в контейнере Ubuntu 24.04 (packaging/linux/docker_build.sh).
 name: Build Linux
 
 on:
@@ -18,7 +18,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - name: Получение кода (репозиторий SHA-256)
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

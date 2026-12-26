@@ -1,4 +1,4 @@
-# Сборка Windows: PyInstaller onedir (Cartalyze.exe + cartalyze-cli.exe), portable ZIP, Setup.exe (IExpress).
+# Сборка Windows: PyInstaller onedir (Cartalyze.exe + cartalyze-cli.exe), portable ZIP, Setup.exe (IExpress), Inno Setup.
 # Только ручной запуск. Артефакты хранятся 1 день; публикация релиза не выполняется.
 name: Build Windows
 
@@ -18,7 +18,13 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - name: Получение кода (репозиторий SHA-256)
+        shell: bash
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -37,12 +43,16 @@ jobs:
           dist/Cartalyze/Cartalyze.exe --selftest
           dist/Cartalyze/cartalyze-cli.exe selftest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Portable ZIP, Setup.exe и SHA-256
+      - name: Portable ZIP, Setup.exe, Inno Setup и SHA-256
         shell: pwsh
         run: |
           $v = python -c "import cartalyze; print(cartalyze.__version__)"
           Compress-Archive -Path dist/Cartalyze -DestinationPath "dist/Cartalyze-$v-windows-x64-portable.zip"
           ./packaging/windows/build_setup.ps1 -Zip "dist/Cartalyze-$v-windows-x64-portable.zip" -Version $v -Out "dist/Cartalyze-$v-Setup.exe"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc "/DAppVersion=$v" "/DSourceDir=$PWD\dist\Cartalyze" "/DOutputDir=$PWD\dist" packaging/windows/cartalyze.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem dist/*.zip, dist/*.exe | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -50,5 +60,5 @@ jobs:
           retention-days: 1
           path: |
             dist/*.zip
-            dist/*Setup.exe
+            dist/*.exe
             dist/SHA256SUMS.txt
