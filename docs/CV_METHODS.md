@@ -2,8 +2,8 @@
 
 Модули: `cartalyze/semantics.py` (публичный API), `cartalyze/cv_features.py`, `cartalyze/cv_segment.py`,
 `cartalyze/cv_classify.py`, `cartalyze/cv_synth.py` (обучающий генератор), `cartalyze/cv_model_data.py`
-(параметры модели, генерируется `tools/train_cv.py`). Независимая оценка — каталог
-`C:/Engineering/Cartalyze/Tests/cv` (`eval_cv.py`, `CV_EVAL.md`).
+(параметры модели, генерируется `tools/train_cv.py`). Независимая оценка выполняется
+отдельным генератором вне пакета (`eval_cv.py`, отчёт `CV_EVAL.md` в комплекте поставки).
 
 ## 1. Аудит исходного метода (`heuristic-color`, теперь `method='classic'`)
 

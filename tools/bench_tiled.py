@@ -122,7 +122,7 @@ def compare(d: Path, method: str) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument('--out', default='C:/Engineering/Cartalyze/Tests/tiled_bench')
+    ap.add_argument('--out', default='results/tiled_bench')
     ap.add_argument('--sizes', default='5000x5000,8000x8000')
     ap.add_argument('--budget-mb', type=int, default=256)
     ap.add_argument('--methods', default='baseline,robust')

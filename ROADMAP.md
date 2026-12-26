@@ -2,7 +2,7 @@
 
 Статусы: **VERIFIED** — проверено автоматическими тестами (на синтетике, если не указано иное); **IMPLEMENTED_NOT_VERIFIED** — реализовано, но не проверено в целевой среде; **PARTIAL** — реализовано частично; **BLOCKED** — проверка невозможна в текущей среде; **NOT_IMPLEMENTED** — нет; **IN_PROGRESS** — в работе.
 
-Итоги тестов и сборки 2.0.0-rc.3 — `Reports/TEST_REPORT.md`, `Reports/BUILD_REPORT.md` и `Reports/REQUIREMENTS_MATRIX.md` в комплекте поставки. Детальный план работ (WBS по 35 подсистемам и задачи OPE-005-E) — [docs/engineering/MASTER_TASKS.md](docs/engineering/MASTER_TASKS.md); программа испытаний — [docs/TEST_PROGRAM.md](docs/TEST_PROGRAM.md); ограничения — [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
+Итоги тестов и сборки 2.0.0-rc.3 — `Reports/TEST_REPORT.md`, `Reports/BUILD_REPORT.md` и `Reports/REQUIREMENTS_MATRIX.md` в комплекте поставки. Программа испытаний — [docs/TEST_PROGRAM.md](docs/TEST_PROGRAM.md); ограничения — [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md).
 
 ## Состояние 2.0.0-rc.3
 

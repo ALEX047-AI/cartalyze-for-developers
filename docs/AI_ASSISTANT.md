@@ -105,7 +105,7 @@ sequenceDiagram
 
 **Живые облачные сервисы (Mistral, Groq, OpenRouter, Anthropic, Gemini) не вызывались — ключей нет, и ни один запрос не уходил за пределы компьютера.** Ollama и OpenAI-совместимые серверы (LM Studio, vLLM и т. п.) с реальной моделью также не проверялись. Всё ниже проверено на **локальных эмуляторах протоколов** (`tests/ai_fake_servers.py`, только 127.0.0.1), которые воспроизводят документированные форматы запросов и ответов каждого API и строго проверяют запросы клиента (заголовок ключа, обязательные поля, роли, порядок `tool_calls` → результаты, число ответов на параллельные вызовы Gemini; нарушение — HTTP 400 в формате протокола). Ключи в тестах — фиктивные строки; keyring и переменные окружения с ключами на время тестов отключены. Эмулятор подтверждает соответствие протоколу, а не поведение реального сервиса (лимиты, недокументированные поля, качество модели).
 
-Тесты: `tests/test_ai_providers_e2e.py` (провайдеры и агентный цикл), `tests/test_ai_center_e2e.py` (окно AI Center, offscreen), а также `tests/test_ai_providers.py`, `tests/test_ai_agent.py`, `tests/test_ai_tools.py`, `tests/test_assistant.py`, `tests/test_wp_a2_agent.py`, `tests/test_wp_c_ai_center.py`. Отчёт и журнал прогона: `C:\Engineering\Cartalyze\Tests\ai\AI_VERIFICATION.md`.
+Тесты: `tests/test_ai_providers_e2e.py` (провайдеры и агентный цикл), `tests/test_ai_center_e2e.py` (окно AI Center, offscreen), а также `tests/test_ai_providers.py`, `tests/test_ai_agent.py`, `tests/test_ai_tools.py`, `tests/test_assistant.py`, `tests/test_wp_a2_agent.py`, `tests/test_wp_c_ai_center.py`. Отчёт о проверке — `AI_VERIFICATION.md` в комплекте поставки.
 
 Обозначения: **V** — проверено на локальном эмуляторе; **—** — неприменимо (причина в примечании).
 

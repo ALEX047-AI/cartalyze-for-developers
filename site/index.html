@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cartalyze — сравнение разновременных карт</title>
+<meta name="description" content="Cartalyze — программа для Windows и Linux: совмещает старую и новую карту, находит изменения местности и честно сообщает точность результата.">
+<style>
+:root{--bg:#f6f7f5;--panel:#fff;--text:#1d2621;--muted:#5d6a63;--line:#dde3df;--accent:#0f7b66;--accent-soft:#e3f1ed;--warn:#9a6a00;--radius:14px}
+@media (prefers-color-scheme:dark){:root{--bg:#14191a;--panel:#1c2324;--text:#e6ece9;--muted:#9aa8a2;--line:#2c3638;--accent:#3cc4a4;--accent-soft:#1d3330;--warn:#e0b44c}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.6 "Segoe UI",system-ui,-apple-system,Roboto,"Noto Sans",sans-serif}
+a{color:var(--accent)}
+img{max-width:100%;display:block;border-radius:10px;border:1px solid var(--line)}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:24px;height:60px}
+.logo{font-weight:700;font-size:19px;color:var(--text);text-decoration:none;display:flex;align-items:center;gap:10px}
+.logo i{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,var(--accent),#7cc9b6);display:inline-block}
+nav{margin-left:auto;display:flex;gap:20px;font-size:15px}
+nav a{color:var(--muted);text-decoration:none}
+nav a:hover{color:var(--text)}
+.hero{padding:72px 0 40px;display:grid;grid-template-columns:1fr 1.25fr;gap:48px;align-items:center}
+.eyebrow{color:var(--accent);font-weight:600;letter-spacing:.06em;text-transform:uppercase;font-size:13px}
+h1{font-size:44px;line-height:1.15;margin:12px 0 18px}
+h2{font-size:32px;line-height:1.2;margin:0 0 12px}
+h3{font-size:20px;margin:0 0 6px}
+.lead{font-size:19px;color:var(--muted);margin:0 0 28px}
+.btns{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-block;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:600;border:1px solid var(--line);color:var(--text);background:var(--panel)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.note{font-size:14px;color:var(--muted);margin-top:14px}
+section{padding:64px 0;border-top:1px solid var(--line)}
+.sub{color:var(--muted);max-width:720px;margin:0 0 36px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
+.card p{margin:0;color:var(--muted);font-size:16px}
+.steps{display:grid;gap:40px}
+.step{display:grid;grid-template-columns:1fr 1.6fr;gap:36px;align-items:center}
+.step:nth-child(even) .txt{order:2}
+.num{display:inline-flex;width:34px;height:34px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;align-items:center;justify-content:center;margin-bottom:10px}
+.step p{color:var(--muted);margin:0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+.stat b{display:block;font-size:30px;color:var(--accent);line-height:1.1}
+.stat span{font-size:14px;color:var(--muted)}
+.honest{background:var(--accent-soft);border-radius:var(--radius);padding:20px 24px}
+.honest ul{margin:8px 0 0;padding-left:20px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+table{width:100%;border-collapse:collapse;font-size:15px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+tr:last-child td{border-bottom:0}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:14px;background:var(--accent-soft);padding:1px 6px;border-radius:5px}
+.team{display:flex;gap:16px;flex-wrap:wrap}
+.person{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px 20px;min-width:240px}
+.person span{display:block;color:var(--muted);font-size:14px}
+footer{padding:32px 0 48px;color:var(--muted);font-size:14px;border-top:1px solid var(--line)}
+@media (max-width:860px){.hero,.step,.two{grid-template-columns:1fr}.step:nth-child(even) .txt{order:0}.grid3,.stats{grid-template-columns:1fr 1fr}h1{font-size:34px}nav{display:none}}
+@media (max-width:520px){.grid3,.stats{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="logo" href="#top"><i></i>Cartalyze</a>
+  <nav><a href="#how">Как работает</a><a href="#expert">Для специалистов</a><a href="#accuracy">Точность</a><a href="#download">Скачать</a><a href="#team">Команда</a></nav>
+</div></header>
+
+<main id="top">
+<div class="wrap hero">
+  <div>
+    <div class="eyebrow">Версия 2.1 · Windows и Linux</div>
+    <h1>Что изменилось на&nbsp;местности за&nbsp;50&nbsp;лет?</h1>
+    <p class="lead">Cartalyze совмещает старую и новую карту, показывает, где и насколько изменилась местность, и&nbsp;честно сообщает точность результата.</p>
+    <div class="btns"><a class="btn primary" href="#download">Скачать для Windows</a><a class="btn" href="#how">Как это работает</a></div>
+    <p class="note">Бесплатно. Работает без интернета и без регистрации.</p>
+  </div>
+  <img src="img/step4.jpg" alt="Шаг «Изменения»: найдено 5 областей изменений, 5,4 % площади" width="1600" height="900">
+</div>
+
+<section>
+<div class="wrap">
+  <h2>Зачем это нужно</h2>
+  <p class="sub">Карты разных лет нельзя просто наложить друг на друга: бумага деформирована, у скана нет координат, условные знаки изменились. Профессиональные ГИС умеют всё, но требуют долгого обучения, а простые просмотрщики не измеряют изменения и не говорят, насколько им можно верить.</p>
+  <div class="grid3">
+    <div class="card"><h3>Просто</h3><p>Пять понятных шагов от двух файлов до готового отчёта. Подсказки объясняют, что делать дальше.</p></div>
+    <div class="card"><h3>Измеримо</h3><p>Доля и площадь изменений в гектарах, список крупнейших областей, тепловая карта и шторка.</p></div>
+    <div class="card"><h3>Честно</h3><p>Ошибка совмещения считается на точках, не участвовавших в подгонке, — без самообмана.</p></div>
+  </div>
+</div>
+</section>
+
+<section id="how">
+<div class="wrap">
+  <h2>Пять шагов</h2>
+  <p class="sub">Простой режим открывается сразу после запуска. Можно начать с готового примера.</p>
+  <div class="steps">
+    <div class="step"><div class="txt"><span class="num">1</span><h3>Карты</h3><p>Выберите старую и новую карту: GeoTIFF, PNG, JPEG или скан листа. Укажите годы.</p></div><img src="img/step1.jpg" alt="Шаг 1: выбор карт" loading="lazy" width="1600" height="900"></div>
+    <div class="step"><div class="txt"><span class="num">2</span><h3>Совмещение</h3><p>По координатам файлов, автоматически по общим деталям или по опорным точкам. Программа подскажет, какой способ точнее.</p></div><img src="img/step2.jpg" alt="Шаг 2: совмещение карт" loading="lazy" width="1600" height="900"></div>
+    <div class="step"><div class="txt"><span class="num">3</span><h3>Сравнение</h3><p>Выберите, как оформлены карты, и чувствительность от 1 до 5 — программа подберёт метод сравнения.</p></div><img src="img/step3.jpg" alt="Шаг 3: настройка сравнения" loading="lazy" width="1600" height="900"></div>
+    <div class="step"><div class="txt"><span class="num">4</span><h3>Изменения</h3><p>Доля и площадь изменений, крупнейшие области — щелчок по строке показывает область на карте. Режимы: маска, тепловая карта, шторка, мигание.</p></div><img src="img/step4.jpg" alt="Шаг 4: найденные изменения" loading="lazy" width="1600" height="900"></div>
+    <div class="step"><div class="txt"><span class="num">5</span><h3>Отчёт</h3><p>Один файл HTML с картинками внутри или PDF для печати. Отчёт написан понятным языком для неспециалиста.</p></div><img src="img/step5.jpg" alt="Шаг 5: сохранение отчёта" loading="lazy" width="1600" height="900"></div>
+  </div>
+</div>
+</section>
+
+<section id="expert">
+<div class="wrap">
+  <h2>Режим эксперта</h2>
+  <p class="sub">Для тех, кому нужно больше: 11 рабочих пространств, слои, измерения, пакетная обработка и командная строка. Переключение — <code>Ctrl+Shift+E</code>, проект при этом не теряется.</p>
+  <div class="two">
+    <img src="img/expert.jpg" alt="Режим эксперта: тепловая карта изменений" loading="lazy" width="1600" height="900">
+    <div class="grid3" style="grid-template-columns:1fr">
+      <div class="card"><h3>Привязка сканов</h3><p>Опорные точки по сетке листа, аффинное преобразование, проверка «без одной точки» и сохранение в GeoTIFF.</p></div>
+      <div class="card"><h3>Оценка точности по эталону</h3><p>Матрица ошибок, общая точность, каппа Коэна с 95&nbsp;% интервалом, IoU; эталон — маска или векторный слой.</p></div>
+      <div class="card"><h3>Объекты и обучение на правках</h3><p>Распознавание зданий, дорог, воды и леса; правки пользователя дообучают модель на конкретном листе.</p></div>
+    </div>
+  </div>
+</div>
+</section>
+
+<section id="accuracy">
+<div class="wrap">
+  <h2>Точность и проверка</h2>
+  <p class="sub">Все числа ниже получены на реальных данных и автоматических тестах; ограничения указаны прямо.</p>
+  <div class="stats">
+    <div class="stat"><b>634</b><span>автоматических теста — все проходят на Windows 11 и Ubuntu 24.04</span></div>
+    <div class="stat"><b>21,5 м</b><span>средняя ошибка привязки листа USGS Mesa 1915 (≈ 2,2 пикселя скана)</span></div>
+    <div class="stat"><b>40,7 м</b><span>то же для листа USGS Downey 1927 (≈ 4,6 пикселя)</span></div>
+    <div class="stat"><b>5 методов</b><span>сравнения проверены на синтетике с известным ответом</span></div>
+  </div>
+  <div class="two">
+    <img src="img/georef.jpg" alt="Привязка скана листа USGS Mesa 1915" loading="lazy">
+    <div class="honest">
+      <h3>Что пока не умеет</h3>
+      <ul>
+        <li>Найденные различия — не всегда изменения местности: области нужно проверять глазами.</li>
+        <li>Распознавание объектов на реальных листах слабое (IoU ≈ 0,35); обучение на правках даёт небольшой выигрыш.</li>
+        <li>Абсолютная точность изменений на реальных картах не измерена: нет экспертно размеченных пар.</li>
+        <li>Подписи кода нет — Windows SmartScreen может предупреждать при установке. Интерфейс на русском.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</section>
+
+<section id="download">
+<div class="wrap">
+  <h2>Скачать</h2>
+  <p class="sub">Версия 2.1.0-rc.2. Установка для текущего пользователя, права администратора не нужны. Установка поверх прежней версии обновляет её, данные пользователя сохраняются.</p>
+  <table>
+    <tr><th>Вариант</th><th>Файл</th><th>Размер</th></tr>
+    <tr><td><b>Установщик для Windows</b> (рекомендуется)</td><td><a href="../Windows/Cartalyze-2.1.0-rc.2-Setup-Inno.exe">Cartalyze-2.1.0-rc.2-Setup-Inno.exe</a></td><td>69 МБ</td></tr>
+    <tr><td>Пакет MSI (для развёртывания)</td><td><a href="../Windows/Cartalyze-2.1.0-rc.2-x64.msi">Cartalyze-2.1.0-rc.2-x64.msi</a></td><td>76 МБ</td></tr>
+    <tr><td>Переносная версия без установки</td><td><a href="../Windows/Cartalyze-2.1.0-rc.2-windows-x64-portable.zip">Cartalyze-2.1.0-rc.2-windows-x64-portable.zip</a></td><td>96 МБ</td></tr>
+    <tr><td>Linux x64 (Ubuntu 24.04)</td><td><a href="../Linux/Cartalyze-2.1.0-rc.2-linux-x64.tar.gz">Cartalyze-2.1.0-rc.2-linux-x64.tar.gz</a></td><td>—</td></tr>
+  </table>
+  <p class="note">Требования: Windows 10 или 11 (64 бит), около 250 МБ на диске. Контрольные суммы SHA-256 — в файле <code>SHA256SUMS.txt</code> рядом с установщиками. Ссылки работают, когда сайт открыт из папки комплекта.</p>
+</div>
+</section>
+
+<section id="team">
+<div class="wrap">
+  <h2>Команда</h2>
+  <div class="team">
+    <div class="person"><b>Сухарев Александр Алексеевич</b><span>руководитель проекта, куратор</span></div>
+    <div class="person"><b>Заводчиков Егор</b><span>участник</span></div>
+    <div class="person"><b>Кулаков Даниил</b><span>участник</span></div>
+  </div>
+</div>
+</section>
+</main>
+
+<footer><div class="wrap">Cartalyze 2.1.0-rc.2 · Данные примеров: синтетический демо-проект, листы USGS (общественное достояние), Natural Earth (общественное достояние).</div></footer>
+</body>
+</html>

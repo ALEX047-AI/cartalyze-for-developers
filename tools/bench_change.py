@@ -4,7 +4,7 @@
 Пороги и параметры зафиксированы в FIXED до измерения и не подбираются по результатам.
 Разработка метода robust велась на seed=DEV_SEEDS; итоговые цифры считаются на отдельных EVAL_SEEDS.
 
-Запуск: python tools/bench_change.py [--out C:/Engineering/Cartalyze/Tests/change_bench]
+Запуск: python tools/bench_change.py [--out results/change_bench]
 """
 from __future__ import annotations
 
@@ -197,7 +197,7 @@ def to_markdown(rep: dict) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument('--out', default='C:/Engineering/Cartalyze/Tests/change_bench')
+    ap.add_argument('--out', default='results/change_bench')
     args = ap.parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

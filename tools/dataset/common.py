@@ -11,6 +11,7 @@ import http.client
 import io
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -19,9 +20,9 @@ from pathlib import Path
 
 USER_AGENT = 'CartalyzeResearchDataset/1.0 (open-data research script; urllib)'
 DEFAULT_ROOT = Path(os.environ.get('CARTALYZE_DATASET_DIR',
-                                   r'C:\Engineering\Cartalyze\Workspace\Research_Dataset_1.0'))
+                                   str(Path(__file__).resolve().parents[3] / 'Workspace' / 'Research_Dataset_1.0')))
 DATA_VENV_PYTHON = Path(os.environ.get('CARTALYZE_DATA_PYTHON',
-                                       r'C:\Engineering\Cartalyze\Workspace\venv_data\Scripts\python.exe'))
+                                       sys.executable))
 REQUEST_PAUSE_S = 1.0
 
 
