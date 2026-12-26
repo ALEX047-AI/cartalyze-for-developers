@@ -20,8 +20,18 @@ import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (DEFAULT_ROOT, RangeFile, download, http_bytes, http_json, read_json,  # noqa: E402
-                    sha256_file, utc_now, write_geotiff, write_json)
+from common import (  # noqa: E402
+    DEFAULT_ROOT,
+    RangeFile,
+    download,
+    http_bytes,
+    http_json,
+    read_json,
+    sha256_file,
+    utc_now,
+    write_geotiff,
+    write_json,
+)
 from sources import AREAS, SOURCES, overpass_query  # noqa: E402
 
 
@@ -110,7 +120,7 @@ def fetch_s2_window(src: dict, dest: Path, root: Path) -> dict:
         items_meta.append({'id': item_id, 'datetime': item['properties']['datetime'],
                            'cloud_cover': item['properties'].get('eo:cloud_cover'),
                            'self': f'{src["stac"]}/collections/{src["collection"]}/items/{item_id}'})
-        for bi, (key, band) in enumerate(src['bands'].items()):
+        for bi, (key, _band) in enumerate(src["bands"].items()):
             href = item['assets'][key]['href']
             arr, ox, oy, sx = _read_cog_window(href, x0, y0, x1, y1, log)
             if arr.size == 0:

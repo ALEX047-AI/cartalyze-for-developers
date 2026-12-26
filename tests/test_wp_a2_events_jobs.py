@@ -168,6 +168,7 @@ if __name__ == '__main__':
 class RunFinishedEventTests(unittest.TestCase):
     def test_store_result_publishes_run_finished(self):
         import numpy as np
+
         from cartalyze.analysis import AnalysisParams, run_analysis
         from cartalyze.events import get_bus
         from cartalyze.project import Project

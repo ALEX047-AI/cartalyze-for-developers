@@ -30,8 +30,18 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from common import (DATA_VENV_PYTHON, DEFAULT_ROOT, geokeys_dict, page_affine, read_json,  # noqa: E402
-                    sha256_file, usgs_proj4, utc_now, write_geotiff, write_json)
+from common import (  # noqa: E402
+    DATA_VENV_PYTHON,
+    DEFAULT_ROOT,
+    geokeys_dict,
+    page_affine,
+    read_json,
+    sha256_file,
+    usgs_proj4,
+    utc_now,
+    write_geotiff,
+    write_json,
+)
 from sources import AREAS, SOURCES, by_id  # noqa: E402
 
 MAP_RES = 2.5        # м, общая сетка листов района
@@ -165,7 +175,6 @@ def _decode_with_data_venv(raw: Path, tmp: Path) -> tuple[np.ndarray, dict]:
 
 def process_dem(src: dict, root: Path, out_ll: Path, out_utm: Path) -> dict:
     import cv2
-    from pyproj import Transformer
     raw = root / src['raw']
     with tempfile.TemporaryDirectory() as td:
         dem, meta = _decode_with_data_venv(raw, Path(td))
@@ -310,7 +319,7 @@ def process_ne(src: dict, root: Path, out: Path) -> dict:
         feats.append({'type': 'Feature', 'id': i, 'properties': props, 'geometry': mapping(g)})
     write_json(out, {'type': 'FeatureCollection', 'features': feats,
                      'attribution': 'Made with Natural Earth (public domain)'})
-    return {'steps': [f'распаковка ZIP, чтение Shapefile через cartalyze.io_adapters.load_shapefile (CRS EPSG:4326)',
+    return {'steps': ['распаковка ZIP, чтение Shapefile через cartalyze.io_adapters.load_shapefile (CRS EPSG:4326)',
                       f'обрезка по прямоугольнику {list(NE_REGION)} (lon/lat), запись GeoJSON'],
             'features': len(feats), 'features_total': len(fs.features)}
 
