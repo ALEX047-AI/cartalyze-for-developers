@@ -34,7 +34,7 @@ from .. import __version__
 from ..assistant import keystore
 from ..assistant.mistral import AssistantError, MistralClient, MistralConfig
 from ..assistant.profiles import PRESETS, consent_given, load_profile, preset, save_profile, set_consent
-from ..i18n import LANGUAGES, N_, tr
+from ..i18n import LANGUAGES, N_, language, tr
 from .layouts import enable_header_tips
 
 TEAM = [N_('Александр Сухарев'), N_('Егор Заводчиков'), N_('Даниил Кулаков')]
@@ -359,7 +359,7 @@ class SettingsDialog(QDialog):
         self._language = QComboBox()
         for code, title in LANGUAGES.items():          # названия языков — на самих языках, без перевода
             self._language.addItem(title, code)
-        self._language.setCurrentIndex(max(0, self._language.findData(str(val('language', 'ru')))))
+        self._language.setCurrentIndex(max(0, self._language.findData(language())))
         self._scale = QComboBox()
         for title, key in ((tr('Как в системе'), 'auto'), ('100 %', '1.0'), ('125 %', '1.25'), ('150 %', '1.5')):
             self._scale.addItem(title, key)
