@@ -180,7 +180,7 @@ def _cmd_georeference(a) -> int:
     """Привязка скана по опорным точкам из CSV (col;row;x;y или через запятую) → новый GeoTIFF."""
     import csv
 
-    from .georeference import solve, worst_point, write_geotiff
+    from .georeference import solve, worst_point, write_result
     text = Path(a.gcps).read_text(encoding='utf-8-sig')
     dialect = ';' if text.count(';') > text.count(',') else ','
     px, world = [], []
@@ -192,13 +192,40 @@ def _cmd_georeference(a) -> int:
         if len(vals) == 4:
             px.append(vals[:2])
             world.append(vals[2:])
-    sol = solve(px, world, a.crs)
-    out = {'points': sol['points'], 'rmse': sol['rmse'], 'loo_rmse': sol['loo_rmse'],
+    if a.nodes_step:
+        return _georeference_nodes(a, px, world)
+    sol = solve(px, world, a.crs, a.model)
+    out = {'model': sol['model'], 'model_scores': sol['model_scores'],
+           'points': sol['points'], 'rmse': sol['rmse'], 'loo_rmse': sol['loo_rmse'],
            'worst_point': (worst_point(sol) or 0) + 1, 'pixel_size': sol['pixel_size'],
            'residuals': [round(v[2], 6) for v in sol['residuals']], 'warnings': sol.get('warnings', [])}
+    if sol.get('metres'):
+        out['metres'] = {'rmse': sol['metres']['rmse'], 'loo_rmse': sol['metres']['loo_rmse']}
     if a.output:
-        out['output'] = str(write_geotiff(a.input, a.output, sol['georef']))
+        out['output'] = str(write_result(a.input, a.output, sol))
     _print(out)
+    return EXIT_OK
+
+
+def _georeference_nodes(a, px, world) -> int:
+    """Узлы сетки градусов между точками (долгота/широта): прогноз и уточнение по линиям скана; точки не добавляются."""
+    from .geo import parse_crs
+    from .georeference import graticule_nodes, node_directions, snap_node
+    from .io_raster import load_raster
+    if not parse_crs(a.crs).is_geographic:
+        _print({'error': '--nodes-step: координаты точек должны быть в градусах (например, EPSG:4267)'})
+        return EXIT_USAGE
+    arr = load_raster(a.input).array
+    gray = arr.mean(axis=2) if arr.ndim == 3 else arr
+    nodes = []
+    for n in graticule_nodes(px, world, a.nodes_step / 60.0):
+        if n['kind'] == 'corner':
+            continue
+        p = snap_node(gray, n, *node_directions(px, world, n['lonlat']))
+        nodes.append({'lon': n['lonlat'][0], 'lat': n['lonlat'][1], 'kind': n['kind'],
+                      'col': round((p or n['pixel'])[0], 2), 'row': round((p or n['pixel'])[1], 2),
+                      'snapped': p is not None})
+    _print({'nodes': nodes, 'note': 'Проверьте каждый узел на скане, прежде чем добавлять его в опорные точки'})
     return EXIT_OK
 
 
@@ -438,6 +465,10 @@ def _build_parser() -> argparse.ArgumentParser:
     s.add_argument('--gcps', required=True)
     s.add_argument('--crs', required=True, help='CRS координат точек, например EPSG:4267')
     s.add_argument('--output', help='новый GeoTIFF (без него — только диагностика)')
+    s.add_argument('--model', default='affine', choices=['affine', 'projective', 'poly2', 'auto'],
+                   help='модель привязки (по умолчанию affine; auto — выбор по ошибке «без одной точки»)')
+    s.add_argument('--nodes-step', type=float, metavar='МИН',
+                   help='вывести узлы сетки градусов с шагом в угловых минутах (прогноз и уточнение), без привязки')
     return p
 
 

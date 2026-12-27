@@ -133,3 +133,44 @@ class ProToolDialogsTests(unittest.TestCase):
             self.assertLess(dlg.solution['loo_rmse'], 1e-6)
             out = dlg.save(str(Path(d) / 'scan_geo.tif'))
             self.assertEqual(load_raster(out).geo.crs, 'EPSG:26712')
+
+    def test_georeference_dialog_graticule_nodes_and_models(self):
+        from PIL import Image
+
+        from cartalyze.gui.pro_tools import GeoreferenceDialog
+        from cartalyze.io_raster import load_raster
+        geo = GeoRef((0.25 / 900, 0, -112.0 - 50 * 0.25 / 900, 0, -0.25 / 900, 33.5 + 50 * 0.25 / 900), None)
+        img = np.full((1000, 1000, 3), 225, np.uint8)
+        for k in range(1, 3):                                   # линии сетки 5′ (внутренние узлы)
+            c, r = geo.xy_to_pixel([[-112 + k * 5 / 60, 33.5 - k * 5 / 60]])[0].round().astype(int)
+            img[:, c] = 30
+            img[r, :] = 30
+        corners = [(-112.0, 33.5), (-111.75, 33.5), (-112.0, 33.25), (-111.75, 33.25)]
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'sheet.png'
+            Image.fromarray(img).save(src)
+            dlg = GeoreferenceDialog(None, str(src))
+            dlg.crs.setText('EPSG:4267')
+            for lon, lat in corners:
+                x, y = geo.xy_to_pixel([[lon, lat]])[0]
+                dlg.add_point(x, y, lon, lat)
+            self.assertEqual(dlg.solution['model'], 'affine')               # авто при 4 точках
+            self.assertEqual(dlg.add_graticule_nodes(5.0), 12)
+            self.assertEqual(dlg.table.rowCount(), 16)
+            marks = [dlg.table.item(r, 0).text() for r in range(16)]
+            self.assertTrue(any(m.endswith('?') for m in marks))           # засечек на синтетике нет — прогноз
+            self.assertIn('Добавлено узлов сетки: 12', dlg.summary.text())
+            unchecked = sum(m.endswith('?') for m in marks)
+            self.assertEqual(dlg.solution['points'], 16 - unchecked)        # узлы с «?» в привязке не участвуют
+            r = marks.index(next(m for m in marks if m.endswith('?')))
+            dlg.table.selectRow(r)
+            dlg.confirm_selected()
+            self.assertEqual(dlg.solution['points'], 17 - unchecked)
+            self.assertFalse(dlg.table.item(r, 0).text().endswith('?'))
+            dlg.model.setCurrentIndex(dlg.model.findData('projective'))
+            self.assertEqual(dlg.solution['model'], 'projective')
+            out = dlg.save(str(Path(d) / 'sheet_geo.tif'))
+            self.assertEqual(load_raster(out).geo.crs, 'EPSG:4267')
+            dlg.table.selectRow(15)
+            dlg.delete_selected()
+            self.assertEqual(dlg.table.rowCount(), 15)

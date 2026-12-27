@@ -70,7 +70,7 @@ footer{padding:32px 0 48px;color:var(--muted);font-size:14px;border-top:1px soli
 <main id="top">
 <div class="wrap hero">
   <div>
-    <div class="eyebrow">Версия 2.1 · Windows и Linux</div>
+    <div class="eyebrow">Версия 2.2 · Windows и Linux</div>
     <h1>Что изменилось на&nbsp;местности за&nbsp;50&nbsp;лет?</h1>
     <p class="lead">Cartalyze совмещает старую и новую карту, показывает, где и насколько изменилась местность, и&nbsp;честно сообщает точность результата.</p>
     <div class="btns"><a class="btn primary" href="#download">Скачать для Windows</a><a class="btn" href="#how">Как это работает</a></div>
@@ -112,7 +112,7 @@ footer{padding:32px 0 48px;color:var(--muted);font-size:14px;border-top:1px soli
   <div class="two">
     <img src="img/expert.jpg" alt="Режим эксперта: тепловая карта изменений" loading="lazy" width="1600" height="900">
     <div class="grid3" style="grid-template-columns:1fr">
-      <div class="card"><h3>Привязка сканов</h3><p>Опорные точки по сетке листа, аффинное преобразование, проверка «без одной точки» и сохранение в GeoTIFF.</p></div>
+      <div class="card"><h3>Привязка сканов</h3><p>Углы рамки и узлы сетки градусов, четыре модели (аффинная, проективная, полином, авто), проверка на точках вне подгонки и сохранение в GeoTIFF.</p></div>
       <div class="card"><h3>Оценка точности по эталону</h3><p>Матрица ошибок, общая точность, каппа Коэна с 95&nbsp;% интервалом, IoU; эталон — маска или векторный слой.</p></div>
       <div class="card"><h3>Объекты и обучение на правках</h3><p>Распознавание зданий, дорог, воды и леса; правки пользователя дообучают модель на конкретном листе.</p></div>
     </div>
@@ -125,9 +125,9 @@ footer{padding:32px 0 48px;color:var(--muted);font-size:14px;border-top:1px soli
   <h2>Точность и проверка</h2>
   <p class="sub">Все числа ниже получены на реальных данных и автоматических тестах; ограничения указаны прямо.</p>
   <div class="stats">
-    <div class="stat"><b>634</b><span>автоматических теста — все проходят на Windows 11 и Ubuntu 24.04</span></div>
-    <div class="stat"><b>21,5 м</b><span>средняя ошибка привязки листа USGS Mesa 1915 (≈ 2,2 пикселя скана)</span></div>
-    <div class="stat"><b>40,7 м</b><span>то же для листа USGS Downey 1927 (≈ 4,6 пикселя)</span></div>
+    <div class="stat"><b>643</b><span>автоматических теста — все проходят на Windows 11 и Ubuntu 24.04</span></div>
+    <div class="stat"><b>14 м</b><span>ошибка привязки листа USGS Mesa 1915 по углам рамки, измеренная на узлах сетки (≈ 1,4 пикселя скана)</span></div>
+    <div class="stat"><b>19 м</b><span>то же для листа USGS Downey 1927 (≈ 2,2 пикселя)</span></div>
     <div class="stat"><b>5 методов</b><span>сравнения проверены на синтетике с известным ответом</span></div>
   </div>
   <div class="two">
@@ -148,13 +148,13 @@ footer{padding:32px 0 48px;color:var(--muted);font-size:14px;border-top:1px soli
 <section id="download">
 <div class="wrap">
   <h2>Скачать</h2>
-  <p class="sub">Версия 2.1.0-rc.2. Установка для текущего пользователя, права администратора не нужны. Установка поверх прежней версии обновляет её, данные пользователя сохраняются.</p>
+  <p class="sub">Версия 2.2.0-rc.1. Установка для текущего пользователя, права администратора не нужны. Установка поверх прежней версии обновляет её, данные пользователя сохраняются.</p>
   <table>
     <tr><th>Вариант</th><th>Файл</th><th>Размер</th></tr>
-    <tr><td><b>Установщик для Windows</b> (рекомендуется)</td><td><a href="../Windows/Cartalyze-2.1.0-rc.2-Setup-Inno.exe">Cartalyze-2.1.0-rc.2-Setup-Inno.exe</a></td><td>69 МБ</td></tr>
-    <tr><td>Пакет MSI (для развёртывания)</td><td><a href="../Windows/Cartalyze-2.1.0-rc.2-x64.msi">Cartalyze-2.1.0-rc.2-x64.msi</a></td><td>76 МБ</td></tr>
-    <tr><td>Переносная версия без установки</td><td><a href="../Windows/Cartalyze-2.1.0-rc.2-windows-x64-portable.zip">Cartalyze-2.1.0-rc.2-windows-x64-portable.zip</a></td><td>96 МБ</td></tr>
-    <tr><td>Linux x64 (Ubuntu 24.04)</td><td><a href="../Linux/Cartalyze-2.1.0-rc.2-linux-x64.tar.gz">Cartalyze-2.1.0-rc.2-linux-x64.tar.gz</a></td><td>—</td></tr>
+    <tr><td><b>Установщик для Windows</b> (рекомендуется)</td><td><a href="../Windows/Cartalyze-2.2.0-rc.1-Setup-Inno.exe">Cartalyze-2.2.0-rc.1-Setup-Inno.exe</a></td><td>69 МБ</td></tr>
+    <tr><td>Пакет MSI (для развёртывания)</td><td><a href="../Windows/Cartalyze-2.2.0-rc.1-x64.msi">Cartalyze-2.2.0-rc.1-x64.msi</a></td><td>76 МБ</td></tr>
+    <tr><td>Переносная версия без установки</td><td><a href="../Windows/Cartalyze-2.2.0-rc.1-windows-x64-portable.zip">Cartalyze-2.2.0-rc.1-windows-x64-portable.zip</a></td><td>96 МБ</td></tr>
+    <tr><td>Linux x64 (Ubuntu 24.04)</td><td><a href="../Linux/Cartalyze-2.2.0-rc.1-linux-x64.tar.gz">Cartalyze-2.2.0-rc.1-linux-x64.tar.gz</a></td><td>—</td></tr>
   </table>
   <p class="note">Требования: Windows 10 или 11 (64 бит), около 250 МБ на диске. Контрольные суммы SHA-256 — в файле <code>SHA256SUMS.txt</code> рядом с установщиками. Ссылки работают, когда сайт открыт из папки комплекта.</p>
 </div>
@@ -172,6 +172,6 @@ footer{padding:32px 0 48px;color:var(--muted);font-size:14px;border-top:1px soli
 </section>
 </main>
 
-<footer><div class="wrap">Cartalyze 2.1.0-rc.2 · Данные примеров: синтетический демо-проект, листы USGS (общественное достояние), Natural Earth (общественное достояние).</div></footer>
+<footer><div class="wrap">Cartalyze 2.2.0-rc.1 · Данные примеров: синтетический демо-проект, листы USGS (общественное достояние), Natural Earth (общественное достояние).</div></footer>
 </body>
 </html>

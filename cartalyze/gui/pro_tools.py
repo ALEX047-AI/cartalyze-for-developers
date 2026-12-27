@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
+    QComboBox,
     QDialog,
     QDoubleSpinBox,
     QFileDialog,
@@ -73,8 +74,17 @@ class GeoreferenceDialog(QDialog):
         ll.addWidget(self.view, 1)
         ll.addWidget(_muted('Щёлкните по скану в узнаваемой точке (перекрестие сетки, угол рамки, перекрёсток), '
                             'затем введите её координаты в таблицу. Нужно не меньше 3 точек; для оценки точности — '
-                            'не меньше 4, лучше 6–10 по всему листу.'))
+                            'не меньше 4, лучше 6–10 по всему листу; на листах с сеткой градусов — «Узлы сетки…».'))
         self.crs = QLineEdit('EPSG:4326')
+        self.model = QComboBox()
+        for key in ('auto', 'affine', 'projective', 'poly2'):
+            from ..georeference import MODEL_NAMES
+            self.model.addItem({'auto': 'Авто — по ошибке «без точки»'}.get(key, MODEL_NAMES[key].capitalize()), key)
+        self.model.setToolTip('Аффинное — сдвиг, поворот, масштаб и перекос; проективное — ещё и перспектива '
+                              'съёмки листа (≥ 4 точек); полином 2-й степени — плавная деформация бумаги (≥ 6 точек). '
+                              'Авто выбирает модель по ошибке на точках, не участвовавших в подгонке; сложные модели '
+                              'участвуют в выборе только при 7 и 10 точках и больше.')
+        self.model.currentIndexChanged.connect(lambda *_: self._solve(quiet=True))
         self.crs.setToolTip('CRS координат опорных точек: EPSG:4326 — градусы WGS 84, EPSG:4267 — NAD27, '
                             'EPSG:32637 — UTM 37N и т. п.')
         self.table = QTableWidget(0, len(self.COLS))
@@ -82,9 +92,17 @@ class GeoreferenceDialog(QDialog):
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.cellChanged.connect(lambda *_: self._solve(quiet=True))
+        self.table.cellChanged.connect(self._cell_changed)
         dele = QPushButton('Удалить точку')
         dele.clicked.connect(self.delete_selected)
+        self.nodes_btn = QPushButton('Узлы сетки…')
+        self.nodes_btn.setToolTip('Добавить узлы сетки градусов (засечки рамки и перекрестия) между уже '
+                                  'поставленными точками с координатами долгота/широта, например углами рамки')
+        self.nodes_btn.clicked.connect(lambda: self.add_graticule_nodes())
+        self.confirm_btn = QPushButton('Узел проверен')
+        self.confirm_btn.setToolTip('Снять пометку «?» с выбранных узлов: положение проверено на скане. '
+                                    'Узлы с «?» в привязке не участвуют')
+        self.confirm_btn.clicked.connect(self.confirm_selected)
         self.summary = QLabel('')
         self.summary.setWordWrap(True)
         self.save_btn = QPushButton('Сохранить GeoTIFF…')
@@ -98,10 +116,13 @@ class GeoreferenceDialog(QDialog):
         rl.setContentsMargins(0, 0, 0, 0)
         form = QFormLayout()
         form.addRow('CRS координат', self.crs)
+        form.addRow('Модель', self.model)
         rl.addLayout(form)
         rl.addWidget(self.table, 1)
         row = QHBoxLayout()
         row.addWidget(dele)
+        row.addWidget(self.nodes_btn)
+        row.addWidget(self.confirm_btn)
         row.addStretch(1)
         rl.addLayout(row)
         rl.addWidget(self.summary)
@@ -145,7 +166,9 @@ class GeoreferenceDialog(QDialog):
             return
         self.add_point(x, y)
 
-    def add_point(self, x: float, y: float, wx: float | None = None, wy: float | None = None) -> int:
+    def add_point(self, x: float, y: float, wx: float | None = None, wy: float | None = None,
+                  check: bool = False, solve: bool = True) -> int:
+        """Добавить точку; ``check`` — узел поставлен по прогнозу и требует проверки (помечается в столбце №)."""
         self.table.blockSignals(True)
         r = self.table.rowCount()
         self.table.insertRow(r)
@@ -156,27 +179,100 @@ class GeoreferenceDialog(QDialog):
             if c in (0, 5, 6):
                 it.setFlags(it.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(r, c, it)
+        self.table.item(r, 0).setData(Qt.ItemDataRole.UserRole, bool(check))
+        self._renumber()
         self.table.blockSignals(False)
         self._markers()
         if wx is None:
             self.table.setCurrentCell(r, 3)
             self.table.editItem(self.table.item(r, 3))
-        else:
+        elif solve:
             self._solve(quiet=True)
         return r
+
+    def _cell_changed(self, row: int, col: int) -> None:
+        if col in (1, 2) and self.table.item(row, 0) is not None:      # пиксельные координаты исправлены вручную
+            self.table.item(row, 0).setData(Qt.ItemDataRole.UserRole, False)
+            self.table.blockSignals(True)
+            self._renumber()
+            self.table.blockSignals(False)
+            self._markers()
+        self._solve(quiet=True)
+
+    def confirm_selected(self) -> None:
+        self.table.blockSignals(True)
+        for r in {i.row() for i in self.table.selectedIndexes()}:
+            self.table.item(r, 0).setData(Qt.ItemDataRole.UserRole, False)
+        self._renumber()
+        self.table.blockSignals(False)
+        self._markers()
+        self._solve(quiet=True)
+
+    def _renumber(self) -> None:
+        for r in range(self.table.rowCount()):
+            it = self.table.item(r, 0)
+            check = bool(it.data(Qt.ItemDataRole.UserRole))
+            it.setText(f'{r + 1} ?' if check else str(r + 1))
+            it.setToolTip('Узел поставлен по прогнозу и в привязке не участвует: проверьте положение на скане '
+                          '(исправьте X/Y или нажмите «Узел проверен»)' if check else '')
+
+    def add_graticule_nodes(self, step_minutes: float | None = None) -> int:
+        """Узлы сетки градусов между точками с координатами долгота/широта; возвращает число добавленных."""
+        from ..geo import parse_crs
+        from ..georeference import graticule_nodes, node_directions, snap_node
+        px, world, _ = self.points()
+        try:
+            geographic = parse_crs(self.crs.text().strip()).is_geographic
+        except Exception:  # noqa: BLE001
+            geographic = False
+        if self.path is None or len(px) < 3 or not geographic:
+            msg = ('Нужны скан и не меньше 3 точек с координатами долгота/широта (CRS в градусах, например '
+                   'EPSG:4267 для листов USGS), лучше — 4 угла рамки.')
+            self.summary.setText(msg)
+            return 0
+        if step_minutes is None:
+            from PySide6.QtWidgets import QInputDialog
+            step_minutes, ok = QInputDialog.getDouble(self, 'Узлы сетки', 'Шаг сетки, угловых минут '
+                                                      '(на листах 15′ — обычно 5′, на листах 7,5′ — 2,5′):',
+                                                      5.0, 0.1, 60.0, 2)
+            if not ok:
+                return 0
+        try:
+            nodes = [n for n in graticule_nodes(px, world, step_minutes / 60.0) if n['kind'] != 'corner']
+        except Exception as exc:  # noqa: BLE001
+            self.summary.setText(f'Узлы не построены: {exc}')
+            return 0
+        from ..io_raster import load_raster
+        arr = load_raster(self.path).array
+        gray = arr.mean(axis=2) if arr.ndim == 3 else arr
+        snapped = 0
+        for n in nodes:
+            ex, ey = node_directions(px, world, n['lonlat'])
+            p = snap_node(gray, n, ex, ey)
+            snapped += p is not None
+            x, y = p if p is not None else n['pixel']
+            self.add_point(x, y, round(n['lonlat'][0], 9), round(n['lonlat'][1], 9), check=p is None, solve=False)
+        s = self._solve(quiet=True)
+        self.summary.setText(self.summary.text() + (
+            f'\nДобавлено узлов сетки: {len(nodes)}; уточнено по линиям скана — {snapped}. Узлы с «?» поставлены по '
+            'прогнозу и в привязке не участвуют, пока вы их не проверите. Уточнённые узлы тоже проверьте: '
+            'уточнение может ошибиться на соседней линии (дорога, горизонталь); начните с точки с наибольшей '
+            'ошибкой «без точки».' if s is not None else ''))
+        return len(nodes)
 
     def delete_selected(self) -> None:
         rows = sorted({i.row() for i in self.table.selectedIndexes()}, reverse=True)
         for r in rows:
             self.table.removeRow(r)
-        for r in range(self.table.rowCount()):
-            self.table.item(r, 0).setText(str(r + 1))
+        self._renumber()
         self._markers()
         self._solve(quiet=True)
 
     def points(self) -> tuple[list, list, list[int]]:
         px, world, rows = [], [], []
         for r in range(self.table.rowCount()):
+            if self.table.item(r, 0) is not None and self.table.item(r, 0).data(Qt.ItemDataRole.UserRole):
+                continue                                   # узел по прогнозу, не проверен
             try:
                 vals = [float(self.table.item(r, c).text().replace(',', '.')) for c in (1, 2, 3, 4)]
             except (ValueError, AttributeError):
@@ -187,13 +283,14 @@ class GeoreferenceDialog(QDialog):
         return px, world, rows
 
     def _markers(self) -> None:
-        pts = []
+        pts, labels = [], []
         for r in range(self.table.rowCount()):
             try:
                 pts.append((float(self.table.item(r, 1).text()), float(self.table.item(r, 2).text())))
+                labels.append(self.table.item(r, 0).text())
             except (ValueError, AttributeError):
                 pass
-        self.view.set_markers(pts, [str(i + 1) for i in range(len(pts))])
+        self.view.set_markers(pts, labels)
 
     def _solve(self, quiet: bool = False) -> dict | None:
         if getattr(self, '_solving', False):
@@ -219,29 +316,37 @@ class GeoreferenceDialog(QDialog):
             self.summary.setText(f'Точек с координатами: {len(px)} — нужно не меньше 3.')
             return None
         try:
-            s = solve(px, world, self.crs.text().strip() or None)
+            s = solve(px, world, self.crs.text().strip() or None, self.model.currentData() or 'affine')
         except Exception as exc:  # noqa: BLE001
             self.summary.setText(f'Привязка не построена: {exc}')
             if not quiet:
                 QMessageBox.warning(self, 'Привязка', str(exc))
             return None
-        for i, r in enumerate(rows):
-            self.table.item(r, 5).setText(_num(s['residuals'][i][2], 4))
-            if s['loo']:
-                self.table.item(r, 6).setText(_num(s['loo'][i], 4))
         units = _units(self.crs.text())
+        m = s.get('metres')                    # координаты в градусах — ошибки показываются в метрах
+        res = m['residuals'] if m else [v[2] for v in s['residuals']]
+        loo = (m['loo'] if m else s['loo']) or None
+        eu, dg = ('м', 1) if m else (units, 4)
+        for i, r in enumerate(rows):
+            self.table.item(r, 5).setText(_num(res[i], dg))
+            if loo:
+                self.table.item(r, 6).setText(_num(loo[i], dg))
         sx, sy = s['pixel_size']
-        txt = (f'Точек: {s["points"]} · RMSE подгонки {_num(s["rmse"], 4)} {units} · размер пикселя '
+        from ..georeference import MODEL_NAMES
+        model_txt = MODEL_NAMES[s['model']]
+        if s.get('model_scores'):
+            model_txt += ' (ошибка без точки: ' + ', '.join(f'{MODEL_NAMES[k]} {_num(v, dg)}'
+                                                           for k, v in s['model_scores'].items()) + f' {eu})'
+        rmse = m['rmse'] if m else s['rmse']
+        txt = (f'Модель: {model_txt}\nТочек: {s["points"]} · RMSE подгонки {_num(rmse, dg)} {eu} · размер пикселя '
                f'{_num(sx, 6)} × {_num(sy, 6)} {units}')
         if s['loo_rmse'] is not None:
             w = worst_point(s)
-            txt += (f'\nОшибка на точках, не участвовавших в подгонке (без одной точки): RMSE {_num(s["loo_rmse"], 4)} '
-                    f'{units}; худшая — точка № {rows[w] + 1}.')
-            if s['points'] < 6:
-                txt += (' При малом числе точек каждая точка оценивается экстраполяцией по остальным, поэтому '
-                        'ошибка может быть завышена; для надёжной оценки поставьте 6–10 точек по всему листу.')
+            loo_rmse = m['loo_rmse'] if m else s['loo_rmse']
+            txt += (f'\nОшибка на точках, не участвовавших в подгонке (без одной точки): RMSE {_num(loo_rmse, dg)} '
+                    f'{eu}; худшая — точка № {rows[w] + 1}.')
         else:
-            txt += '\nДля оценки точности нужно не меньше 4 точек (при 3 точках RMSE = 0 ничего не говорит).'
+            txt += '\nДля оценки точности нужно больше точек, чем минимум модели (при минимуме невязки нулевые).'
         for wmsg in s.get('warnings', []):
             txt += '\n⚠ ' + wmsg
         self.summary.setText(txt)
@@ -250,7 +355,7 @@ class GeoreferenceDialog(QDialog):
         return s
 
     def save(self, out: str | None = None) -> Path | None:
-        from ..georeference import write_geotiff
+        from ..georeference import write_result
         s = self.solution or self._solve()
         if s is None or self.path is None:
             return None
@@ -260,7 +365,7 @@ class GeoreferenceDialog(QDialog):
         if not out:
             return None
         try:
-            p = write_geotiff(self.path, out, s['georef'])
+            p = write_result(self.path, out, s)
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, 'Привязка', f'GeoTIFF не записан: {exc}')
             return None
