@@ -1,0 +1,23 @@
+{
+ "Нет данных: назначьте слою роль «Эталон»": "No data: assign the “reference” role to a layer",
+ "Маска различий": "Difference mask",
+ "Сбросить вид": "Reset view",
+ "Снимок…": "Snapshot…",
+ "Сохранить текущий вид в PNG": "Save the current view as PNG",
+ "Плоский режим: нет данных высот": "Flat mode: no elevation data",
+ "Вертикальный масштаб": "Vertical scale",
+ "Наклон": "Tilt",
+ "DEM приведён к размеру карты; точность 3D не проверялась, масштаб высот условный.": "The DEM was resized to the map size; 3D accuracy has not been verified, and the height scale is arbitrary.",
+ "DEM не использован: {exc}": "DEM not used: {exc}",
+ "DEM не назначен: показана плоская карта (рельеф не выдумывается).": "No DEM assigned: a flat map is shown (no relief is invented).",
+ "Плоский режим: данные высот не пригодны (см. пояснение ниже)": "Flat mode: the elevation data is unusable (see the note below)",
+ "Нет данных для снимка: назначьте слою роль «Эталон»": "No data for a snapshot: assign the “reference” role to a layer",
+ "Снимок записан некорректно": "The snapshot was not written correctly",
+ "Снимок 3D сохранён: {p}": "3D snapshot saved: {p}",
+ "Нет данных для снимка: назначьте слою роль «Эталон».": "No data for a snapshot: assign the “reference” role to a layer.",
+ "Снимок 3D": "3D snapshot",
+ "Снимок не сохранён: {exc}": "Snapshot not saved: {exc}",
+ "Снимок сохранён: {out}": "Snapshot saved: {out}",
+ "Красный: различия пикселей (не подтверждённые изменения)": "Red: pixel differences (not confirmed changes)",
+ "Вращение: левая кнопка; перемещение: правая; масштаб: колесо; сброс: двойной щелчок": "Rotate: left button; pan: right; zoom: wheel; reset: double-click"
+}

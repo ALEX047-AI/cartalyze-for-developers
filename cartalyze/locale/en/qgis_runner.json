@@ -1,0 +1,7 @@
+{
+ "QGIS не найден: нет установки QGIS/OSGeo4W и qgis_process в PATH": "QGIS not found: no QGIS/OSGeo4W installation and no qgis_process on PATH",
+ "{cmd}: нет ответа проверки (код {code})": "{cmd}: no response to the probe (code {code})",
+ "QGIS найден, но окружение неработоспособно: ": "QGIS was found, but its environment does not work: ",
+ "QGIS недоступен": "QGIS is unavailable",
+ "Процесс QGIS завершился с ошибкой ({code}): {err}": "The QGIS process failed ({code}): {err}"
+}

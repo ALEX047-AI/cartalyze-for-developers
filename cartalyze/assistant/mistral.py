@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
+from ..i18n import tr
 from ..tasks import CancelToken
 from . import keystore
 
@@ -48,13 +49,13 @@ class MistralConfig:
         u = urlparse(self.base_url)
         local = u.hostname in ('localhost', '127.0.0.1', '::1')
         if u.scheme != 'https' and not (u.scheme == 'http' and local):
-            raise AssistantError('config', 'MISTRAL_BASE_URL должен использовать https')
+            raise AssistantError('config', tr('MISTRAL_BASE_URL должен использовать https'))
         if not u.hostname or u.username or u.password:
-            raise AssistantError('config', 'Некорректный MISTRAL_BASE_URL')
+            raise AssistantError('config', tr('Некорректный MISTRAL_BASE_URL'))
         if not 0 < self.timeout <= 600:
-            raise AssistantError('config', 'Тайм-аут должен быть от 0 до 600 секунд')
+            raise AssistantError('config', tr('Тайм-аут должен быть от 0 до 600 секунд'))
         if not self.model or len(self.model) > 120:
-            raise AssistantError('config', 'Некорректное имя модели')
+            raise AssistantError('config', tr('Некорректное имя модели'))
 
 
 Transport = Callable[[str, dict, dict, float], dict]
@@ -80,19 +81,19 @@ def _http_transport(url: str, headers: dict, payload: dict, timeout: float) -> d
     except urllib.error.HTTPError as exc:
         exc.close()
         if 300 <= exc.code < 400:
-            raise AssistantError('redirect', f'Сервер вернул перенаправление ({exc.code}); перенаправления '
-                                             'отключены, ключ не пересылается') from None
+            raise AssistantError('redirect', tr('Сервер вернул перенаправление ({code}); перенаправления отключены, ключ не пересылается',
+                                             code=exc.code)) from None
         raise AssistantError(_status_kind(exc.code), _status_text(exc.code)) from None
     except TimeoutError:
-        raise AssistantError('timeout', 'Превышено время ожидания ответа Mistral') from None
+        raise AssistantError('timeout', tr('Превышено время ожидания ответа Mistral')) from None
     except urllib.error.URLError as exc:
         if isinstance(exc.reason, TimeoutError):
-            raise AssistantError('timeout', 'Превышено время ожидания ответа Mistral') from None
-        raise AssistantError('network', 'Сеть недоступна: помощник работает только онлайн') from None
+            raise AssistantError('timeout', tr('Превышено время ожидания ответа Mistral')) from None
+        raise AssistantError('network', tr('Сеть недоступна: помощник работает только онлайн')) from None
     except (ValueError, UnicodeDecodeError, http.client.HTTPException):
-        raise AssistantError('server', 'Некорректный ответ сервера') from None
+        raise AssistantError('server', tr('Некорректный ответ сервера')) from None
     except OSError:
-        raise AssistantError('network', 'Соединение разорвано: помощник работает только онлайн') from None
+        raise AssistantError('network', tr('Соединение разорвано: помощник работает только онлайн')) from None
 
 
 def _status_kind(code: int) -> str:
@@ -100,12 +101,12 @@ def _status_kind(code: int) -> str:
 
 
 def _status_text(code: int) -> str:
-    return {401: 'Ключ API отклонён (401). Проверьте MISTRAL_API_KEY',
-            404: 'Модель или адрес API не найдены (404)',
-            402: 'Для API-ключа не подключён тариф/бюджет Mistral (402)',
-            403: 'Доступ запрещён (403) для этого ключа или модели',
-            429: 'Превышен лимит запросов (429). Повторите позже'}.get(
-        code, f'Ошибка сервера Mistral (HTTP {code})')
+    return {401: tr('Ключ API отклонён (401). Проверьте MISTRAL_API_KEY'),
+            404: tr('Модель или адрес API не найдены (404)'),
+            402: tr('Для API-ключа не подключён тариф/бюджет Mistral (402)'),
+            403: tr('Доступ запрещён (403) для этого ключа или модели'),
+            429: tr('Превышен лимит запросов (429). Повторите позже')}.get(
+        code, tr('Ошибка сервера Mistral (HTTP {code})', code=code))
 
 
 class MistralClient:
@@ -126,7 +127,7 @@ class MistralClient:
         if key:
             headers['Authorization'] = f'Bearer {key}'
         elif self._needs_key():
-            raise AssistantError('no_key', 'Ключ API не задан. Помощник отключён; остальные функции работают')
+            raise AssistantError('no_key', tr('Ключ API не задан. Помощник отключён; остальные функции работают'))
         return headers
 
     def _needs_key(self) -> bool:
@@ -154,7 +155,7 @@ class MistralClient:
         try:
             return out['choices'][0]['message']
         except (KeyError, IndexError, TypeError):
-            raise AssistantError('server', 'Ответ Mistral имеет неожиданный формат') from None
+            raise AssistantError('server', tr('Ответ Mistral имеет неожиданный формат')) from None
 
     def check_connection(self) -> dict:
         """Минимальная проверка: список моделей и наличие выбранной модели."""

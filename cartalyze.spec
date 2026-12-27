@@ -15,7 +15,7 @@ EXCLUDES = [
     'docx', 'pptx', 'lxml', 'PyInstaller',
 ]
 
-DATAS = [('docs/USER_GUIDE.md', 'docs'), ('THIRD_PARTY_NOTICES.md', '.')]
+DATAS = [('docs/USER_GUIDE.md', 'docs'), ('THIRD_PARTY_NOTICES.md', '.'), ('cartalyze/locale', 'cartalyze/locale')]
 if Path('docs/AI_ASSISTANT.md').is_file():
     DATAS.append(('docs/AI_ASSISTANT.md', 'docs'))
 # 2.0: вторая точка входа — консольная cartalyze-cli.exe (selftest, demo, analyze, batch, replay).

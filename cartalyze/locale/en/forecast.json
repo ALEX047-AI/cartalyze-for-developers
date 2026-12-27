@@ -1,0 +1,17 @@
+{
+ "Нераспознанная дата: {d!r}": "Unrecognized date: {d!r}",
+ "Горизонт прогноза должен быть ≥ 1": "The forecast horizon must be ≥ 1",
+ "Число дат и значений не совпадает": "The number of dates and values does not match",
+ "Ряд содержит нечисловые значения": "The series contains non-numeric values",
+ "Недостаточно эпох: {n} < {min_points}. Прогноз не строится, нужен ряд большей длины для проверки на будущем holdout": "Not enough epochs: {n} < {min_points}. No forecast is built; a longer series is needed to check it on a future holdout",
+ "Повторяющиеся даты: уточните даты эпох": "Duplicate dates: refine the epoch dates",
+ "Для обучения нужно ≥3 точек до holdout (n={n}, holdout={h})": "Training needs ≥3 points before the holdout (n={n}, holdout={h})",
+ "Нарушен хронологический порядок разбиения": "The chronological order of the split is violated",
+ "Экспериментальный режим: интервал — грубая оценка по ошибкам holdout": "Experimental mode: the interval is a rough estimate from holdout errors",
+ "Корреляция во времени не доказывает причинность": "Correlation over time does not prove causation",
+ "Ожидается результат forecast_series с непустым списком forecast": "Expected a forecast_series result with a non-empty forecast list",
+ "Точка прогноза должна содержать t, value, low, high": "A forecast point must contain t, value, low, high",
+ "Интервал прогноза некорректен: нужно low ≤ value ≤ high": "Invalid forecast interval: low ≤ value ≤ high is required",
+ "±1.96·σ ошибок holdout": "±1.96·σ of holdout errors",
+ "грубая оценка неопределённости при малых выборках": "a rough uncertainty estimate for small samples"
+}

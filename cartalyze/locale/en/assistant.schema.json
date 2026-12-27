@@ -1,0 +1,11 @@
+{
+ "{path}: ожидается {t}": "{path}: expected {t}",
+ "{path}: допустимые значения {values}": "{path}: allowed values {values}",
+ "{path}: меньше {limit}": "{path}: less than {limit}",
+ "{path}: больше {limit}": "{path}: greater than {limit}",
+ "{path}: NaN недопустим": "{path}: NaN is not allowed",
+ "{path}: слишком длинная строка": "{path}: the string is too long",
+ "{path}: недопустимый формат": "{path}: invalid format",
+ "{path}.{req}: обязательное поле": "{path}.{req}: required field",
+ "{path}: неизвестные поля {fields}": "{path}: unknown fields {fields}"
+}

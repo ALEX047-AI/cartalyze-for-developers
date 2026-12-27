@@ -21,6 +21,7 @@ import numpy as np
 from . import __version__
 from .analysis import AnalysisParams, AnalysisResult
 from .geo import GeoRef
+from .i18n import tr
 from .io_raster import RASTER_EXTENSIONS, RasterData, RasterError, load_raster, raster_info
 from .io_vector import FeatureSet, VectorError, load_geojson
 
@@ -72,14 +73,14 @@ def _migrate_1_to_2(data: dict) -> str:
     for raw in data.get('layers', []):
         if isinstance(raw, dict):
             raw.setdefault('date', '')
-    return 'добавлены даты слоёв (пусто), эпохи A/B (не выбраны) и раздел extra'
+    return tr('добавлены даты слоёв (пусто), эпохи A/B (не выбраны) и раздел extra')
 
 
 def _migrate_2_to_3(data: dict) -> str:
     for raw in data.get('layers', []):
         if isinstance(raw, dict):
             raw.setdefault('group', '')
-    return 'добавлено поле group слоёв (пусто — без группы)'
+    return tr('добавлено поле group слоёв (пусто — без группы)')
 
 
 # Явные шаги миграции формата: (из версии, в версию, функция). Шаги аддитивны и не теряют данных.
@@ -110,7 +111,7 @@ def layer_kind_for(path: Path) -> str:
         return 'raster'
     if ext in VECTOR_EXTENSIONS:
         return 'vector'
-    raise ProjectError(f'Неподдерживаемый формат файла: {ext or "(без расширения)"}')
+    raise ProjectError(tr('Неподдерживаемый формат файла: {ext}', ext=ext or tr('(без расширения)')))
 
 
 @dataclass
@@ -144,8 +145,8 @@ class RunRecord:
 
 
 class Project:
-    def __init__(self, name: str = 'Новый проект') -> None:
-        self.name = name
+    def __init__(self, name: str | None = None) -> None:
+        self.name = tr('Новый проект') if name is None else name
         self.path: Path | None = None
         self.layers: list[Layer] = []
         self.registration: dict = {'source': [], 'target': [], 'validation_source': [],
@@ -174,7 +175,7 @@ class Project:
         for item in self.layers:
             if item.id == layer_id:
                 return item
-        raise ProjectError(f'Слой не найден: {layer_id}')
+        raise ProjectError(tr('Слой не найден: {layer_id}', layer_id=layer_id))
 
     def layer_by_role(self, role: str) -> Layer | None:
         return next((layer for layer in self.layers if layer.role == role), None)
@@ -182,15 +183,15 @@ class Project:
     def add_layer(self, path: str | Path, name: str | None = None, role: str = 'other') -> Layer:
         p = Path(path).expanduser().resolve()
         if not p.is_file():
-            raise ProjectError(f'Файл не найден: {p.name}')
+            raise ProjectError(tr('Файл не найден: {name}', name=p.name))
         if role not in ROLES:
-            raise ProjectError(f'Роль слоя: {ROLES}')
+            raise ProjectError(tr('Роль слоя: {roles}', roles=ROLES))
         kind = layer_kind_for(p)
         if kind == 'raster':
             try:
                 info = raster_info(p)
             except Exception as exc:
-                raise ProjectError(f'Файл повреждён или не является растром: {p.name}') from exc
+                raise ProjectError(tr('Файл повреждён или не является растром: {name}', name=p.name)) from exc
             data_info = {'width': info['width'], 'height': info['height'], 'bands': info['bands']}
         else:
             try:
@@ -231,14 +232,14 @@ class Project:
 
     def set_opacity(self, layer_id: str, opacity: float) -> None:
         if not 0.0 <= opacity <= 1.0:
-            raise ProjectError('Прозрачность должна быть в диапазоне 0..1')
+            raise ProjectError(tr('Прозрачность должна быть в диапазоне 0..1'))
         self.layer(layer_id).opacity = float(opacity)
         self.dirty = True
 
     def rename_layer(self, layer_id: str, name: str) -> None:
         name = str(name).strip()
         if not name or len(name) > 120:
-            raise ProjectError('Имя слоя: от 1 до 120 символов')
+            raise ProjectError(tr('Имя слоя: от 1 до 120 символов'))
         self.layer(layer_id).name = name
         self.dirty = True
 
@@ -246,7 +247,7 @@ class Project:
         """Группа слоя (до 80 символов); пустая строка — без группы."""
         group = str(group).strip()
         if len(group) > 80:
-            raise ProjectError('Имя группы: не более 80 символов')
+            raise ProjectError(tr('Имя группы: не более 80 символов'))
         self.layer(layer_id).group = group
         self.dirty = True
 
@@ -254,7 +255,7 @@ class Project:
         """Дата источника (ГГГГ[-ММ[-ДД]]); пустая строка снимает дату."""
         date = str(date).strip()
         if date and parse_date(date) is None:
-            raise ProjectError('Дата: ГГГГ, ГГГГ-ММ или ГГГГ-ММ-ДД')
+            raise ProjectError(tr('Дата: ГГГГ, ГГГГ-ММ или ГГГГ-ММ-ДД'))
         self.layer(layer_id).date = date
         self.dirty = True
 
@@ -277,7 +278,7 @@ class Project:
 
     def set_role(self, layer_id: str, role: str) -> None:
         if role not in ROLES:
-            raise ProjectError(f'Роль слоя: {ROLES}')
+            raise ProjectError(tr('Роль слоя: {roles}', roles=ROLES))
         layer = self.layer(layer_id)
         if role != 'other':
             for other in self.layers:
@@ -292,9 +293,9 @@ class Project:
         layer = self.layer(layer_id)
         p = Path(new_path).expanduser().resolve()
         if not p.is_file():
-            raise ProjectError(f'Файл не найден: {p.name}')
+            raise ProjectError(tr('Файл не найден: {name}', name=p.name))
         if layer_kind_for(p) != layer.kind:
-            raise ProjectError('Тип файла не совпадает с типом слоя')
+            raise ProjectError(tr('Тип файла не совпадает с типом слоя'))
         layer.path = str(p)
         layer.sha256 = _sha256(p)
         layer.size = p.stat().st_size
@@ -313,7 +314,8 @@ class Project:
     def get_data(self, layer_id: str):
         layer = self.layer(layer_id)
         if not layer.exists():
-            raise ProjectError(f'Файл слоя «{layer.name}» отсутствует: {Path(layer.path).name}')
+            raise ProjectError(tr('Файл слоя «{name}» отсутствует: {file}',
+                                  name=layer.name, file=Path(layer.path).name))
         if layer_id not in self._cache:
             try:
                 self._cache[layer_id] = (load_raster(layer.path) if layer.kind == 'raster'
@@ -337,10 +339,10 @@ class Project:
         self.dirty = True
 
     def set_points(self, source, target, validation_source=(), validation_target=()) -> None:
-        for name, a, b in (('основные', source, target),
-                           ('контрольные', validation_source, validation_target)):
+        for name, a, b in ((tr('основные'), source, target),
+                           (tr('контрольные'), validation_source, validation_target)):
             if len(a) != len(b):
-                raise ProjectError(f'Число {name} точек на картах не совпадает')
+                raise ProjectError(tr('Число {name} точек на картах не совпадает', name=name))
         self.registration = {'source': [list(map(float, p)) for p in source],
                              'target': [list(map(float, p)) for p in target],
                              'validation_source': [list(map(float, p)) for p in validation_source],
@@ -378,7 +380,7 @@ class Project:
     def save(self, path: str | Path | None = None, consolidate: bool = False) -> Path:
         target = Path(path) if path else self.path
         if target is None:
-            raise ProjectError('Не указан файл проекта')
+            raise ProjectError(tr('Не указан файл проекта'))
         target = target.expanduser().resolve()
         if target.suffix.lower() != PROJECT_SUFFIX:
             target = target.with_suffix(PROJECT_SUFFIX)
@@ -389,7 +391,7 @@ class Project:
             for layer in self.layers:
                 src = Path(layer.path)
                 if not src.is_file():
-                    raise ProjectError(f'Нельзя собрать проект: файл «{layer.name}» отсутствует')
+                    raise ProjectError(tr('Нельзя собрать проект: файл «{name}» отсутствует', name=layer.name))
                 dst = data_dir / src.name
                 if dst.resolve() != src.resolve():
                     shutil.copy2(src, dst)
@@ -412,21 +414,21 @@ class Project:
     def load(cls, path: str | Path) -> Project:
         p = Path(path).expanduser().resolve()
         if not p.is_file():
-            raise ProjectError(f'Файл проекта не найден: {p.name}')
+            raise ProjectError(tr('Файл проекта не найден: {name}', name=p.name))
         if p.stat().st_size > MAX_PROJECT_BYTES:
-            raise ProjectError('Файл проекта слишком велик для проекта Cartalyze')
+            raise ProjectError(tr('Файл проекта слишком велик для проекта Cartalyze'))
         try:
             data = json.loads(p.read_text(encoding='utf-8'))
         except (OSError, ValueError) as exc:
-            raise ProjectError(f'Файл проекта повреждён: {exc}') from exc
+            raise ProjectError(tr('Файл проекта повреждён: {exc}', exc=exc)) from exc
         if not isinstance(data, dict) or data.get('format') != PROJECT_FORMAT:
-            raise ProjectError('Файл не является проектом Cartalyze')
+            raise ProjectError(tr('Файл не является проектом Cartalyze'))
         try:
             version = int(data.get('version', 1))
         except (TypeError, ValueError) as exc:
-            raise ProjectError('Структура проекта некорректна: версия формата') from exc
+            raise ProjectError(tr('Структура проекта некорректна: версия формата')) from exc
         if version > PROJECT_VERSION:
-            raise ProjectError('Проект создан более новой версией Cartalyze')
+            raise ProjectError(tr('Проект создан более новой версией Cartalyze'))
         data, migrations = migrate_data(data)
         try:
             proj = cls(str(data['name']))
@@ -451,7 +453,7 @@ class Project:
             extra = data.get('extra', {})
             proj.extra = extra if isinstance(extra, dict) else {}
         except (KeyError, TypeError, ValueError) as exc:
-            raise ProjectError(f'Структура проекта некорректна: {exc}') from exc
+            raise ProjectError(tr('Структура проекта некорректна: {exc}', exc=exc)) from exc
         proj.loaded_version = version
         proj.applied_migrations = migrations
         proj.dirty = False
@@ -461,12 +463,12 @@ class Project:
     def add_annotation(self, kind: str, rect, text: str = '') -> dict:
         """kind: 'roi' (x, y, w, h) или 'note' (x, y, 0, 0); координаты — пиксели эталона."""
         if kind not in ('roi', 'note'):
-            raise ProjectError("Тип аннотации: 'roi' или 'note'")
+            raise ProjectError(tr("Тип аннотации: 'roi' или 'note'"))
         r = [float(v) for v in rect]
         if len(r) != 4 or not all(np.isfinite(r)):
-            raise ProjectError('Некорректные координаты области')
+            raise ProjectError(tr('Некорректные координаты области'))
         if kind == 'roi' and (r[2] <= 0 or r[3] <= 0):
-            raise ProjectError('Область интереса должна иметь ненулевой размер')
+            raise ProjectError(tr('Область интереса должна иметь ненулевой размер'))
         ann = {'id': max((a['id'] for a in self.annotations), default=0) + 1, 'kind': kind,
                'rect': r, 'text': str(text)[:200]}
         self.annotations.append(ann)
@@ -477,7 +479,7 @@ class Project:
         before = len(self.annotations)
         self.annotations = [a for a in self.annotations if a['id'] != ann_id]
         if len(self.annotations) == before:
-            raise ProjectError(f'Аннотация не найдена: {ann_id}')
+            raise ProjectError(tr('Аннотация не найдена: {ann_id}', ann_id=ann_id))
         self.dirty = True
 
     def roi_statistics(self, result: AnalysisResult | None = None) -> list[dict]:
@@ -504,7 +506,7 @@ class Project:
     # ---- результаты -------------------------------------------------
     def results_dir(self) -> Path:
         if self.path is None:
-            raise ProjectError('Сначала сохраните проект')
+            raise ProjectError(tr('Сначала сохраните проект'))
         return self.path.with_name(self.path.stem + '_results')
 
     def _write_result(self, rec: RunRecord, result: AnalysisResult) -> None:
@@ -588,7 +590,7 @@ class Project:
         """Восстановить сохранённый результат вместе с параметрами запуска."""
         rec = next((r for r in self.runs if r.id == run_id), None)
         if rec is None:
-            raise ProjectError(f'Запуск не найден: {run_id}')
+            raise ProjectError(tr('Запуск не найден: {run_id}', run_id=run_id))
         if run_id in self._pending:
             return self._pending[run_id]
         folder = self.results_dir() / rec.directory
@@ -596,7 +598,7 @@ class Project:
             arrays = np.load(folder / 'result.npz')
             meta = json.loads((folder / 'meta.json').read_text(encoding='utf-8'))
         except (OSError, ValueError, KeyError) as exc:
-            raise ProjectError(f'Результат запуска повреждён или отсутствует: {exc}') from exc
+            raise ProjectError(tr('Результат запуска повреждён или отсутствует: {exc}', exc=exc)) from exc
         geo = self.georef_of(rec.reference_layer) if rec.reference_layer and \
             self.layer(rec.reference_layer).exists() else None
         res = AnalysisResult(AnalysisParams.from_dict(rec.params), arrays['matrix'],

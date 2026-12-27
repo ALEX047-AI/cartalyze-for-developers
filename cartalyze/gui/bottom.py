@@ -23,11 +23,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import N_, decimal_sep, tr
 from ..project import Project, parse_date
 from .theme import PALETTES
 
 LEVEL_KEYS = {'ok': 'ok', 'warn': 'warn', 'err': 'err', 'info': 'blue'}
-LEVEL_TITLES = {'ok': 'успех', 'warn': 'предупр.', 'err': 'ошибка', 'info': 'инфо'}
+LEVEL_TITLES = {'ok': N_('успех'), 'warn': N_('предупр.'), 'err': N_('ошибка'), 'info': N_('инфо')}
+
+
+def _grouped(value: float) -> str:
+    """Целое с разделителем разрядов: по-русски пробел, по-английски запятая."""
+    s = f'{value:,.0f}'
+    return s.replace(',', ' ') if decimal_sep() == ',' else s
 
 
 def _kv_grid(rows: list[str]) -> tuple[QGridLayout, dict[str, QLabel]]:
@@ -36,7 +43,7 @@ def _kv_grid(rows: list[str]) -> tuple[QGridLayout, dict[str, QLabel]]:
     grid.setVerticalSpacing(1)
     values = {}
     for i, key in enumerate(rows):
-        k = QLabel(key)
+        k = QLabel(tr(key))
         k.setObjectName('kv')
         v = QLabel('—')
         v.setObjectName('mono')
@@ -49,8 +56,8 @@ def _kv_grid(rows: list[str]) -> tuple[QGridLayout, dict[str, QLabel]]:
 
 
 class ResultsTab(QWidget):
-    REG = ['Алгоритм', 'Совпадений / достоверных', 'RMSE подгонки', 'RMSE независимый', 'Время', 'Память Python (пик)']
-    CMP = ['Метод', 'Порог', 'Нормализация', 'Различия', 'Площадь различий', 'Перекрытие', 'Областей', 'Движок']
+    REG = [N_('Алгоритм'), N_('Совпадений / достоверных'), N_('RMSE подгонки'), N_('RMSE независимый'), N_('Время'), N_('Память Python (пик)')]
+    CMP = [N_('Метод'), N_('Порог'), N_('Нормализация'), N_('Различия'), N_('Площадь различий'), N_('Перекрытие'), N_('Областей'), N_('Движок')]
 
     def __init__(self) -> None:
         super().__init__()
@@ -58,7 +65,7 @@ class ResultsTab(QWidget):
         lay.setContentsMargins(8, 4, 8, 4)
         lay.setSpacing(18)
         self.titles = {}
-        for title, rows, attr in (('Регистрация', self.REG, 'reg'), ('Различия пикселей', self.CMP, 'cmp')):
+        for title, rows, attr in ((tr('Регистрация'), self.REG, 'reg'), (tr('Различия пикселей'), self.CMP, 'cmp')):
             col = QVBoxLayout()
             head = QLabel(title.upper())
             head.setObjectName('kv')
@@ -70,7 +77,7 @@ class ResultsTab(QWidget):
             col.addStretch(1)
             lay.addLayout(col, 1)
         note = QVBoxLayout()
-        h = QLabel('ИНТЕРПРЕТАЦИЯ')
+        h = QLabel(tr('ИНТЕРПРЕТАЦИЯ'))
         h.setObjectName('kv')
         self.note = QLabel('')
         self.note.setWordWrap(True)
@@ -84,31 +91,31 @@ class ResultsTab(QWidget):
     def clear(self) -> None:
         for v in (*self.reg.values(), *self.cmp.values()):
             v.setText('—')
-        self.note.setText('Результата пока нет: выполните анализ. Маска различий показывает различия пикселей, '
-                          'а не подтверждённые изменения местности.')
+        self.note.setText(tr('Результата пока нет: выполните анализ. Маска различий показывает различия пикселей, '
+                          'а не подтверждённые изменения местности.'))
 
     def show_result(self, r) -> None:
         st, meta, p = r.statistics, r.metadata, r.params
-        self.reg['Алгоритм'].setText({'manual': 'ручная, контрольные точки'}.get(p.registration, p.registration.upper()))
+        self.reg[N_('Алгоритм')].setText({'manual': tr('ручная, контрольные точки')}.get(p.registration, p.registration.upper()))
         m, inl = meta.get('auto_matches'), meta.get('auto_inliers')
-        self.reg['Совпадений / достоверных'].setText('—' if m is None else f'{m} / {inl}')
-        self.reg['RMSE подгонки'].setText(f'{r.fit_rmse_px:.3f} пикс.')
-        self.reg['RMSE независимый'].setText('не задан' if r.validation_rmse_px is None
-                                             else f'{r.validation_rmse_px:.3f} пикс.')
-        self.reg['Время'].setText(f'{st["wall_seconds"]:.2f} с')
-        self.reg['Память Python (пик)'].setText(f'{st["python_peak_allocated_bytes"] / 2**20:.0f} МиБ')
+        self.reg[N_('Совпадений / достоверных')].setText('—' if m is None else f'{m} / {inl}')
+        self.reg[N_('RMSE подгонки')].setText(tr('{v:.3f} пикс.', v=r.fit_rmse_px))
+        self.reg[N_('RMSE независимый')].setText(tr('не задан') if r.validation_rmse_px is None
+                                             else tr('{v:.3f} пикс.', v=r.validation_rmse_px))
+        self.reg[N_('Время')].setText(tr('{v:.2f} с', v=st['wall_seconds']))
+        self.reg[N_('Память Python (пик)')].setText(tr('{v:.0f} МиБ', v=st['python_peak_allocated_bytes'] / 2**20))
         frac = st.get('changed_fraction_of_overlap')
-        self.cmp['Метод'].setText(p.method)
-        self.cmp['Порог'].setText(f'{p.threshold:g}')
-        self.cmp['Нормализация'].setText(p.photometric)
-        self.cmp['Различия'].setText('—' if frac is None else f'{st["changed_pixels"]} пикс. ({frac * 100:.2f} %)')
+        self.cmp[N_('Метод')].setText(p.method)
+        self.cmp[N_('Порог')].setText(f'{p.threshold:g}')
+        self.cmp[N_('Нормализация')].setText(p.photometric)
+        self.cmp[N_('Различия')].setText('—' if frac is None else tr('{n} пикс. ({share:.2f} %)', n=st['changed_pixels'], share=frac * 100))
         area = st.get('changed_area_m2')
-        self.cmp['Площадь различий'].setText(f'{area:,.0f} м²'.replace(',', ' ') if area is not None else 'нет геопривязки')
+        self.cmp[N_('Площадь различий')].setText(tr('{area} м²', area=_grouped(area)) if area is not None else tr('нет геопривязки'))
         total = r.overlap.size
-        self.cmp['Перекрытие'].setText(f'{st["overlap_pixels"] / total * 100:.1f} % кадра')
-        self.cmp['Областей'].setText(str(st['regions']))
-        self.cmp['Движок'].setText({'native': 'Native', 'qgis': 'QGIS/GDAL'}.get(meta.get('engine'), str(meta.get('engine'))))
-        lines = ['Маска показывает различия пикселей, а не подтверждённые изменения местности.']
+        self.cmp[N_('Перекрытие')].setText(tr('{share:.1f} % кадра', share=st['overlap_pixels'] / total * 100))
+        self.cmp[N_('Областей')].setText(str(st['regions']))
+        self.cmp[N_('Движок')].setText({'native': 'Native', 'qgis': 'QGIS/GDAL'}.get(meta.get('engine'), str(meta.get('engine'))))
+        lines = [tr('Маска показывает различия пикселей, а не подтверждённые изменения местности.')]
         lines += list(r.warnings)
         self.note.setText('\n'.join(lines))
 
@@ -120,7 +127,7 @@ class MessagesTab(QListWidget):
         self.theme = 'dark'
 
     def add(self, level: str, text: str) -> None:
-        item = QListWidgetItem(f'{time.strftime("%H:%M:%S")}  [{LEVEL_TITLES.get(level, level)}]  {text}')
+        item = QListWidgetItem(f'{time.strftime("%H:%M:%S")}  [{tr(LEVEL_TITLES.get(level, level))}]  {text}')
         item.setForeground(QColor(PALETTES[self.theme][LEVEL_KEYS.get(level, 'blue')]))
         self.addItem(item)
         if self.count() > 500:
@@ -128,7 +135,7 @@ class MessagesTab(QListWidget):
         self.scrollToBottom()
 
 
-STATUS_TITLES = {'running': 'выполняется', 'succeeded': 'готово', 'failed': 'ошибка', 'cancelled': 'отменено'}
+STATUS_TITLES = {'running': N_('выполняется'), 'succeeded': N_('готово'), 'failed': N_('ошибка'), 'cancelled': N_('отменено')}
 
 
 class TasksTab(QTableWidget):
@@ -142,7 +149,7 @@ class TasksTab(QTableWidget):
 
     def __init__(self) -> None:
         super().__init__(0, 4)
-        self.setHorizontalHeaderLabels(['Задача', 'Ход', 'Состояние', 'Время'])
+        self.setHorizontalHeaderLabels([tr('Задача'), tr('Ход'), tr('Состояние'), tr('Время')])
         self.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
         self.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
@@ -160,7 +167,7 @@ class TasksTab(QTableWidget):
         self.job_event.connect(self._on_job)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._context_menu)
-        self.setToolTip('Правый щелчок по выполняющейся задаче — «Отменить задачу»')
+        self.setToolTip(tr('Правый щелчок по выполняющейся задаче — «Отменить задачу»'))
         self.attach()
 
     def job_id(self, row: int) -> str | None:
@@ -171,7 +178,7 @@ class TasksTab(QTableWidget):
 
     def can_cancel(self, row: int) -> bool:
         item = self.item(row, 2) if 0 <= row < self.rowCount() else None
-        return item is not None and item.text() == 'выполняется' and (
+        return item is not None and item.data(Qt.ItemDataRole.UserRole) == 'running' and (
             row in self._handles or self.job_id(row) is not None)
 
     def cancel_row(self, row: int) -> bool:
@@ -192,7 +199,7 @@ class TasksTab(QTableWidget):
         from PySide6.QtWidgets import QMenu
         row = self.rowAt(pos.y())
         m = QMenu(self)
-        act = m.addAction('Отменить задачу', lambda: self.cancel_row(row))
+        act = m.addAction(tr('Отменить задачу'), lambda: self.cancel_row(row))
         act.setEnabled(self.can_cancel(row))
         m.popup(self.viewport().mapToGlobal(pos))
 
@@ -249,7 +256,8 @@ class TasksTab(QTableWidget):
         self._set_progress(row, float(job.get('progress') or 0.0))
         status = STATUS_TITLES.get(str(job.get('status')), str(job.get('status') or ''))
         msg = str(job.get('message') or '')
-        self.item(row, 2).setText(status)
+        self.item(row, 2).setText(tr(status))
+        self.item(row, 2).setData(Qt.ItemDataRole.UserRole, str(job.get('status')))
         self.item(row, 2).setToolTip(msg)
         if job.get('status') != 'running':
             self._finish_time(row)
@@ -264,7 +272,9 @@ class TasksTab(QTableWidget):
         bar.setRange(0, 100)
         bar.setTextVisible(False)
         self.setCellWidget(row, 1, bar)
-        self.setItem(row, 2, QTableWidgetItem('выполняется'))
+        state = QTableWidgetItem(tr(STATUS_TITLES['running']))
+        state.setData(Qt.ItemDataRole.UserRole, 'running')
+        self.setItem(row, 2, state)
         self.setItem(row, 3, QTableWidgetItem(''))
         self._started[row] = _t.time()
         self.empty = False
@@ -279,7 +289,7 @@ class TasksTab(QTableWidget):
         import time as _t
         t0 = self._started.get(row)
         if t0 is not None and self.item(row, 3) is not None:
-            self.item(row, 3).setText(f'{_t.time() - t0:.1f} с')
+            self.item(row, 3).setText(tr('{v:.1f} с', v=_t.time() - t0))
 
     def start(self, label: str, kind: str = 'analysis', cancel_token=None) -> int:
         row = self._new_row(label)
@@ -311,16 +321,19 @@ class TasksTab(QTableWidget):
 
     def finish(self, row: int, status: str) -> None:
         if 0 <= row < self.rowCount():
-            if status == 'готово':
+            # окно передаёт состояние по-русски или уже переведённым — сравниваем по коду состояния
+            code = next((c for c, t in STATUS_TITLES.items() if status in (c, t, tr(t))), 'failed')
+            text = tr(STATUS_TITLES[code])
+            if code == 'succeeded':
                 self.cellWidget(row, 1).setValue(100)
             h = self._handles.pop(row, None)
             if h is not None:
-                code = {'готово': 'succeeded', 'отменено': 'cancelled'}.get(status, 'failed')
                 try:
-                    h.finish(ok=code == 'succeeded', message=status, status=code)
+                    h.finish(ok=code == 'succeeded', message=text, status=code)
                 except Exception:  # noqa: BLE001
                     pass
-            self.item(row, 2).setText(status)
+            self.item(row, 2).setText(text)
+            self.item(row, 2).setData(Qt.ItemDataRole.UserRole, code)
             self._finish_time(row)
 
 
@@ -346,7 +359,7 @@ class TimelineBar(QWidget):
         if not self.entries:
             p.setPen(QColor(pal['mute']))
             p.drawText(QRectF(0, 0, self.width(), h), Qt.AlignmentFlag.AlignCenter,
-                       'Нет датированных слоёв: укажите даты источников в таблице справа')
+                       tr('Нет датированных слоёв: укажите даты источников в таблице справа'))
             return
         p.setPen(QPen(QColor(pal['line2']), 2))
         p.drawLine(20, y, 20 + w, y)
@@ -360,7 +373,7 @@ class TimelineBar(QWidget):
             p.drawEllipse(QRectF(x - 5, y - 5, 10, 10))
             p.setPen(QColor(pal['text'] if ep else pal['dim']))
             top = i % 2 == 0
-            tag = f'{label}' + (f' · эпоха {ep.upper()}' if ep else '')
+            tag = f'{label}' + (tr(' · эпоха {epoch}', epoch=ep.upper()) if ep else '')
             p.drawText(QRectF(x - 70, 2 if top else y + 8, 140, y - 10), Qt.AlignmentFlag.AlignCenter
                        | (Qt.AlignmentFlag.AlignBottom if top else Qt.AlignmentFlag.AlignTop), tag)
 
@@ -373,7 +386,7 @@ class TimelineTab(QWidget):
         self.project = project
         self.bar = TimelineBar()
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(['Слой', 'Дата источника', 'Эпоха'])
+        self.table.setHorizontalHeaderLabels([tr('Слой'), tr('Дата источника'), tr('Эпоха')])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
@@ -386,14 +399,14 @@ class TimelineTab(QWidget):
         for c in (self.a, self.b):
             c.setMinimumWidth(150)
             c.activated.connect(self._epochs_chosen)
-        self.hint = QLabel('Дата: ГГГГ, ГГГГ-ММ или ГГГГ-ММ-ДД. Эпохи привязаны к слоям проекта и сохраняются в проекте.')
+        self.hint = QLabel(tr('Дата: ГГГГ, ГГГГ-ММ или ГГГГ-ММ-ДД. Эпохи привязаны к слоям проекта и сохраняются в проекте.'))
         self.hint.setObjectName('muted')
         self._guard = False
         right = QVBoxLayout()
         row = QHBoxLayout()
-        row.addWidget(QLabel('Эпоха A'))
+        row.addWidget(QLabel(tr('Эпоха A')))
         row.addWidget(self.a)
-        row.addWidget(QLabel('Эпоха B'))
+        row.addWidget(QLabel(tr('Эпоха B')))
         row.addWidget(self.b)
         row.addStretch(1)
         right.addLayout(row)
@@ -416,13 +429,13 @@ class TimelineTab(QWidget):
         self.table.setRowCount(len(rasters))
         for i, layer in enumerate(rasters):
             ep = 'A' if proj.epochs.get('a') == layer.id else 'B' if proj.epochs.get('b') == layer.id else ''
-            for j, text in enumerate((layer.name, layer.date or 'не указана', ep)):
+            for j, text in enumerate((layer.name, layer.date or tr('не указана'), ep)):
                 it = QTableWidgetItem(text)
                 it.setData(Qt.ItemDataRole.UserRole, layer.id)
                 self.table.setItem(i, j, it)
         for combo, key in ((self.a, 'a'), (self.b, 'b')):
             combo.clear()
-            combo.addItem('— не выбрана —', None)
+            combo.addItem(tr('— не выбрана —'), None)
             for layer in rasters:
                 combo.addItem(layer.name + (f' ({layer.date})' if layer.date else ''), layer.id)
             combo.setCurrentIndex(max(0, combo.findData(proj.epochs.get(key))))
@@ -436,11 +449,11 @@ class TimelineTab(QWidget):
         years = proj.epoch_interval_years()
         a, b = proj.epochs.get('a'), proj.epochs.get('b')
         if years is not None:
-            self.interval.setText(f'Интервал между эпохами A и B: {years:.1f} лет')
+            self.interval.setText(tr('Интервал между эпохами A и B: {years:.1f} лет', years=years))
         elif a and b:
-            self.interval.setText('Интервал не определён: у одной из эпох не указана дата')
+            self.interval.setText(tr('Интервал не определён: у одной из эпох не указана дата'))
         else:
-            self.interval.setText('Выберите эпохи A и B (слои проекта), чтобы увидеть интервал')
+            self.interval.setText(tr('Выберите эпохи A и B (слои проекта), чтобы увидеть интервал'))
         self._guard = False
 
     def _epochs_chosen(self, _i=0) -> None:
@@ -457,14 +470,14 @@ class TimelineTab(QWidget):
         from PySide6.QtWidgets import QInputDialog, QMessageBox
         lid = item.data(Qt.ItemDataRole.UserRole)
         cur = self.project.layer(lid).date
-        text, ok = QInputDialog.getText(self, 'Дата источника', 'ГГГГ, ГГГГ-ММ или ГГГГ-ММ-ДД (пусто — снять):',
+        text, ok = QInputDialog.getText(self, tr('Дата источника'), tr('ГГГГ, ГГГГ-ММ или ГГГГ-ММ-ДД (пусто — снять):'),
                                         QLineEdit.EchoMode.Normal, cur)
         if not ok:
             return
         try:
             self.project.set_date(lid, text)
         except ValueError as exc:
-            QMessageBox.warning(self, 'Дата источника', str(exc))
+            QMessageBox.warning(self, tr('Дата источника'), str(exc))
             return
         self.refresh()
         self.changed.emit()
@@ -473,20 +486,20 @@ class TimelineTab(QWidget):
 class ObjectsTab(QWidget):
     export_requested = Signal()
 
-    HEAD = ['№', 'Пикс.', 'Площадь, м²', 'Центр x, y', 'Компактность', 'Вытянутость', 'Ближайший', 'ROI']
+    HEAD = [N_('№'), N_('Пикс.'), N_('Площадь, м²'), N_('Центр x, y'), N_('Компактность'), N_('Вытянутость'), N_('Ближайший'), 'ROI']
 
     def __init__(self) -> None:
         super().__init__()
         from PySide6.QtWidgets import QPushButton
         self.table = QTableWidget(0, len(self.HEAD))
-        self.table.setHorizontalHeaderLabels(self.HEAD)
+        self.table.setHorizontalHeaderLabels([tr(h) for h in self.HEAD])
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.info = QLabel('')
         self.info.setObjectName('muted')
         self.info.setWordWrap(True)
-        self.export = QPushButton('Экспорт CSV…')
+        self.export = QPushButton(tr('Экспорт CSV…'))
         self.export.clicked.connect(self.export_requested)
         self.export.setEnabled(False)
         side = QVBoxLayout()
@@ -502,19 +515,22 @@ class ObjectsTab(QWidget):
     def set_objects(self, items: list[dict], has_result: bool, has_geo: bool) -> None:
         self.table.setRowCount(len(items))
         for r, o in enumerate(items):
-            cells = [o['id'], o['pixels'], '—' if o['area_m2'] is None else f'{o["area_m2"]:,.0f}'.replace(',', ' '),
+            cells = [o['id'], o['pixels'], '—' if o['area_m2'] is None else _grouped(o['area_m2']),
                      f'{o["centroid"][0]:.0f}, {o["centroid"][1]:.0f}',
                      '—' if o['compactness'] is None else f'{o["compactness"]:.2f}', f'{o["elongation"]:.2f}',
-                     '—' if o['nearest_neighbour'] is None else f'{o["nearest_neighbour"]:.1f} {o["nearest_unit"]}',
+                     '—' if o['nearest_neighbour'] is None else f'{o["nearest_neighbour"]:.1f} {tr(o["nearest_unit"])}',
                      ','.join(map(str, o['roi_ids'])) or '—']
             for c, v in enumerate(cells):
                 self.table.setItem(r, c, QTableWidgetItem(str(v)))
         self.export.setEnabled(bool(items))
         if not has_result:
-            self.info.setText('Областей пока нет: выполните анализ.')
+            self.info.setText(tr('Областей пока нет: выполните анализ.'))
         else:
-            self.info.setText(f'Связных областей маски: {len(items)}. Это геометрия маски, а не распознанные здания или '
-                              'дороги. ' + ('' if has_geo else 'Нет геопривязки: площади в м² не вычисляются.'))
+            text = tr('Связных областей маски: {n}. Это геометрия маски, а не распознанные здания или дороги.',
+                      n=len(items))
+            if not has_geo:
+                text += ' ' + tr('Нет геопривязки: площади в м² не вычисляются.')
+            self.info.setText(text)
 
 
 class BottomPanel(QTabWidget):
@@ -529,8 +545,8 @@ class BottomPanel(QTabWidget):
         self.tasks = TasksTab()
         self.timeline = TimelineTab(project)
         self.objects = ObjectsTab()
-        for w, title in ((self.messages, 'Сообщения'), (self.tasks, 'Задачи'), (self.results, 'Результаты'),
-                         (self.objects, 'Области различий'), (self.timeline, 'Временная шкала')):
+        for w, title in ((self.messages, tr('Сообщения')), (self.tasks, tr('Задачи')), (self.results, tr('Результаты')),
+                         (self.objects, tr('Области различий')), (self.timeline, tr('Временная шкала'))):
             self.addTab(w, title)
         from PySide6.QtWidgets import QSizePolicy
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)   # высота задаётся панелью, не вкладкой

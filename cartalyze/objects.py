@@ -12,6 +12,7 @@ import cv2
 import numpy as np
 
 from .geo import GeoRef, distance_m, pixel_area_m2
+from .i18n import tr
 
 COLUMNS = ['id', 'pixels', 'area_m2', 'bbox_x', 'bbox_y', 'bbox_w', 'bbox_h', 'centroid_x', 'centroid_y',
            'perimeter_px', 'compactness', 'elongation', 'solidity', 'nearest_neighbour', 'nearest_unit', 'roi_ids']
@@ -27,7 +28,7 @@ def analyze_objects(changes: np.ndarray, georef: GeoRef | None = None, rois=(), 
     """
     mask = np.asarray(changes, dtype=bool)
     if mask.ndim != 2:
-        raise ValueError('Маска должна быть двумерной')
+        raise ValueError(tr('Маска должна быть двумерной'))
     n, labels, stats, cents = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
     order = [i for i in sorted(range(1, n), key=lambda i: -int(stats[i, cv2.CC_STAT_AREA]))
              if stats[i, cv2.CC_STAT_AREA] >= min_pixels][:limit]
@@ -67,9 +68,9 @@ def _nearest(items: list[dict], georef: GeoRef | None) -> None:
         j = int(np.argmin(d))
         if georef is not None and georef.crs:
             p = georef.pixel_to_xy([pts[k] - 0.5, pts[j] - 0.5])     # центр масс уже в системе центров пикселей
-            it['nearest_neighbour'], it['nearest_unit'] = distance_m(p[0], p[1], georef.crs), 'м'
+            it['nearest_neighbour'], it['nearest_unit'] = distance_m(p[0], p[1], georef.crs), tr('м')
         else:
-            it['nearest_neighbour'], it['nearest_unit'] = float(d[j]), 'пикс.'
+            it['nearest_neighbour'], it['nearest_unit'] = float(d[j]), tr('пикс.')
 
 
 def export_objects_csv(items: list[dict], path: str | Path) -> Path:
@@ -87,7 +88,7 @@ def export_objects_csv(items: list[dict], path: str | Path) -> Path:
                         '' if it['nearest_neighbour'] is None else f'{it["nearest_neighbour"]:.3f}',
                         it['nearest_unit'] or '', ','.join(map(str, it['roi_ids']))])
     if not p.is_file() or p.stat().st_size == 0:
-        raise OSError('CSV не записан')
+        raise OSError(tr('CSV не записан'))
     return p
 
 
@@ -101,7 +102,7 @@ def change_regions(changes: np.ndarray, georef: GeoRef | None = None, min_pixels
     """
     mask = np.asarray(changes, dtype=bool)
     if mask.ndim != 2:
-        raise ValueError('Маска должна быть двумерной')
+        raise ValueError(tr('Маска должна быть двумерной'))
     n, labels, stats, cents = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
     order = [i for i in sorted(range(1, n), key=lambda i: -int(stats[i, cv2.CC_STAT_AREA]))
              if stats[i, cv2.CC_STAT_AREA] >= min_pixels][:limit]

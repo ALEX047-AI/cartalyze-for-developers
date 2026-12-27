@@ -19,6 +19,8 @@ from collections import defaultdict
 
 from shapely.geometry import shape
 
+from .i18n import tr
+
 EVENT_TYPES = ('unchanged', 'moved', 'area_changed', 'geometry_changed', 'appeared', 'disappeared',
                'split', 'merge', 'ambiguous', 'confirmed_link')
 
@@ -27,7 +29,7 @@ def _date_key(epoch: dict):
     from .project import parse_date
     d = parse_date(str(epoch.get('date', '')))
     if d is None:
-        raise ValueError(f'Эпоха {epoch.get("id")}: дата должна быть ГГГГ[-ММ[-ДД]]')
+        raise ValueError(tr('Эпоха {id}: дата должна быть ГГГГ[-ММ[-ДД]]', id=epoch.get('id')))
     return d
 
 
@@ -36,7 +38,7 @@ def _prep(objects: list[dict]) -> list[dict]:
     for o in objects:
         g = shape(o['geometry'])
         if g.is_empty or not g.is_valid:
-            raise ValueError(f'Объект {o.get("id")}: пустая или невалидная геометрия')
+            raise ValueError(tr('Объект {id}: пустая или невалидная геометрия', id=o.get('id')))
         out.append({'id': str(o['id']), 'class': o.get('class'), 'geom': g})
     return out
 
@@ -137,16 +139,16 @@ def track_objects(epochs: list[dict], iou_threshold: float = 0.3, max_distance: 
                   registration_tolerance_px: float = 1.0, area_tolerance: float = 0.1) -> dict:
     """Сопоставить объекты последовательных эпох. Требуется ≥2 эпох в одной CRS."""
     if len(epochs) < 2:
-        raise ValueError('Для отслеживания нужны как минимум две эпохи')
+        raise ValueError(tr('Для отслеживания нужны как минимум две эпохи'))
     if not 0 < iou_threshold <= 1 or max_distance < 0 or registration_tolerance_px < 0:
-        raise ValueError('Параметры: 0<iou_threshold<=1, max_distance>=0, допуск>=0')
+        raise ValueError(tr('Параметры: 0<iou_threshold<=1, max_distance>=0, допуск>=0'))
     crs = {e.get('crs') for e in epochs}
     if len(crs) > 1:
-        raise ValueError(f'Эпохи в разных CRS: {sorted(map(str, crs))}; приведите к общей системе координат')
+        raise ValueError(tr('Эпохи в разных CRS: {crs}; приведите к общей системе координат', crs=sorted(map(str, crs))))
     ordered = sorted(epochs, key=_date_key)
     ids = [str(e['id']) for e in ordered]
     if len(set(ids)) != len(ids):
-        raise ValueError('Идентификаторы эпох должны быть уникальны')
+        raise ValueError(tr('Идентификаторы эпох должны быть уникальны'))
     prepared = {str(e['id']): _prep(e.get('objects', [])) for e in ordered}
     pairs = []
     for ea, eb in zip(ordered, ordered[1:]):
@@ -165,7 +167,7 @@ def compare_interval(epochs: list[dict], a_id: str, b_id: str, **kwargs) -> dict
     """Произвольный интервал A/B (не обязательно соседние эпохи)."""
     sel = [e for e in epochs if str(e['id']) in (str(a_id), str(b_id))]
     if len(sel) != 2:
-        raise ValueError('Эпохи A и B не найдены')
+        raise ValueError(tr('Эпохи A и B не найдены'))
     return track_objects(sel, **kwargs)
 
 
@@ -175,7 +177,7 @@ def confirm_link(result: dict, pair_index: int, a_id: str, b_id: str) -> dict:
     try:
         pair = out['pairs'][pair_index]
     except (IndexError, KeyError) as exc:
-        raise ValueError('Пара эпох не найдена') from exc
+        raise ValueError(tr('Пара эпох не найдена')) from exc
     a_id, b_id = str(a_id), str(b_id)
     for ev in pair['events']:
         if ev['type'] == 'ambiguous' and a_id in ev['a'] and b_id in ev['b']:
@@ -191,7 +193,7 @@ def confirm_link(result: dict, pair_index: int, a_id: str, b_id: str) -> dict:
                 ev['type'] = 'disappeared' if ev['a'] and not ev['b'] else 'appeared' if ev['b'] and not ev['a'] \
                     else 'ambiguous'
             return out
-    raise ValueError('Нет неоднозначного события с такими объектами')
+    raise ValueError(tr('Нет неоднозначного события с такими объектами'))
 
 
 def dynamics_table(epochs: list[dict]) -> list[dict]:

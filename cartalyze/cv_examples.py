@@ -15,6 +15,7 @@ import numpy as np
 
 from .cv_classify import LABELS, RandomForest, piece_features
 from .cv_segment import Segmentation, segment
+from .i18n import tr
 
 CLASSES = LABELS                      # building, road, water, forest, other
 SEARCH_RADIUS = 4                     # пикс.: точка рядом с куском (тонкие линии) считается попавшей
@@ -39,7 +40,7 @@ def pick_pieces(seg: Segmentation, points, radius: int = SEARCH_RADIUS) -> list[
     out: dict[int, int] = {}
     for x, y, cls in points:
         if cls not in CLASSES:
-            raise ValueError(f'Класс примера: {CLASSES}')
+            raise ValueError(tr('Класс примера: {classes}', classes=CLASSES))
         xi, yi = int(round(x)), int(round(y))
         if not (0 <= xi < W and 0 <= yi < H):
             continue
@@ -73,10 +74,10 @@ def train(X: np.ndarray, y: np.ndarray, background: tuple[np.ndarray, np.ndarray
           weight: int = 20, trees: int = 30, seed: int = 17) -> RandomForest:
     """Лес по примерам пользователя (+ фон обучающего набора; примеры повторяются ``weight`` раз)."""
     if len(y) == 0:
-        raise ValueError('Нет примеров: отметьте на карте хотя бы по одному объекту каждого класса')
+        raise ValueError(tr('Нет примеров: отметьте на карте хотя бы по одному объекту каждого класса'))
     present = sorted(set(int(v) for v in y))
     if len(present) < 2:
-        raise ValueError('Нужны примеры хотя бы двух классов (например, «дорога» и «прочее»)')
+        raise ValueError(tr('Нужны примеры хотя бы двух классов (например, «дорога» и «прочее»)'))
     Xs, ys = [np.repeat(X, weight, axis=0)], [np.repeat(y, weight)]
     if background is not None and len(background[1]):
         Xs.append(background[0])

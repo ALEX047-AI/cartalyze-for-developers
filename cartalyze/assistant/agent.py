@@ -4,11 +4,12 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
+from ..i18n import N_, tr
 from ..tasks import CancelToken
 from .mistral import AssistantError, MistralClient
 from .tools import Context, ToolRegistry
 
-SYSTEM_PROMPT = (
+SYSTEM_PROMPT = N_(
     'Ты помощник приложения Cartalyze для сравнения карт. Отвечай по-русски, кратко. '
     'Используй только предоставленные инструменты; не выдумывай координаты, площади, метрики и успех операций. '
     'Если данных нет, так и скажи. Различия пикселей — не подтверждённые изменения местности. '
@@ -46,12 +47,12 @@ class Assistant:
         """Один пользовательский запрос. Бросает AssistantError при сбоях сервиса."""
         text = text.strip()[:2000]
         if not text:
-            raise AssistantError('empty', 'Пустой запрос')
+            raise AssistantError('empty', tr('Пустой запрос'))
         self.history.append({'role': 'user', 'content': text})
         self.log.append(Turn('user', text))
         used = 0
         for _ in range(self.max_rounds):
-            msg = self.client.chat([{'role': 'system', 'content': SYSTEM_PROMPT}, *self._trimmed()],
+            msg = self.client.chat([{'role': 'system', 'content': tr(SYSTEM_PROMPT)}, *self._trimmed()],
                                    self.registry.specs(), cancel)
             calls = msg.get('tool_calls') or []
             entry = {'role': 'assistant', 'content': msg.get('content') or ''}
@@ -59,13 +60,13 @@ class Assistant:
                 entry['tool_calls'] = calls
             self.history.append(entry)
             if not calls:
-                answer = (msg.get('content') or '').strip() or 'Нет ответа'
+                answer = (msg.get('content') or '').strip() or tr('Нет ответа')
                 self.log.append(Turn('assistant', answer))
                 return answer
             for call in calls:
                 used += 1
                 if used > self.max_tool_calls:
-                    result = {'ok': False, 'error': 'Превышено число вызовов инструментов за запрос'}
+                    result = {'ok': False, 'error': tr('Превышено число вызовов инструментов за запрос')}
                 else:
                     fn = call.get('function', {})
                     result = self.registry.call(self.context, str(fn.get('name', '')), fn.get('arguments', {}))
@@ -74,6 +75,6 @@ class Assistant:
                 self.history.append({'role': 'tool', 'tool_call_id': call.get('id', ''),
                                      'name': call.get('function', {}).get('name', ''),
                                      'content': json.dumps(result, ensure_ascii=False)})
-        answer = 'Достигнут предел шагов; уточните запрос.'
+        answer = tr('Достигнут предел шагов; уточните запрос.')
         self.log.append(Turn('assistant', answer))
         return answer

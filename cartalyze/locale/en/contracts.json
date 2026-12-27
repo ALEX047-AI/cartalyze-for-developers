@@ -1,0 +1,4 @@
+{
+ "Операция отменена": "Operation canceled",
+ "Задание {job_id} не завершилось успешно: {state}": "Job {job_id} did not finish successfully: {state}"
+}

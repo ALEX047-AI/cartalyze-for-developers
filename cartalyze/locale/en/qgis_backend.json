@@ -1,0 +1,7 @@
+{
+ "Ожидаются RGB uint8 HxWx3": "Expected RGB uint8 HxWx3",
+ "Нужны >=3 конечных пар точек Nx2": "Need >=3 finite Nx2 point pairs",
+ "GDAL не смог оценить affine": "GDAL could not estimate an affine transformation",
+ "Вырожденное преобразование": "Degenerate transformation",
+ "Неверные контрольные точки": "Invalid check points"
+}

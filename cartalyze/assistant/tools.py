@@ -18,6 +18,7 @@ from ..benchmark import benchmark
 from ..demo import make_pair
 from ..export import export_result
 from ..geo import GeoError, area_m2, distance_m
+from ..i18n import N_, tr
 from ..io_raster import RasterData, to_rgb_u8
 from ..metrics import mask_metrics
 from ..project import ROLES, Project, ProjectError
@@ -42,7 +43,7 @@ class Tool:
 
     def spec(self) -> dict:
         return {'type': 'function', 'function': {
-            'name': self.name, 'description': self.description, 'parameters': self.parameters}}
+            'name': self.name, 'description': tr(self.description), 'parameters': self.parameters}}
 
 
 @dataclass
@@ -59,7 +60,7 @@ def _obj(props: dict | None = None, required: list[str] | None = None) -> dict:
 def _raster(ctx: Context, layer_id: str) -> RasterData:
     data = ctx.project.get_data(layer_id)
     if not isinstance(data, RasterData):
-        raise ToolError('Слой не является растром')
+        raise ToolError(tr('Слой не является растром'))
     return data
 
 
@@ -86,7 +87,7 @@ def _t_crs_bounds(ctx, a):
     data = ctx.project.get_data(layer.id)
     if isinstance(data, RasterData):
         if data.geo is None:
-            return {'georeferenced': False, 'note': 'Растр не геореферирован: границы в координатах неизвестны'}
+            return {'georeferenced': False, 'note': tr('Растр не геореферирован: границы в координатах неизвестны')}
         return {'georeferenced': True, 'crs': data.geo.crs,
                 'bounds': list(data.geo.bounds(data.width, data.height)),
                 'pixel_size': list(data.geo.pixel_size)}
@@ -100,13 +101,13 @@ def _t_select_layer(ctx, a):
 
 def _t_remove_layer(ctx, a):
     ctx.project.remove_layer(a['layer_id'])
-    return {'ok': True, 'removed': a['layer_id'], 'note': 'Файл на диске не удалён'}
+    return {'ok': True, 'removed': a['layer_id'], 'note': tr('Файл на диске не удалён')}
 
 
 def _ref_mov(ctx):
     ref, mov = ctx.project.layer_by_role('reference'), ctx.project.layer_by_role('moving')
     if ref is None or mov is None:
-        raise ToolError('Назначьте слои с ролями reference и moving')
+        raise ToolError(tr('Назначьте слои с ролями reference и moving'))
     return ref, mov
 
 
@@ -120,7 +121,7 @@ def _t_registration(ctx, a):
         raise ToolError(str(exc)) from exc
     return {'method': auto.method, 'matches': auto.matches, 'inliers': int(auto.inliers.sum()),
             'inlier_rmse_px': auto.inlier_rmse_px, 'matrix': auto.matrix.tolist(),
-            'note': 'RMSE по inlier-точкам — подгонка, не независимая оценка'}
+            'note': tr('RMSE по inlier-точкам — подгонка, не независимая оценка')}
 
 
 def _t_compare(ctx, a):
@@ -135,7 +136,7 @@ def _t_compare(ctx, a):
     kwargs = {}
     if params.registration == 'manual':
         if len(reg['source']) < 3:
-            raise ToolError('Для ручной регистрации нужно не менее 3 пар точек')
+            raise ToolError(tr('Для ручной регистрации нужно не менее 3 пар точек'))
         kwargs = dict(source_points=reg['source'], target_points=reg['target'])
     if reg['validation_source']:
         kwargs['validation'] = (reg['validation_source'], reg['validation_target'])
@@ -154,7 +155,7 @@ def _t_compare(ctx, a):
 
 def _last(ctx):
     if ctx.project.last_result is None:
-        raise ToolError('Анализ ещё не выполнен')
+        raise ToolError(tr('Анализ ещё не выполнен'))
     return ctx.project.last_result
 
 
@@ -163,7 +164,7 @@ def _t_metrics(ctx, a):
     truth = _raster(ctx, a['truth_layer_id'])
     arr = truth.array if truth.array.ndim == 2 else truth.array.max(axis=2)
     if arr.shape != res.changes.shape:
-        raise ToolError('Размер эталонной маски не совпадает с результатом анализа')
+        raise ToolError(tr('Размер эталонной маски не совпадает с результатом анализа'))
     try:
         return mask_metrics(res.changes, arr > 0, res.overlap)
     except ValueError as exc:
@@ -190,9 +191,9 @@ def _t_area(ctx, a):
     layer = ctx.project.layer(a['layer_id'])
     data = ctx.project.get_data(layer.id)
     if layer.kind != 'vector':
-        raise ToolError('Слой не является векторным')
+        raise ToolError(tr('Слой не является векторным'))
     if a['feature_index'] >= len(data.features):
-        raise ToolError('Номер объекта вне диапазона')
+        raise ToolError(tr('Номер объекта вне диапазона'))
     try:
         return {'square_meters': area_m2(data.features[a['feature_index']].geometry, data.crs),
                 'crs': data.crs}
@@ -204,7 +205,7 @@ def _t_benchmark(ctx, a):
     rep = benchmark(*make_pair(), repeats=a.get('repeats', 3))
     return {'engines': {k: {kk: vv for kk, vv in v.items() if kk in ('status', 'median_seconds', 'reason', 'fit_rmse_px')}
                         for k, v in rep['engines'].items()},
-            'note': 'Синтетическая пара; QGIS при недоступности не заменяется Native'}
+            'note': tr('Синтетическая пара; QGIS при недоступности не заменяется Native')}
 
 
 def _t_report(ctx, a):
@@ -212,7 +213,7 @@ def _t_report(ctx, a):
     ref, _ = _ref_mov(ctx)
     name = a['filename']
     if '/' in name or '\\' in name or name.startswith('.'):
-        raise ToolError('Допустимо только простое имя файла')
+        raise ToolError(tr('Допустимо только простое имя файла'))
     try:
         out = ctx.project.results_dir() / name
     except ProjectError as exc:
@@ -223,36 +224,36 @@ def _t_report(ctx, a):
 
 def build_registry() -> dict[str, Tool]:
     tools = [
-        Tool('project_info', 'Сведения о проекте, версия и доступность движков.', _obj(), _t_project_info),
-        Tool('list_layers', 'Список слоёв проекта.', _obj(), _t_list_layers),
-        Tool('layer_metadata', 'Метаданные слоя.', _obj({'layer_id': LAYER_ID}, ['layer_id']), _t_layer_metadata),
-        Tool('layer_crs_bounds', 'CRS и границы слоя.', _obj({'layer_id': LAYER_ID}, ['layer_id']), _t_crs_bounds),
-        Tool('select_layer', 'Назначить слою роль (reference, moving, truth, other).',
+        Tool('project_info', N_('Сведения о проекте, версия и доступность движков.'), _obj(), _t_project_info),
+        Tool('list_layers', N_('Список слоёв проекта.'), _obj(), _t_list_layers),
+        Tool('layer_metadata', N_('Метаданные слоя.'), _obj({'layer_id': LAYER_ID}, ['layer_id']), _t_layer_metadata),
+        Tool('layer_crs_bounds', N_('CRS и границы слоя.'), _obj({'layer_id': LAYER_ID}, ['layer_id']), _t_crs_bounds),
+        Tool('select_layer', N_('Назначить слою роль (reference, moving, truth, other).'),
              _obj({'layer_id': LAYER_ID, 'role': {'type': 'string', 'enum': list(ROLES)}}, ['layer_id', 'role']),
              _t_select_layer, True),
-        Tool('remove_layer', 'Убрать слой из проекта (файл не удаляется).',
+        Tool('remove_layer', N_('Убрать слой из проекта (файл не удаляется).'),
              _obj({'layer_id': LAYER_ID}, ['layer_id']), _t_remove_layer, True),
-        Tool('run_registration', 'Автоматическая регистрация ORB/SIFT, только оценка.',
+        Tool('run_registration', N_('Автоматическая регистрация ORB/SIFT, только оценка.'),
              _obj({'mode': {'type': 'string', 'enum': ['orb', 'sift']}}, ['mode']), _t_registration),
-        Tool('run_comparison', 'Регистрация и сравнение слоёв reference/moving.',
+        Tool('run_comparison', N_('Регистрация и сравнение слоёв reference/moving.'),
              _obj({'registration': {'type': 'string', 'enum': ['manual', 'orb', 'sift']},
                    'method': {'type': 'string', 'enum': list(METHODS)},
                    'threshold': {'type': 'number', 'minimum': 0, 'maximum': 255}}), _t_compare),
-        Tool('compute_metrics', 'Метрики результата относительно слоя-эталона изменений.',
+        Tool('compute_metrics', N_('Метрики результата относительно слоя-эталона изменений.'),
              _obj({'truth_layer_id': LAYER_ID}, ['truth_layer_id']), _t_metrics),
-        Tool('get_statistics', 'Статистика последнего анализа.', _obj(), _t_statistics),
-        Tool('list_change_regions', 'Крупнейшие области различий последнего анализа.',
+        Tool('get_statistics', N_('Статистика последнего анализа.'), _obj(), _t_statistics),
+        Tool('list_change_regions', N_('Крупнейшие области различий последнего анализа.'),
              _obj({'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50}}), _t_regions),
-        Tool('measure_distance', 'Расстояние в метрах между двумя точками в заданной CRS.',
+        Tool('measure_distance', N_('Расстояние в метрах между двумя точками в заданной CRS.'),
              _obj({'x1': {'type': 'number'}, 'y1': {'type': 'number'}, 'x2': {'type': 'number'},
                    'y2': {'type': 'number'}, 'crs': {'type': 'string', 'maxLength': 40}},
                   ['x1', 'y1', 'x2', 'y2', 'crs']), _t_distance),
-        Tool('measure_area', 'Площадь полигона векторного слоя в м².',
+        Tool('measure_area', N_('Площадь полигона векторного слоя в м².'),
              _obj({'layer_id': LAYER_ID, 'feature_index': {'type': 'integer', 'minimum': 0, 'maximum': 10_000_000}},
                   ['layer_id', 'feature_index']), _t_area),
-        Tool('run_benchmark', 'Бенчмарк движков на встроенной синтетической паре.',
+        Tool('run_benchmark', N_('Бенчмарк движков на встроенной синтетической паре.'),
              _obj({'repeats': {'type': 'integer', 'minimum': 1, 'maximum': 10}}), _t_benchmark),
-        Tool('build_report', 'Сохранить HTML-отчёт в папку результатов проекта.',
+        Tool('build_report', N_('Сохранить HTML-отчёт в папку результатов проекта.'),
              _obj({'filename': {'type': 'string', 'pattern': r'[\w\-. ]{1,80}\.html'}}, ['filename']),
              _t_report, True),
     ]
@@ -270,16 +271,16 @@ class ToolRegistry:
         """Вернуть {'ok': bool, ...}. Любое отклонение — без выполнения действия."""
         tool = self.tools.get(name)
         if tool is None:
-            return {'ok': False, 'error': f'Неизвестный инструмент: {name[:60]!r}. Операция не поддерживается.'}
+            return {'ok': False, 'error': tr('Неизвестный инструмент: {name!r}. Операция не поддерживается.', name=name[:60])}
         try:
             args = json.loads(arguments) if isinstance(arguments, str) else arguments
             if args is None:
                 args = {}
             validate(args, tool.parameters)
         except (ValueError, ValidationError) as exc:
-            return {'ok': False, 'error': f'Недопустимые аргументы: {exc}'}
+            return {'ok': False, 'error': tr('Недопустимые аргументы: {exc}', exc=exc)}
         if tool.needs_confirmation and not ctx.confirm(f'{tool.name}: {json.dumps(args, ensure_ascii=False)}'):
-            return {'ok': False, 'error': 'Действие не подтверждено пользователем'}
+            return {'ok': False, 'error': tr('Действие не подтверждено пользователем')}
         try:
             data = tool.func(ctx, args)
         except (ToolError, ProjectError, GeoError) as exc:

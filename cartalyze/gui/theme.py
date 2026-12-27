@@ -246,7 +246,7 @@ QWidget#guide QPushButton#gbig {{ font-size: 16px; font-weight: 700; }}
 QWidget#guide QLabel#gactiontitle {{ font-size: 17px; font-weight: 700; background: transparent; }}
 QWidget#guide QLabel#gactiontext {{ font-size: 13px; background: transparent; }}
 QWidget#guide QPushButton#gaction[primary="true"] QLabel {{ color: {onaccent}; }}
-"""
+"""  # i18n: skip
 
 
 def stylesheet(name: str) -> str:

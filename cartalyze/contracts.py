@@ -20,6 +20,7 @@ from enum import Enum
 from typing import Any
 
 from . import __version__
+from .i18n import tr
 from .tasks import Cancelled, CancelToken
 
 
@@ -286,7 +287,7 @@ class JobRunner:
                 try:
                     value = func(job, job.cancel_token, progress)
                     if job.cancel_token.cancelled:
-                        raise Cancelled('Операция отменена')
+                        raise Cancelled(tr('Операция отменена'))
                 except Cancelled:
                     job._transition(JobState.CANCELLED, {JobState.RUNNING})
                 except Exception as exc:  # noqa: BLE001 — ошибка изолирована в задании
@@ -326,5 +327,5 @@ class JobRunner:
     def result(self, job_id: str) -> Any:
         job = self.jobs[job_id]
         if job.state != JobState.SUCCEEDED:
-            raise RuntimeError(f'Задание {job_id} не завершилось успешно: {job.state.value}')
+            raise RuntimeError(tr('Задание {job_id} не завершилось успешно: {state}', job_id=job_id, state=job.state.value))
         return self.results[job.result_id]

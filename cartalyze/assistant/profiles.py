@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..i18n import N_, tr
 from . import keystore
 from .mistral import MistralConfig
 
@@ -25,14 +26,14 @@ PRESETS: dict[str, Preset] = {p.id: p for p in (
     Preset('mistral', 'Mistral', 'https://api.mistral.ai/v1', 'mistral-small-latest'),
     Preset('groq', 'Groq', 'https://api.groq.com/openai/v1', 'llama-3.3-70b-versatile'),
     Preset('openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1', 'meta-llama/llama-3.3-70b-instruct'),
-    Preset('ollama', 'Ollama (локально)', 'http://localhost:11434/v1', 'llama3.1', needs_key=False, local=True),
+    Preset('ollama', N_('Ollama (локально)'), 'http://localhost:11434/v1', 'llama3.1', needs_key=False, local=True),
     Preset('custom', 'Custom API', 'https://', '', needs_key=True),
 )}
 
 
 def preset(provider: str) -> Preset:
     if provider not in PRESETS:
-        raise ValueError(f'Неизвестный провайдер: {provider}')
+        raise ValueError(tr('Неизвестный провайдер: {provider}', provider=provider))
     return PRESETS[provider]
 
 
@@ -70,11 +71,12 @@ def readiness(settings, provider: str) -> tuple[bool, str]:
     """(готов ли помощник, понятное пояснение для интерфейса)."""
     p = preset(provider)
     if p.needs_key and keystore.key_source(provider) == 'none':
-        return False, f'ИИ не настроен: нет ключа API для «{p.title}». Карты и анализ работают без него.'
+        return False, tr('ИИ не настроен: нет ключа API для «{title}». Карты и анализ работают без него.', title=tr(p.title))
     if not consent_given(settings, provider):
-        return False, (f'Нужно согласие на передачу запросов провайдеру «{p.title}» (настройки). '
-                       'Изображения карт не передаются.')
+        return False, tr('Нужно согласие на передачу запросов провайдеру «{title}» (настройки). '
+                         'Изображения карт не передаются.', title=tr(p.title))
     cfg = load_profile(settings, provider)
     if not cfg.model:
-        return False, 'Не указана модель'
-    return True, f'{p.title} · {cfg.model} · ключ: {keystore.key_source(provider) if p.needs_key else "не нужен"}'
+        return False, tr('Не указана модель')
+    return True, tr('{title} · {model} · ключ: {source}', title=tr(p.title), model=cfg.model,
+                    source=keystore.key_source(provider) if p.needs_key else tr('не нужен'))

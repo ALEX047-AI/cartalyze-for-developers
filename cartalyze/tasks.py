@@ -4,6 +4,8 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 
+from .i18n import tr
+
 
 class Cancelled(Exception):
     """Операция отменена пользователем."""
@@ -22,7 +24,7 @@ class CancelToken:
 
     def check(self) -> None:
         if self._event.is_set():
-            raise Cancelled('Операция отменена')
+            raise Cancelled(tr('Операция отменена'))
 
 
 ProgressFn = Callable[[float, str], None]

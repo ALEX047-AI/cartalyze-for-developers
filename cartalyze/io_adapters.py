@@ -48,6 +48,7 @@ from shapely.geometry.polygon import orient
 from shapely.validation import explain_validity
 
 from .geo import GeoError, parse_crs
+from .i18n import tr
 from .io_vector import Feature, FeatureSet, VectorError, feature_set_to_dict, load_geojson
 
 MAX_VECTOR_BYTES = 200 * 2**20
@@ -59,38 +60,39 @@ VECTOR_FORMATS = {'.geojson': 'GeoJSON', '.json': 'GeoJSON', '.csv': 'CSV', '.km
 
 def _check_file(p: Path) -> None:
     if not p.is_file():
-        raise VectorError(f'Файл не найден: {p.name}')
+        raise VectorError(tr('Файл не найден: {name}', name=p.name))
     size = p.stat().st_size
     if size == 0:
-        raise VectorError(f'Файл пуст: {p.name}')
+        raise VectorError(tr('Файл пуст: {name}', name=p.name))
     if size > MAX_VECTOR_BYTES:
-        raise VectorError(f'Файл {p.name} слишком велик ({size / 2**20:.0f} МиБ; предел '
-                          f'{MAX_VECTOR_BYTES // 2**20} МиБ)')
+        raise VectorError(tr('Файл {name} слишком велик ({size:.0f} МиБ; предел {limit} МиБ)',
+                             name=p.name, size=size / 2**20, limit=MAX_VECTOR_BYTES // 2**20))
 
 
 def _validate(features: list[tuple[BaseGeometry | None, dict, object]], label_prefix: str,
-              strict: bool) -> tuple[list[Feature], list[str]]:
+              strict: bool, report_missing: bool = True) -> tuple[list[Feature], list[str]]:
     """Проверить геометрии так же, как parse_geojson: пустые/невалидные — в issues."""
     out: list[Feature] = []
     issues: list[str] = []
     for i, (geom, props, fid) in enumerate(features):
         label = f'{label_prefix} #{i}' + (f' (id={fid})' if fid is not None else '')
         if geom is None:
-            issues.append(f'{label}: геометрия отсутствует')
+            if report_missing:
+                issues.append(tr('{label}: геометрия отсутствует', label=label))
             continue
         if geom.is_empty:
-            issues.append(f'{label}: пустая геометрия')
+            issues.append(tr('{label}: пустая геометрия', label=label))
             continue
         coords_ok = all(math.isfinite(v) for v in geom.bounds)
         if not coords_ok:
-            issues.append(f'{label}: координаты содержат NaN/Inf')
+            issues.append(tr('{label}: координаты содержат NaN/Inf', label=label))
             continue
         if not geom.is_valid:
-            issues.append(f'{label}: невалидная геометрия — {explain_validity(geom)}')
+            issues.append(tr('{label}: невалидная геометрия — {reason}', label=label, reason=explain_validity(geom)))
             continue
         out.append(Feature(geom, props, fid))
     if issues and strict:
-        raise VectorError(f'Найдено проблем в геометрии: {len(issues)}. ' + '; '.join(issues[:5]), issues)
+        raise VectorError(tr('Найдено проблем в геометрии: {n}. ', n=len(issues)) + '; '.join(issues[:5]), issues)
     return out, issues
 
 
@@ -108,10 +110,11 @@ def _resolve_crs(file_crs: str | None, given: str | None, issues: list[str]) -> 
             raise VectorError(str(exc)) from exc
     if file_crs is not None:
         if given is not None and given != file_crs:
-            issues.append(f'Указанная CRS {given} отличается от CRS файла {file_crs}; использована CRS файла')
+            issues.append(tr('Указанная CRS {given} отличается от CRS файла {file_crs}; использована CRS файла',
+                             given=given, file_crs=file_crs))
         return file_crs
     if given is None:
-        issues.append('CRS не задана в файле и не указана: координаты в условных единицах, CRS не назначена')
+        issues.append(tr('CRS не задана в файле и не указана: координаты в условных единицах, CRS не назначена'))
     return given
 
 
@@ -128,18 +131,18 @@ def _atomic_write_bytes(target: Path, data: bytes) -> None:
 def _prepare_target(path: str | Path, overwrite: bool) -> Path:
     p = Path(path)
     if not p.parent.is_dir():
-        raise VectorError(f'Каталог недоступен: {p.parent}')
+        raise VectorError(tr('Каталог недоступен: {parent}', parent=p.parent))
     if p.exists() and not overwrite:
-        raise VectorError(f'Файл уже существует: {p.name} (подтвердите перезапись)')
+        raise VectorError(tr('Файл уже существует: {name} (подтвердите перезапись)', name=p.name))
     if not os.access(p.parent, os.W_OK):
-        raise VectorError(f'Нет прав на запись в каталог: {p.parent}')
+        raise VectorError(tr('Нет прав на запись в каталог: {parent}', parent=p.parent))
     return p
 
 
 def _scalar(value, warnings: list[str], field_name: str):
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
-    msg = f'Атрибут «{field_name}»: составное значение записано как JSON-строка'
+    msg = tr('Атрибут «{field_name}»: составное значение записано как JSON-строка', field_name=field_name)
     if msg not in warnings:
         warnings.append(msg)
     return json.dumps(value, ensure_ascii=False)
@@ -147,9 +150,9 @@ def _scalar(value, warnings: list[str], field_name: str):
 
 # ----------------------------------------------------------------- CSV
 
-_X_NAMES = ('x', 'lon', 'lng', 'long', 'longitude', 'долгота', 'easting')
-_Y_NAMES = ('y', 'lat', 'latitude', 'широта', 'northing')
-_WKT_NAMES = ('wkt', 'geometry', 'geom', 'геометрия')
+_X_NAMES = ('x', 'lon', 'lng', 'long', 'longitude', 'долгота', 'easting')  # i18n: skip
+_Y_NAMES = ('y', 'lat', 'latitude', 'широта', 'northing')  # i18n: skip
+_WKT_NAMES = ('wkt', 'geometry', 'geom', 'геометрия')  # i18n: skip
 
 
 def _read_text(p: Path) -> str:
@@ -159,7 +162,7 @@ def _read_text(p: Path) -> str:
             return raw.decode(enc)
         except UnicodeDecodeError:
             continue
-    raise VectorError(f'Не удалось определить кодировку {p.name} (ожидается UTF-8 или CP1251)')
+    raise VectorError(tr('Не удалось определить кодировку {name} (ожидается UTF-8 или CP1251)', name=p.name))
 
 
 def _num(text: str, decimal_comma: bool) -> float:
@@ -168,7 +171,7 @@ def _num(text: str, decimal_comma: bool) -> float:
         t = t.replace(',', '.')
     v = float(t)
     if not math.isfinite(v):
-        raise ValueError('не конечное число')
+        raise ValueError(tr('не конечное число'))
     return v
 
 
@@ -179,21 +182,22 @@ def load_csv(path: str | Path, crs: str | None = None, strict: bool = True) -> F
     text = _read_text(p)
     first = text.splitlines()[0] if text.strip() else ''
     if not first:
-        raise VectorError(f'CSV без заголовка: {p.name}')
+        raise VectorError(tr('CSV без заголовка: {name}', name=p.name))
     delim = max((';', ',', '\t'), key=first.count)
     if first.count(delim) == 0:
-        raise VectorError(f'CSV {p.name}: не найден разделитель колонок (, ; или табуляция)')
+        raise VectorError(tr('CSV {name}: не найден разделитель колонок (, ; или табуляция)', name=p.name))
     try:
         rows = list(csv.reader(io.StringIO(text), delimiter=delim))
     except csv.Error as exc:
-        raise VectorError(f'CSV {p.name} повреждён: {exc}') from exc
+        raise VectorError(tr('CSV {name} повреждён: {exc}', name=p.name, exc=exc)) from exc
     header = [h.strip() for h in rows[0]]
     low = [h.lower() for h in header]
     xi = next((low.index(n) for n in _X_NAMES if n in low), None)
     yi = next((low.index(n) for n in _Y_NAMES if n in low), None)
     wi = next((low.index(n) for n in _WKT_NAMES if n in low), None)
     if (xi is None or yi is None) and wi is None:
-        raise VectorError(f'CSV {p.name}: нет колонок координат (x/y, lon/lat, долгота/широта) или WKT')
+        raise VectorError(tr('CSV {name}: нет колонок координат (x/y, lon/lat, долгота/широта) или WKT',
+                             name=p.name))
     geo_cols = {xi, yi} if xi is not None and yi is not None else {wi}
     raw: list[tuple[BaseGeometry | None, dict, object]] = []
     issues: list[str] = []
@@ -201,7 +205,8 @@ def load_csv(path: str | Path, crs: str | None = None, strict: bool = True) -> F
         if not any(c.strip() for c in row):
             continue
         if len(row) != len(header):
-            issues.append(f'строка {n}: число колонок {len(row)} вместо {len(header)}')
+            issues.append(tr('строка {n}: число колонок {got} вместо {expected}',
+                             n=n, got=len(row), expected=len(header)))
             raw.append((None, {}, n))
             continue
         try:
@@ -210,16 +215,17 @@ def load_csv(path: str | Path, crs: str | None = None, strict: bool = True) -> F
             else:
                 geom = shapely_wkt.loads(row[wi])
         except Exception as exc:  # noqa: BLE001 — любая ошибка разбора строки описывается
-            issues.append(f'строка {n}: некорректные координаты ({exc})')
+            issues.append(tr('строка {n}: некорректные координаты ({exc})', n=n, exc=exc))
             raw.append((None, {}, n))
             continue
         props = {header[i]: row[i] for i in range(len(header)) if i not in geo_cols}
         raw.append((geom, props, None))
-    features, gi = _validate(raw, 'строка', strict=False)
-    issues = list(dict.fromkeys(issues + [i for i in gi if 'отсутствует' not in i]))
+    # строки без геометрии уже описаны при разборе
+    features, gi = _validate(raw, tr('строка'), strict=False, report_missing=False)
+    issues = list(dict.fromkeys(issues + gi))
     if issues and strict:
-        raise VectorError(f'Найдено проблем в CSV: {len(issues)}. ' + '; '.join(issues[:5]), issues)
-    issues.append('CSV: типы атрибутов прочитаны как строки')
+        raise VectorError(tr('Найдено проблем в CSV: {n}. ', n=len(issues)) + '; '.join(issues[:5]), issues)
+    issues.append(tr('CSV: типы атрибутов прочитаны как строки'))
     out_crs = _resolve_crs(None, crs, issues)
     return FeatureSet(features, out_crs, str(p), issues)
 
@@ -237,7 +243,8 @@ def _csv_bytes(fs: FeatureSet, warnings: list[str]) -> bytes:
             v = _scalar(f.properties.get(n), warnings, n)
             vals.append('' if v is None else str(v))
         w.writerow(g + vals)
-    warnings.append('CSV не хранит CRS и типы атрибутов' + (f' (CRS {fs.crs} укажите при чтении)' if fs.crs else ''))
+    warnings.append(tr('CSV не хранит CRS и типы атрибутов')
+                    + (tr(' (CRS {crs} укажите при чтении)', crs=fs.crs) if fs.crs else ''))
     return buf.getvalue().encode('utf-8-sig')
 
 
@@ -255,7 +262,7 @@ def _kml_coords(text: str | None) -> list[tuple[float, float]]:
     for token in (text or '').split():
         parts = token.split(',')
         if len(parts) < 2:
-            raise ValueError(f'координата «{token}»')
+            raise ValueError(tr('координата «{token}»', token=token))
         pts.append((float(parts[0]), float(parts[1])))
     return pts
 
@@ -280,14 +287,14 @@ def _kml_geometry(el: ET.Element) -> BaseGeometry:
             if nm in ('outerBoundaryIs', 'innerBoundaryIs'):
                 ring = _kml_child(c, 'LinearRing')
                 if ring is None:
-                    raise ValueError('граница без LinearRing')
+                    raise ValueError(tr('граница без LinearRing'))
                 coords = _kml_coords(_kml_child(ring, 'coordinates').text)  # type: ignore[union-attr]
                 if nm == 'outerBoundaryIs':
                     outer = coords
                 else:
                     holes.append(coords)
         if outer is None:
-            raise ValueError('полигон без внешней границы')
+            raise ValueError(tr('полигон без внешней границы'))
         return Polygon(outer, holes)
     if kind == 'MultiGeometry':
         parts = [_kml_geometry(c) for c in el if _local(c.tag) in _KML_GEOMS]
@@ -299,7 +306,7 @@ def _kml_geometry(el: ET.Element) -> BaseGeometry:
         if types == {'Polygon'}:
             return MultiPolygon(parts)
         return GeometryCollection(parts)
-    raise ValueError(f'неподдерживаемая геометрия KML {kind}')
+    raise ValueError(tr('неподдерживаемая геометрия KML {kind}', kind=kind))
 
 
 _KML_GEOMS = ('Point', 'LineString', 'LinearRing', 'Polygon', 'MultiGeometry')
@@ -311,11 +318,12 @@ def load_kml(path: str | Path, crs: str | None = None, strict: bool = True) -> F
     _check_file(p)
     data = p.read_bytes()
     if b'<!DOCTYPE' in data.upper() or b'<!ENTITY' in data.upper():
-        raise VectorError(f'KML {p.name} содержит DOCTYPE/ENTITY — отклонено по соображениям безопасности')
+        raise VectorError(tr('KML {name} содержит DOCTYPE/ENTITY — отклонено по соображениям безопасности',
+                             name=p.name))
     try:
         root = ET.fromstring(data)
     except ET.ParseError as exc:
-        raise VectorError(f'KML {p.name} повреждён: {exc}') from exc
+        raise VectorError(tr('KML {name} повреждён: {exc}', name=p.name, exc=exc)) from exc
     raw: list[tuple[BaseGeometry | None, dict, object]] = []
     issues: list[str] = []
     for pm in (e for e in root.iter() if _local(e.tag) == 'Placemark'):
@@ -340,29 +348,30 @@ def load_kml(path: str | Path, crs: str | None = None, strict: bool = True) -> F
             try:
                 geom = _kml_geometry(geom_el)
             except (ValueError, TypeError, AttributeError, IndexError) as exc:
-                issues.append(f'Placemark «{props.get("name", "")}»: некорректная геометрия ({exc})')
+                issues.append(tr('Placemark «{name}»: некорректная геометрия ({exc})',
+                                 name=props.get("name", ""), exc=exc))
                 raw.append((None, props, pm.get('id')))
                 continue
         raw.append((geom, props, pm.get('id')))
     features, gi = _validate(raw, 'Placemark', strict=False)
     issues = list(dict.fromkeys(issues + gi))
     if issues and strict:
-        raise VectorError(f'Найдено проблем в KML: {len(issues)}. ' + '; '.join(issues[:5]), issues)
+        raise VectorError(tr('Найдено проблем в KML: {n}. ', n=len(issues)) + '; '.join(issues[:5]), issues)
     if crs is not None and _crs_to_text(parse_crs(crs)) != 'EPSG:4326':
-        issues.append('KML всегда в WGS 84 (EPSG:4326); указанная CRS проигнорирована')
+        issues.append(tr('KML всегда в WGS 84 (EPSG:4326); указанная CRS проигнорирована'))
     return FeatureSet(features, 'EPSG:4326', str(p), issues)
 
 
 def _to_wgs84(fs: FeatureSet, warnings: list[str], fmt: str) -> list[BaseGeometry]:
     if fs.crs is None:
-        raise VectorError(f'{fmt} требует WGS 84, а CRS набора неизвестна — запись невозможна')
+        raise VectorError(tr('{fmt} требует WGS 84, а CRS набора неизвестна — запись невозможна', fmt=fmt))
     target = parse_crs('EPSG:4326')
     if parse_crs(fs.crs).equals(target, ignore_axis_order=True):
         return [f.geometry for f in fs.features]
-    warnings.append(f'{fmt}: координаты перепроецированы из {fs.crs} в EPSG:4326')
+    warnings.append(tr('{fmt}: координаты перепроецированы из {crs} в EPSG:4326', fmt=fmt, crs=fs.crs))
     from pyproj import Transformer
-    tr = Transformer.from_crs(parse_crs(fs.crs), target, always_xy=True)
-    return [shapely.transform(f.geometry, tr.transform, interleaved=False) for f in fs.features]
+    transformer = Transformer.from_crs(parse_crs(fs.crs), target, always_xy=True)
+    return [shapely.transform(f.geometry, transformer.transform, interleaved=False) for f in fs.features]
 
 
 def _kml_geom_el(parent: ET.Element, g: BaseGeometry) -> None:
@@ -412,7 +421,7 @@ def _kml_bytes(fs: FeatureSet, warnings: list[str]) -> bytes:
                 ET.SubElement(d, 'value').text = '' if v is None else str(v)
         _kml_geom_el(pm, g)
     if typed:
-        warnings.append('KML хранит атрибуты как текст: числовые и логические типы при чтении станут строками')
+        warnings.append(tr('KML хранит атрибуты как текст: числовые и логические типы при чтении станут строками'))
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding='utf-8')
 
 
@@ -428,7 +437,7 @@ def _shp_rings_to_polygon(rings: list[list[tuple[float, float]]]) -> BaseGeometr
     holes: list[list] = []
     for r in rings:
         if len(r) < 4:
-            raise ValueError('кольцо полигона короче 4 точек')
+            raise ValueError(tr('кольцо полигона короче 4 точек'))
         (holes if LinearRing(r).is_ccw else outers).append(r)
     if not outers:                         # нестандартный файл: все кольца CCW — считаем их внешними
         outers, holes = holes, []
@@ -448,7 +457,7 @@ def _shp_parse_record(content: bytes) -> BaseGeometry | None:
     st = struct.unpack_from('<i', content, 0)[0]
     base = _SHP_BASE.get(st)
     if base is None:
-        raise ValueError(f'неподдерживаемый тип фигуры {st}')
+        raise ValueError(tr('неподдерживаемый тип фигуры {st}', st=st))
     if base == _SHP_NULL:
         return None
     if base == _SHP_POINT:
@@ -457,19 +466,19 @@ def _shp_parse_record(content: bytes) -> BaseGeometry | None:
     if base == _SHP_MPOINT:
         n = struct.unpack_from('<i', content, 36)[0]
         if n < 0 or 40 + 16 * n > len(content):
-            raise ValueError('некорректное число точек')
+            raise ValueError(tr('некорректное число точек'))
         pts = struct.unpack_from(f'<{2 * n}d', content, 40)
         return MultiPoint([(pts[2 * i], pts[2 * i + 1]) for i in range(n)])
     nparts, npts = struct.unpack_from('<2i', content, 36)
     if nparts <= 0 or npts <= 0 or 44 + 4 * nparts + 16 * npts > len(content):
-        raise ValueError('некорректное число частей/точек')
+        raise ValueError(tr('некорректное число частей/точек'))
     parts = list(struct.unpack_from(f'<{nparts}i', content, 44))
     off = 44 + 4 * nparts
     flat = struct.unpack_from(f'<{2 * npts}d', content, off)
     pts = [(flat[2 * i], flat[2 * i + 1]) for i in range(npts)]
     bounds = parts + [npts]
     if any(b < 0 or b > npts for b in bounds) or bounds != sorted(bounds):
-        raise ValueError('некорректные индексы частей')
+        raise ValueError(tr('некорректные индексы частей'))
     chunks = [pts[bounds[i]:bounds[i + 1]] for i in range(nparts)]
     if base == _SHP_LINE:
         lines = [LineString(c) for c in chunks]
@@ -480,10 +489,10 @@ def _shp_parse_record(content: bytes) -> BaseGeometry | None:
 def _dbf_read(path: Path, encoding: str) -> tuple[list[str], list[dict]]:
     data = path.read_bytes()
     if len(data) < 33:
-        raise ValueError('DBF повреждён (слишком короткий)')
+        raise ValueError(tr('DBF повреждён (слишком короткий)'))
     nrec, hlen, rlen = struct.unpack_from('<IHH', data, 4)
     if hlen > len(data) or hlen < 33:
-        raise ValueError('DBF повреждён (заголовок)')
+        raise ValueError(tr('DBF повреждён (заголовок)'))
     fields = []
     pos = 32
     while pos + 32 <= hlen and data[pos] != 0x0D:
@@ -493,9 +502,9 @@ def _dbf_read(path: Path, encoding: str) -> tuple[list[str], list[dict]]:
         fields.append((name, ftype, flen, fdec))
         pos += 32
     if sum(f[2] for f in fields) + 1 != rlen:
-        raise ValueError('DBF повреждён (длина записи не совпадает с полями)')
+        raise ValueError(tr('DBF повреждён (длина записи не совпадает с полями)'))
     if hlen + nrec * rlen > len(data):
-        raise ValueError('DBF повреждён (обрезан)')
+        raise ValueError(tr('DBF повреждён (обрезан)'))
     rows = []
     for r in range(nrec):
         off = hlen + r * rlen
@@ -544,48 +553,49 @@ def load_shapefile(path: str | Path, crs: str | None = None, strict: bool = True
     _check_file(p)
     dbf = p.with_suffix('.dbf')
     if not dbf.is_file():
-        raise VectorError(f'Для {p.name} не найден файл атрибутов .dbf')
+        raise VectorError(tr('Для {name} не найден файл атрибутов .dbf', name=p.name))
     issues: list[str] = []
     enc = _shp_encoding(p)
     try:
         data = p.read_bytes()
         if len(data) < 100 or struct.unpack_from('>i', data, 0)[0] != 9994:
-            raise ValueError('неверная сигнатура .shp')
+            raise ValueError(tr('неверная сигнатура .shp'))
         try:
             _, rows = _dbf_read(dbf, enc)
         except UnicodeDecodeError:
             _, rows = _dbf_read(dbf, 'cp1251')
-            issues.append('DBF прочитан в CP1251')
+            issues.append(tr('DBF прочитан в CP1251'))
         raw: list[tuple[BaseGeometry | None, dict, object]] = []
         pos, n = 100, 0
         while pos + 8 <= len(data):
             _, clen = struct.unpack_from('>2i', data, pos)
             content = data[pos + 8:pos + 8 + 2 * clen]
             if clen < 2 or len(content) != 2 * clen:
-                raise ValueError(f'запись #{n} обрезана')
+                raise ValueError(tr('запись #{n} обрезана', n=n))
             try:
                 geom = _shp_parse_record(content)
             except (ValueError, struct.error) as exc:
-                issues.append(f'фигура #{n}: {exc}')
+                issues.append(tr('фигура #{n}: {exc}', n=n, exc=exc))
                 geom = None
             raw.append((geom, rows[n] if n < len(rows) else {}, n))
             pos += 8 + 2 * clen
             n += 1
         if n != len(rows):
-            issues.append(f'число фигур ({n}) не совпадает с числом записей DBF ({len(rows)})')
+            issues.append(tr('число фигур ({n}) не совпадает с числом записей DBF ({records})',
+                             n=n, records=len(rows)))
     except (ValueError, struct.error, OSError) as exc:
-        raise VectorError(f'Shapefile {p.name} повреждён: {exc}') from exc
-    features, gi = _validate(raw, 'фигура', strict=False)
+        raise VectorError(tr('Shapefile {name} повреждён: {exc}', name=p.name, exc=exc)) from exc
+    features, gi = _validate(raw, tr('фигура'), strict=False)
     issues = list(dict.fromkeys(issues + gi))
     if issues and strict:
-        raise VectorError(f'Найдено проблем в Shapefile: {len(issues)}. ' + '; '.join(issues[:5]), issues)
+        raise VectorError(tr('Найдено проблем в Shapefile: {n}. ', n=len(issues)) + '; '.join(issues[:5]), issues)
     file_crs = None
     prj = p.with_suffix('.prj')
     if prj.is_file():
         try:
             file_crs = _crs_to_text(CRS.from_wkt(prj.read_text(encoding='utf-8', errors='replace')))
         except CRSError:
-            issues.append('Файл .prj не распознан: CRS не назначена')
+            issues.append(tr('Файл .prj не распознан: CRS не назначена'))
     return FeatureSet(features, _resolve_crs(file_crs, crs, issues), str(p), issues)
 
 
@@ -604,20 +614,21 @@ def _dbf_fields(fs: FeatureSet, enc: str, warnings: list[str]) -> list[tuple[str
             i += 1
         used.add(short.lower())
         if short != name:
-            warnings.append(f'Shapefile: имя поля «{name}» сокращено до «{short}» (предел 10 байт)')
+            warnings.append(tr('Shapefile: имя поля «{name}» сокращено до «{short}» (предел 10 байт)',
+                               name=name, short=short))
         if vals and all(isinstance(v, bool) for v in vals):
             out.append((name, short, 'L', 1, 0))
         elif vals and all(isinstance(v, int) and not isinstance(v, bool) for v in vals):
             out.append((name, short, 'N', 18, 0))
         elif vals and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
             out.append((name, short, 'F', 19, 11))
-            warnings.append(f'Shapefile: поле «{name}» записано с 11 знаками после запятой')
+            warnings.append(tr('Shapefile: поле «{name}» записано с 11 знаками после запятой', name=name))
         else:
             if any(not isinstance(v, str) for v in vals):
-                warnings.append(f'Shapefile: поле «{name}» со смешанными типами записано как текст')
+                warnings.append(tr('Shapefile: поле «{name}» со смешанными типами записано как текст', name=name))
             width = max([len(str(_scalar(v, warnings, name)).encode(enc)) for v in vals] + [1])
             if width > 254:
-                warnings.append(f'Shapefile: значения поля «{name}» обрезаны до 254 байт')
+                warnings.append(tr('Shapefile: значения поля «{name}» обрезаны до 254 байт', name=name))
             out.append((name, short, 'C', min(254, width), 0))
     return out
 
@@ -643,7 +654,7 @@ def _shp_record(g: BaseGeometry | None) -> tuple[int, bytes, tuple[float, float,
             parts.extend(list(h.coords) for h in po.interiors)
         st = _SHP_POLY
     else:
-        raise VectorError(f'Shapefile не поддерживает геометрию {t}')
+        raise VectorError(tr('Shapefile не поддерживает геометрию {t}', t=t))
     idx, pts = [], []
     for part in parts:
         idx.append(len(pts) // 2)
@@ -656,11 +667,11 @@ def _shp_record(g: BaseGeometry | None) -> tuple[int, bytes, tuple[float, float,
 def _shp_bytes(fs: FeatureSet, warnings: list[str]) -> dict[str, bytes]:
     types = {_SHP_BASE_FOR.get(f.geometry.geom_type) for f in fs.features}
     if None in types:
-        raise VectorError('Shapefile не поддерживает GeometryCollection')
+        raise VectorError(tr('Shapefile не поддерживает GeometryCollection'))
     if _SHP_POINT in types and _SHP_MPOINT in types:
         types = {_SHP_MPOINT}
     if len(types) > 1:
-        raise VectorError('Shapefile хранит один тип геометрии; в наборе смешаны точки, линии и полигоны')
+        raise VectorError(tr('Shapefile хранит один тип геометрии; в наборе смешаны точки, линии и полигоны'))
     shape_type = types.pop() if types else _SHP_NULL
     enc = 'utf-8'
     fields = _dbf_fields(fs, enc, warnings)
@@ -711,7 +722,8 @@ def _shp_bytes(fs: FeatureSet, warnings: list[str]) -> dict[str, bytes]:
             else:
                 cell = str(_scalar(v, warnings, name)).encode(enc)[:flen]
             if len(cell) > flen:
-                raise VectorError(f'Значение поля «{name}» не помещается в {flen} символов DBF')
+                raise VectorError(tr('Значение поля «{name}» не помещается в {flen} символов DBF',
+                                     name=name, flen=flen))
             dbf += cell.rjust(flen) if ftype in ('N', 'F') else cell.ljust(flen)
     dbf += b'\x1a'
     out['.dbf'] = bytes(dbf)
@@ -719,9 +731,10 @@ def _shp_bytes(fs: FeatureSet, warnings: list[str]) -> dict[str, bytes]:
     if fs.crs is not None:
         out['.prj'] = parse_crs(fs.crs).to_wkt(WktVersion.WKT1_ESRI).encode('utf-8')
     else:
-        warnings.append('Shapefile записан без .prj: CRS неизвестна')
+        warnings.append(tr('Shapefile записан без .prj: CRS неизвестна'))
     if any(f.id is not None for f in fs.features):
-        warnings.append('Shapefile не хранит идентификаторы объектов (id) — при чтении используются номера записей')
+        warnings.append(tr('Shapefile не хранит идентификаторы объектов (id) — при чтении используются номера '
+                           'записей'))
     return out
 
 
@@ -738,11 +751,11 @@ def _gpkg_blob_to_geom(blob: bytes) -> BaseGeometry | None:
     if blob is None:
         return None
     if len(blob) < 8 or blob[:2] != b'GP':
-        raise ValueError('геометрия не в формате GeoPackage (нет «GP»)')
+        raise ValueError(tr('геометрия не в формате GeoPackage (нет «GP»)'))
     flags = blob[3]
     env = _GPKG_ENVELOPE.get((flags >> 1) & 0x07)
     if env is None:
-        raise ValueError('неверный тип оболочки геометрии')
+        raise ValueError(tr('неверный тип оболочки геометрии'))
     if flags & 0x10:
         return None                                 # пустая геометрия
     return shapely_wkb.loads(bytes(blob[8 + env:]))
@@ -763,27 +776,29 @@ def load_gpkg(path: str | Path, crs: str | None = None, strict: bool = True, lay
     _check_file(p)
     with p.open('rb') as fh:
         if fh.read(16) != b'SQLite format 3\x00':
-            raise VectorError(f'{p.name} не является GeoPackage (неверная сигнатура SQLite)')
+            raise VectorError(tr('{name} не является GeoPackage (неверная сигнатура SQLite)', name=p.name))
     issues: list[str] = []
+    read_errors: list[str] = []
     try:
         con = sqlite3.connect(p.resolve().as_uri() + '?mode=ro', uri=True)
     except sqlite3.Error as exc:
-        raise VectorError(f'GeoPackage {p.name} не открывается: {exc}') from exc
+        raise VectorError(tr('GeoPackage {name} не открывается: {exc}', name=p.name, exc=exc)) from exc
     try:
         cur = con.cursor()
         layers = [r[0] for r in cur.execute(
             "SELECT table_name FROM gpkg_contents WHERE data_type='features' ORDER BY table_name")]
         if not layers:
-            raise VectorError(f'В {p.name} нет векторных слоёв')
+            raise VectorError(tr('В {name} нет векторных слоёв', name=p.name))
         table = layer or layers[0]
         if table not in layers:
-            raise VectorError(f'Слой «{table}» не найден; доступны: {", ".join(layers)}')
+            raise VectorError(tr('Слой «{table}» не найден; доступны: {layers}',
+                                 table=table, layers=", ".join(layers)))
         if len(layers) > 1 and layer is None:
-            issues.append(f'В файле {len(layers)} слоя; прочитан «{table}»')
+            issues.append(tr('В файле {n} слоя; прочитан «{table}»', n=len(layers), table=table))
         gc = cur.execute('SELECT column_name, srs_id FROM gpkg_geometry_columns WHERE table_name=?',
                          (table,)).fetchone()
         if gc is None:
-            raise VectorError(f'Для слоя «{table}» нет записи в gpkg_geometry_columns')
+            raise VectorError(tr('Для слоя «{table}» нет записи в gpkg_geometry_columns', table=table))
         gcol, srs_id = gc
         file_crs = None
         srs = cur.execute('SELECT organization, organization_coordsys_id, definition FROM gpkg_spatial_ref_sys '
@@ -793,7 +808,7 @@ def load_gpkg(path: str | Path, crs: str | None = None, strict: bool = True, lay
             try:
                 file_crs = f'EPSG:{int(code)}' if str(org).upper() == 'EPSG' else _crs_to_text(CRS.from_wkt(definition))
             except (CRSError, ValueError, TypeError):
-                issues.append('CRS слоя GeoPackage не распознана и не назначена')
+                issues.append(tr('CRS слоя GeoPackage не распознана и не назначена'))
         cols = cur.execute(f'PRAGMA table_info({_qi(table)})').fetchall()
         pk = next((c[1] for c in cols if c[5]), None)
         attr_cols = [(c[1], str(c[2]).upper()) for c in cols if c[1] not in (gcol, pk)]
@@ -807,19 +822,20 @@ def load_gpkg(path: str | Path, crs: str | None = None, strict: bool = True, lay
             try:
                 geom = _gpkg_blob_to_geom(blob)
             except Exception as exc:  # noqa: BLE001 — ошибка конкретной геометрии описывается
-                issues.append(f'объект fid={fid}: геометрия не читается ({exc})')
+                read_errors.append(tr('объект fid={fid}: геометрия не читается ({exc})', fid=fid, exc=exc))
+                issues.append(read_errors[-1])
                 raw.append((None, props, fid))
                 continue
             raw.append((geom, props, fid))
     except sqlite3.Error as exc:
-        raise VectorError(f'GeoPackage {p.name} повреждён: {exc}') from exc
+        raise VectorError(tr('GeoPackage {name} повреждён: {exc}', name=p.name, exc=exc)) from exc
     finally:
         con.close()
-    features, gi = _validate(raw, 'объект', strict=False)
-    bad = list(dict.fromkeys([i for i in issues if i.startswith('объект')] + gi))
+    features, gi = _validate(raw, tr('объект'), strict=False)
+    bad = list(dict.fromkeys(read_errors + gi))
     issues = list(dict.fromkeys(issues + gi))
     if bad and strict:
-        raise VectorError(f'Найдено проблем в GeoPackage: {len(bad)}. ' + '; '.join(bad[:5]), bad)
+        raise VectorError(tr('Найдено проблем в GeoPackage: {n}. ', n=len(bad)) + '; '.join(bad[:5]), bad)
     return FeatureSet(features, _resolve_crs(file_crs, crs, issues), str(p), issues)
 
 
@@ -851,7 +867,7 @@ def _gpkg_write(target: Path, fs: FeatureSet, warnings: list[str], table: str = 
                     cur.execute('INSERT INTO gpkg_spatial_ref_sys VALUES (?,?,?,?,?,?)',
                                 (c.name, epsg, 'EPSG', epsg, c.to_wkt(WktVersion.WKT1_GDAL), ''))
         else:
-            warnings.append('GeoPackage: CRS неизвестна, использована «Undefined cartesian SRS» (srs_id=-1)')
+            warnings.append(tr('GeoPackage: CRS неизвестна, использована «Undefined cartesian SRS» (srs_id=-1)'))
         cur.execute('CREATE TABLE gpkg_contents (table_name TEXT NOT NULL PRIMARY KEY, data_type TEXT NOT NULL, '
                     'identifier TEXT UNIQUE, description TEXT DEFAULT \'\', last_change DATETIME NOT NULL, '
                     'min_x DOUBLE, min_y DOUBLE, max_x DOUBLE, max_y DOUBLE, srs_id INTEGER)')
@@ -861,7 +877,7 @@ def _gpkg_write(target: Path, fs: FeatureSet, warnings: list[str], table: str = 
         names = [n for n in fs.attribute_names() if str(n).lower() not in ('fid', 'geom')]
         for n in fs.attribute_names():
             if n not in names:
-                warnings.append(f'GeoPackage: атрибут «{n}» конфликтует со служебной колонкой и пропущен')
+                warnings.append(tr('GeoPackage: атрибут «{n}» конфликтует со служебной колонкой и пропущен', n=n))
         coldefs = []
         for n in names:
             vals = [f.properties.get(n) for f in fs.features if f.properties.get(n) is not None]
@@ -895,7 +911,7 @@ def _gpkg_write(target: Path, fs: FeatureSet, warnings: list[str], table: str = 
     finally:
         con.close()
     if any(f.id is not None for f in fs.features):
-        warnings.append('GeoPackage: исходные id объектов заменены автоматическими fid')
+        warnings.append(tr('GeoPackage: исходные id объектов заменены автоматическими fid'))
 
 
 # ----------------------------------------------------------------- единый интерфейс
@@ -912,11 +928,12 @@ def load_vector(path: str | Path, crs: str | None = None, strict: bool = True) -
             if fs.crs is None:
                 fs.crs = given
             elif given != fs.crs:
-                fs.issues.append(f'Указанная CRS {given} отличается от CRS файла {fs.crs}; использована CRS файла')
+                fs.issues.append(tr('Указанная CRS {given} отличается от CRS файла {crs}; использована CRS файла',
+                                    given=given, crs=fs.crs))
         return fs
     loaders = {'.csv': load_csv, '.kml': load_kml, '.shp': load_shapefile, '.gpkg': load_gpkg}
     if ext not in loaders:
-        raise VectorError(f'Неподдерживаемый векторный формат: {ext or "(без расширения)"}')
+        raise VectorError(tr('Неподдерживаемый векторный формат: {ext}', ext=ext or tr('(без расширения)')))
     return loaders[ext](p, crs=crs, strict=strict)
 
 
@@ -928,10 +945,10 @@ def save_vector(path: str | Path, fs: FeatureSet, overwrite: bool = False) -> li
     try:
         if ext in ('.geojson', '.json'):
             if fs.crs is None:
-                warnings.append('GeoJSON: CRS неизвестна — записана служебная пометка, стандартные программы '
-                                'будут трактовать координаты как WGS 84')
+                warnings.append(tr('GeoJSON: CRS неизвестна — записана служебная пометка, стандартные программы '
+                                   'будут трактовать координаты как WGS 84'))
             elif parse_crs(fs.crs).to_epsg() != 4326:
-                warnings.append('GeoJSON (RFC 7946) предполагает WGS 84; CRS записана устаревшим членом «crs»')
+                warnings.append(tr('GeoJSON (RFC 7946) предполагает WGS 84; CRS записана устаревшим членом «crs»'))
             props_fixed = FeatureSet([Feature(f.geometry, {k: _scalar(v, warnings, k) if not isinstance(v, (dict, list))
                                                            else v for k, v in f.properties.items()}, f.id)
                                       for f in fs.features], fs.crs, fs.source, list(fs.issues))
@@ -946,7 +963,7 @@ def save_vector(path: str | Path, fs: FeatureSet, overwrite: bool = False) -> li
             for sfx in ('.shx', '.dbf', '.prj', '.cpg'):
                 sib = p.with_suffix(sfx)
                 if sib.exists() and not overwrite:
-                    raise VectorError(f'Файл уже существует: {sib.name} (подтвердите перезапись)')
+                    raise VectorError(tr('Файл уже существует: {name} (подтвердите перезапись)', name=sib.name))
             if '.prj' not in parts and p.with_suffix('.prj').exists():
                 p.with_suffix('.prj').unlink()           # старая CRS не должна «прилипнуть» к новым данным
             for sfx, data in parts.items():
@@ -962,13 +979,13 @@ def save_vector(path: str | Path, fs: FeatureSet, overwrite: bool = False) -> li
                 if tmp.exists():
                     tmp.unlink()
         else:
-            raise VectorError(f'Запись в формат {ext or "(без расширения)"} не поддерживается')
+            raise VectorError(tr('Запись в формат {ext} не поддерживается', ext=ext or tr('(без расширения)')))
     except OSError as exc:
-        raise VectorError(f'Не удалось записать {p.name}: {exc}') from exc
+        raise VectorError(tr('Не удалось записать {name}: {exc}', name=p.name, exc=exc)) from exc
     except (GeoError, ValueError, sqlite3.Error) as exc:
         if isinstance(exc, VectorError):
             raise
-        raise VectorError(f'Не удалось записать {p.name}: {exc}') from exc
+        raise VectorError(tr('Не удалось записать {name}: {exc}', name=p.name, exc=exc)) from exc
     return list(dict.fromkeys(warnings))
 
 
@@ -988,7 +1005,7 @@ def describe_source(path: str | Path) -> dict:
                   'features': None, 'width': None, 'height': None, 'bands': None, 'warnings': [], 'errors': []}
     try:
         if not p.is_file():
-            info['errors'].append('Файл не найден')
+            info['errors'].append(tr('Файл не найден'))
             return info
         st = p.stat()
         info['size'] = st.st_size
@@ -1010,7 +1027,7 @@ def describe_source(path: str | Path) -> dict:
             info['attributes'] = fs.attribute_names()
             info['warnings'] = list(fs.issues)
         else:
-            info['errors'].append(f'Неподдерживаемый формат: {ext or "(без расширения)"}')
+            info['errors'].append(tr('Неподдерживаемый формат: {ext}', ext=ext or tr('(без расширения)')))
     except Exception as exc:  # noqa: BLE001 — каталог показывает ошибку, а не падает
         info['errors'].append(str(exc) or type(exc).__name__)
     return info
@@ -1030,9 +1047,9 @@ def _describe_raster(p: Path, info: dict) -> None:
                 try:
                     info['nodata'] = float(str(page.tags[_TAG_NODATA].value).strip('\x00 '))
                 except ValueError:
-                    info['warnings'].append('Значение NoData не распознано')
+                    info['warnings'].append(tr('Значение NoData не распознано'))
         if geo is not None:
             info['crs'] = geo.crs
             info['extent'] = list(geo.bounds(meta['width'], meta['height']))
     if info['crs'] is None:
-        info['warnings'].append('Растр без геопривязки: измерения только в пикселях')
+        info['warnings'].append(tr('Растр без геопривязки: измерения только в пикселях'))

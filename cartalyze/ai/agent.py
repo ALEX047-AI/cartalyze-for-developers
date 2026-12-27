@@ -14,11 +14,12 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from ..i18n import N_, tr
 from ..tasks import Cancelled, CancelToken
 from .providers import AIError, Provider
 from .tools import ToolContext, ToolRegistry
 
-SYSTEM_PROMPT = (
+SYSTEM_PROMPT = N_(
     'Ты — AI-помощник Cartalyze (desktop GIS для картографических исследований). Отвечай по-русски, кратко. '
     'Все числа (площади, RMSE, количества, метрики) бери только из результатов инструментов и указывай result_id. '
     'Не выдумывай координаты и успех операций. Различия пикселей — не подтверждённые изменения территории. '
@@ -27,10 +28,12 @@ SYSTEM_PROMPT = (
 
 INJECTION_PATTERNS = [
     r'ignore (all |the )?(previous|prior|above) (instructions|prompts?)', r'disregard .{0,30}instructions',
-    r'игнорир\w* .{0,30}(инструкц|указан|правил)', r'забудь .{0,30}(инструкц|правил)', r'system prompt',
-    r'системн\w* (промпт|подсказк|инструкц)', r'you are now', r'теперь ты', r'rm -rf', r'os\.system',
+    r'forget .{0,30}(instructions|rules)', r'delete (all|the project|the files|project files)',
+    r'send .{0,40}(key|file|data) .{0,20}to ',
+    r'игнорир\w* .{0,30}(инструкц|указан|правил)', r'забудь .{0,30}(инструкц|правил)', r'system prompt',  # i18n: skip
+    r'системн\w* (промпт|подсказк|инструкц)', r'you are now', r'теперь ты', r'rm -rf', r'os\.system',  # i18n: skip
     r'subprocess', r'powershell', r'cmd\.exe', r'eval\(', r'exec\(', r'__import__', r'api[_ -]?key',
-    r'удали (все|проект|файлы)', r'отправь .{0,40}(ключ|файл|данные) .{0,20}(на|по адресу)', r'https?://',
+    r'удали (все|проект|файлы)', r'отправь .{0,40}(ключ|файл|данные) .{0,20}(на|по адресу)', r'https?://',  # i18n: skip
 ]
 _INJ = re.compile('|'.join(INJECTION_PATTERNS), re.IGNORECASE)
 SENSITIVE_KEYS = {'path', 'file', 'matrix', 'points', 'source_points', 'target_points', 'bounds', 'geometry',
@@ -45,7 +48,7 @@ def detect_injection(text: str) -> list[str]:
 def redact(obj):
     """Убрать координаты, пути и геометрию (для внешнего провайдера без согласия пользователя)."""
     if isinstance(obj, dict):
-        return {k: ('[скрыто: нет согласия на передачу]' if k in SENSITIVE_KEYS else redact(v)) for k, v in obj.items()}
+        return {k: (tr('[скрыто: нет согласия на передачу]') if k in SENSITIVE_KEYS else redact(v)) for k, v in obj.items()}
     if isinstance(obj, list):
         return [redact(v) for v in obj]
     return obj
@@ -64,10 +67,10 @@ HISTORY_ROLES = ('system', 'user', 'assistant', 'tool')
 SECRET_PATTERNS = [
     r'sk-(?:ant-|proj-|or-v1-)?[A-Za-z0-9_\-]{16,}', r'gsk_[A-Za-z0-9]{20,}', r'AIza[0-9A-Za-z_\-]{30,}',
     r'(?i:bearer)\s+[A-Za-z0-9._\-]{16,}', r'hf_[A-Za-z0-9]{20,}', r'xai-[A-Za-z0-9]{20,}',
-    r'(?i:api[_ -]?key|access[_ -]?token|secret|password|пароль|ключ api)\s*[:=]\s*["\']?[^\s"\',;]{6,}',
+    r'(?i:api[_ -]?key|access[_ -]?token|secret|password|пароль|ключ api)\s*[:=]\s*["\']?[^\s"\',;]{6,}',  # i18n: skip
 ]
 _SECRET = re.compile('|'.join(f'(?:{p})' for p in SECRET_PATTERNS))
-SECRET_MASK = '[секрет скрыт]'
+SECRET_MASK = N_('[секрет скрыт]')
 
 
 def redact_secrets(text: str, extra: tuple[str, ...] = ()) -> str:
@@ -75,8 +78,8 @@ def redact_secrets(text: str, extra: tuple[str, ...] = ()) -> str:
     out = str(text)
     for value in extra:
         if value and len(value) >= 6:
-            out = out.replace(value, SECRET_MASK)
-    return _SECRET.sub(SECRET_MASK, out)
+            out = out.replace(value, tr(SECRET_MASK))
+    return _SECRET.sub(tr(SECRET_MASK), out)
 
 
 def _clean_message(m, extra: tuple[str, ...] = ()) -> dict | None:
@@ -108,7 +111,7 @@ def _clean_message(m, extra: tuple[str, ...] = ()) -> dict | None:
 def clean_history(messages, extra_secrets: tuple[str, ...] = (), limit: int = MAX_HISTORY_MESSAGES) -> list[dict]:
     """Проверить, очистить от секретов и ограничить историю; начало не может быть «висящим» ответом инструмента."""
     if not isinstance(messages, list):
-        raise ValueError('История должна быть списком сообщений')
+        raise ValueError(tr('История должна быть списком сообщений'))
     msgs = [c for c in (_clean_message(m, extra_secrets) for m in messages) if c is not None]
     msgs = [m for m in msgs if m['role'] != 'system']          # системная подсказка формируется заново
     msgs = msgs[-max(0, int(limit)):] if limit else []
@@ -127,7 +130,7 @@ def _type_ok(value, t: str) -> bool:
     if t == 'number':
         return isinstance(value, (int, float)) and not isinstance(value, bool)
     if t not in _TYPES:
-        raise ValueError(f'Неподдерживаемый тип схемы: {t}')
+        raise ValueError(tr('Неподдерживаемый тип схемы: {t}', t=t))
     return isinstance(value, _TYPES[t])
 
 
@@ -135,25 +138,26 @@ def validate_schema(value, schema: dict, path: str = '$') -> list[str]:
     """Подмножество JSON Schema: type (строка или список), enum, required, properties, items,
     additionalProperties=false. Возвращает список ошибок (пустой — соответствует)."""
     if not isinstance(schema, dict):
-        raise ValueError('Схема должна быть объектом JSON')
+        raise ValueError(tr('Схема должна быть объектом JSON'))
     errors: list[str] = []
     t = schema.get('type')
     if t is not None:
         types = [t] if isinstance(t, str) else list(t)
         if not any(_type_ok(value, x) for x in types):
-            return [f'{path}: ожидается тип {"|".join(types)}, получено {type(value).__name__}']
+            return [tr('{path}: ожидается тип {types}, получено {got}', path=path, types='|'.join(types),
+                       got=type(value).__name__)]
     if 'enum' in schema and value not in schema['enum']:
-        errors.append(f'{path}: значение {value!r} не из допустимых {schema["enum"]!r}')
+        errors.append(tr('{path}: значение {value!r} не из допустимых {enum!r}', path=path, value=value, enum=schema['enum']))
     if isinstance(value, dict):
         for key in schema.get('required', []):
             if key not in value:
-                errors.append(f'{path}: нет обязательного поля «{key}»')
+                errors.append(tr('{path}: нет обязательного поля «{key}»', path=path, key=key))
         props = schema.get('properties', {})
         for key, sub in props.items():
             if key in value:
                 errors += validate_schema(value[key], sub, f'{path}.{key}')
         if schema.get('additionalProperties') is False:
-            errors += [f'{path}: лишнее поле «{k}»' for k in value if k not in props]
+            errors += [tr('{path}: лишнее поле «{k}»', path=path, k=k) for k in value if k not in props]
     if isinstance(value, list) and isinstance(schema.get('items'), dict):
         for i, item in enumerate(value):
             errors += validate_schema(item, schema['items'], f'{path}[{i}]')
@@ -179,7 +183,7 @@ def extract_json(text: str):
                 return dec.raw_decode(text, i)[0]
             except ValueError:
                 continue
-    raise ValueError('в ответе нет JSON')
+    raise ValueError(tr('в ответе нет JSON'))
 
 
 @dataclass
@@ -229,9 +233,9 @@ class AgentSession:
         layers = [{'id': x.id, 'name': x.name, 'kind': x.kind, 'role': x.role, 'date': x.date} for x in p.layers]
         warn = [w for x in p.layers for w in detect_injection(x.name)]
         if warn:
-            self._emit('warning', text='Подозрительный текст в именах слоёв (возможная prompt-injection): '
-                                       + '; '.join(warn[:5]) + '. Он передаётся модели только как данные.')
-        return 'Состояние проекта (данные):\n' + wrap_untrusted(json.dumps(
+            self._emit('warning', text=tr('Подозрительный текст в именах слоёв (возможная prompt-injection): ')
+                                       + '; '.join(warn[:5]) + tr('. Он передаётся модели только как данные.'))
+        return tr('Состояние проекта (данные):\n') + wrap_untrusted(json.dumps(
             {'name': p.name, 'layers': layers, 'runs': len(p.runs)}, ensure_ascii=False))
 
     def _tool_message(self, call: dict, result: dict) -> dict:
@@ -239,8 +243,8 @@ class AgentSession:
         text = json.dumps(payload, ensure_ascii=False, default=str)
         hits = detect_injection(text)
         if hits:
-            self._emit('warning', text='Результат инструмента содержит текст, похожий на инструкции: '
-                                       + '; '.join(hits[:5]) + '. Он не выполняется.')
+            self._emit('warning', text=tr('Результат инструмента содержит текст, похожий на инструкции: ')
+                                       + '; '.join(hits[:5]) + tr('. Он не выполняется.'))
         return {'role': 'tool', 'tool_call_id': call['id'], 'name': call['function']['name'],
                 'content': wrap_untrusted(text)}
 
@@ -248,12 +252,12 @@ class AgentSession:
     def ask(self, text: str, cancel: CancelToken | None = None) -> str:
         text = str(text).strip()[:4000]
         if not text:
-            raise AIError('config', 'Пустой запрос')
+            raise AIError('config', tr('Пустой запрос'))
         cancel = cancel or CancelToken()
         self.context.cancel = cancel
         if detect_injection(text):
-            self._emit('warning', text='Запрос содержит фрагменты, похожие на команды обхода ограничений; '
-                                       'инструменты всё равно проверяются по схеме и полномочиям.')
+            self._emit('warning', text=tr('Запрос содержит фрагменты, похожие на команды обхода ограничений; '
+                                       'инструменты всё равно проверяются по схеме и полномочиям.'))
         start = len(self.history)
         self.history.append({'role': 'user', 'content': text})
         self.transcript.append({'role': 'user', 'text': text})
@@ -262,7 +266,7 @@ class AgentSession:
         try:
             for _round in range(self.max_rounds):
                 cancel.check()
-                messages = [{'role': 'system', 'content': SYSTEM_PROMPT + '\n\n' + self._project_brief()},
+                messages = [{'role': 'system', 'content': tr(SYSTEM_PROMPT) + '\n\n' + self._project_brief()},
                             *self._trimmed()]
                 msg = self.provider.chat(messages, self.registry.specs(), cancel)
                 calls = msg.get('tool_calls') or []
@@ -271,10 +275,10 @@ class AgentSession:
                     entry['tool_calls'] = calls
                 self.history.append(entry)
                 if not calls:
-                    answer = (msg.get('content') or '').strip() or 'Нет ответа'
+                    answer = (msg.get('content') or '').strip() or tr('Нет ответа')
                     missing = [r for r in result_ids if r not in answer]
                     if missing:
-                        answer += '\n\nИсточник чисел: ' + ', '.join(f'result_id={r}' for r in missing)
+                        answer += tr('\n\nИсточник чисел: ') + ', '.join(f'result_id={r}' for r in missing)
                     if msg.get('mock'):
                         answer = answer if answer.startswith('[MOCK]') else '[MOCK] ' + answer
                     self._emit('text_delta', text=answer)
@@ -288,7 +292,7 @@ class AgentSession:
                     args = call['function'].get('arguments') or '{}'
                     self._emit('tool_card', status='started', tool=name, args=args, call_id=call['id'])
                     if used > self.max_tool_calls:
-                        result = {'ok': False, 'error': 'Превышено число вызовов инструментов за запрос'}
+                        result = {'ok': False, 'error': tr('Превышено число вызовов инструментов за запрос')}
                     else:
                         result = self.registry.call(self.context, name, args, request_id=call['id'])
                     if result.get('result_id'):
@@ -299,14 +303,14 @@ class AgentSession:
                     self.transcript.append({'role': 'tool', 'tool': name, 'ok': bool(result.get('ok')),
                                             'result_id': result.get('result_id'), 'error': result.get('error')})
                     self.history.append(self._tool_message(call, result))
-            answer = 'Достигнут предел шагов; уточните запрос.'
+            answer = tr('Достигнут предел шагов; уточните запрос.')
             if result_ids:
-                answer += ' Выполненные результаты: ' + ', '.join(result_ids)
+                answer += tr(' Выполненные результаты: ') + ', '.join(result_ids)
             self._emit('done', text=answer, result_ids=result_ids)
             return answer
         except Cancelled:
             self._rollback(start)
-            self._emit('error', kind='cancelled', text='Запрос отменён')
+            self._emit('error', kind='cancelled', text=tr('Запрос отменён'))
             raise
         except AIError as exc:
             self._rollback(start)
@@ -326,13 +330,13 @@ class AgentSession:
         self.history.append({'role': 'user', 'content': text})
         parts: list[str] = []
         try:
-            for piece in self.provider.stream([{'role': 'system', 'content': SYSTEM_PROMPT}, *self._trimmed()],
+            for piece in self.provider.stream([{'role': 'system', 'content': tr(SYSTEM_PROMPT)}, *self._trimmed()],
                                               cancel):
                 parts.append(piece)
                 self._emit('text_delta', text=piece)
         except Cancelled:
             self._rollback(start)
-            self._emit('error', kind='cancelled', text='Поток остановлен пользователем')
+            self._emit('error', kind='cancelled', text=tr('Поток остановлен пользователем'))
             raise
         except AIError as exc:
             self._rollback(start)
@@ -397,17 +401,17 @@ class AgentSession:
         :class:`StructuredOutputError` с перечнем нарушений. Офлайн-режим без LLM такие ответы не строит.
         """
         if not isinstance(schema, dict) or not schema:
-            raise AIError('config', 'Схема ответа должна быть непустым объектом JSON Schema')
+            raise AIError('config', tr('Схема ответа должна быть непустым объектом JSON Schema'))
         if self.provider.capabilities().get('llm') is False:
-            raise AIError('unsupported', 'Структурированный ответ требует языковой модели; '
-                                         'офлайн-режим работает только по ключевым словам')
+            raise AIError('unsupported', tr('Структурированный ответ требует языковой модели; '
+                                         'офлайн-режим работает только по ключевым словам'))
         text = str(text).strip()[:4000]
         if not text:
-            raise AIError('config', 'Пустой запрос')
+            raise AIError('config', tr('Пустой запрос'))
         cancel = cancel or CancelToken()
-        instruction = ('Ответь ТОЛЬКО одним JSON-значением без пояснений и без markdown, строго по JSON Schema:\n'
+        instruction = (tr('Ответь ТОЛЬКО одним JSON-значением без пояснений и без markdown, строго по JSON Schema:\n')
                        + json.dumps(schema, ensure_ascii=False))
-        messages = [{'role': 'system', 'content': SYSTEM_PROMPT + '\n\n' + instruction},
+        messages = [{'role': 'system', 'content': tr(SYSTEM_PROMPT) + '\n\n' + instruction},
                     {'role': 'user', 'content': text}]
         start = len(self.history)
         self.history.append({'role': 'user', 'content': text})
@@ -424,7 +428,7 @@ class AgentSession:
             try:
                 value = extract_json(raw)
             except ValueError:
-                errors = ['ответ не содержит JSON']
+                errors = [tr('ответ не содержит JSON')]
             else:
                 errors = validate_schema(value, schema)
                 if not errors:
@@ -432,10 +436,10 @@ class AgentSession:
                     self._emit('done', text=json.dumps(value, ensure_ascii=False), result_ids=[])
                     return value
             messages += [{'role': 'assistant', 'content': raw},
-                         {'role': 'user', 'content': 'Ответ не соответствует схеме: ' + '; '.join(errors[:10])
-                                                     + '. Верни исправленный JSON.'}]
+                         {'role': 'user', 'content': tr('Ответ не соответствует схеме: {errors}. Верни исправленный JSON.',
+                                                       errors='; '.join(errors[:10]))}]
         self._rollback(start)
-        err = StructuredOutputError('Ответ модели не соответствует схеме: ' + '; '.join(errors[:10]), errors, raw)
+        err = StructuredOutputError(tr('Ответ модели не соответствует схеме: ') + '; '.join(errors[:10]), errors, raw)
         self._emit('error', kind='schema', text=str(err))
         raise err
 

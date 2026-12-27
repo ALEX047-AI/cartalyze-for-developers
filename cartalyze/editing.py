@@ -15,6 +15,8 @@ from pathlib import Path
 
 from shapely.geometry import LineString, mapping, shape
 
+from .i18n import tr
+
 ACTIONS = ('change_class', 'edit_geometry', 'add', 'delete', 'accept', 'reject', 'merge', 'split')
 
 
@@ -27,14 +29,14 @@ def validate_geometry(geometry: dict) -> None:
     try:
         g = shape(geometry)
     except Exception as exc:  # noqa: BLE001 — любая ошибка разбора означает невалидную геометрию
-        raise EditError(f'Некорректная геометрия: {exc}') from exc
+        raise EditError(tr('Некорректная геометрия: {exc}', exc=exc)) from exc
     if g.is_empty:
-        raise EditError('Пустая геометрия')
+        raise EditError(tr('Пустая геометрия'))
     if not g.is_valid:
         from shapely.validation import explain_validity
-        raise EditError(f'Невалидная геометрия: {explain_validity(g)}')
+        raise EditError(tr('Невалидная геометрия: {reason}', reason=explain_validity(g)))
     if g.geom_type in ('Polygon', 'MultiPolygon') and g.area <= 0:
-        raise EditError('Площадь полигона должна быть больше нуля')
+        raise EditError(tr('Площадь полигона должна быть больше нуля'))
 
 
 def _geojson(geom) -> dict:
@@ -46,12 +48,12 @@ def merge_geometries(geometries: list[dict]) -> dict:
     """Объединение (shapely union) площадных геометрий; результат валиден и непуст."""
     from shapely.ops import unary_union
     if len(geometries) < 2:
-        raise EditError('Для слияния выберите не менее двух объектов')
+        raise EditError(tr('Для слияния выберите не менее двух объектов'))
     for g in geometries:
         validate_geometry(g)
     union = unary_union([shape(g) for g in geometries])
     if union.geom_type not in ('Polygon', 'MultiPolygon'):
-        raise EditError('Сливать можно только площадные объекты')
+        raise EditError(tr('Сливать можно только площадные объекты'))
     out = _geojson(union)
     validate_geometry(out)
     return out
@@ -63,12 +65,12 @@ def bisect_line(geometry: dict) -> list[list[float]]:
     rect = g.minimum_rotated_rectangle
     coords = list(rect.exterior.coords)[:4]
     if len(coords) < 4:
-        raise EditError('Объект вырожден: разрез невозможен')
+        raise EditError(tr('Объект вырожден: разрез невозможен'))
     edges = [(coords[i], coords[(i + 1) % 4]) for i in range(2)]
     (ax, ay), (bx, by) = max(edges, key=lambda e: (e[1][0] - e[0][0]) ** 2 + (e[1][1] - e[0][1]) ** 2)
     length = ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5
     if length == 0:
-        raise EditError('Объект вырожден: разрез невозможен')
+        raise EditError(tr('Объект вырожден: разрез невозможен'))
     ux, uy = (bx - ax) / length, (by - ay) / length       # направление длинной оси
     nx, ny = -uy, ux                                         # перпендикуляр — направление линии разреза
     c = g.centroid
@@ -83,19 +85,19 @@ def split_geometry(geometry: dict, line=None) -> list[dict]:
     g = shape(geometry)
     if line is None:
         if g.geom_type != 'MultiPolygon' or len(g.geoms) < 2:
-            raise EditError('Объект состоит из одной связной части: укажите линию разреза')
+            raise EditError(tr('Объект состоит из одной связной части: укажите линию разреза'))
         parts = list(g.geoms)
     else:
         from shapely.ops import split as shp_split
         try:
             cutter = LineString([tuple(map(float, pt)) for pt in line])
         except Exception as exc:  # noqa: BLE001
-            raise EditError(f'Некорректная линия разреза: {exc}') from exc
+            raise EditError(tr('Некорректная линия разреза: {exc}', exc=exc)) from exc
         if g.geom_type not in ('Polygon', 'MultiPolygon'):
-            raise EditError('Разрезать можно только площадные объекты')
+            raise EditError(tr('Разрезать можно только площадные объекты'))
         parts = [p for p in shp_split(g, cutter).geoms if p.geom_type == 'Polygon' and p.area > 0]
         if len(parts) < 2:
-            raise EditError('Линия не разрезает объект')
+            raise EditError(tr('Линия не разрезает объект'))
     return [_geojson(p) for p in parts]
 
 
@@ -104,7 +106,7 @@ class AnnotationEditor:
         self._pred = tuple(copy.deepcopy(list(predictions)))
         ids = [o.get('id') for o in self._pred]
         if any(i is None for i in ids) or len(set(map(str, ids))) != len(ids):
-            raise EditError('У объектов предсказания должны быть уникальные id')
+            raise EditError(tr('У объектов предсказания должны быть уникальные id'))
         self.source = source
         self.layer_id = layer_id or uuid.uuid4().hex[:8]
         self.edits: list[dict] = []
@@ -163,7 +165,7 @@ class AnnotationEditor:
     # ---- правки -------------------------------------------------------------
     def apply(self, action: str, target: str | int | None = None, **data) -> dict:
         if action not in ACTIONS:
-            raise EditError(f'Действие: {ACTIONS}')
+            raise EditError(tr('Действие: {actions}', actions=ACTIONS))
         cur = self._current()
         if action == 'merge':
             return self._merge(cur, target, data)
@@ -172,20 +174,20 @@ class AnnotationEditor:
         if action == 'add':
             obj = data.get('object')
             if not isinstance(obj, dict) or 'geometry' not in obj:
-                raise EditError('Для добавления нужен объект с геометрией')
+                raise EditError(tr('Для добавления нужен объект с геометрией'))
             validate_geometry(obj['geometry'])
             target = str(target) if target is not None else f'u-{uuid.uuid4().hex[:8]}'
             if target in cur:
-                raise EditError(f'Объект уже существует: {target}')
+                raise EditError(tr('Объект уже существует: {target}', target=target))
             data = {'object': copy.deepcopy(obj)}
         else:
             target = str(target)
             if target not in cur:
-                raise EditError(f'Объект не найден: {target}')
+                raise EditError(tr('Объект не найден: {target}', target=target))
             if action == 'change_class':
                 cls = str(data.get('class', '')).strip()
                 if not cls:
-                    raise EditError('Не указан класс')
+                    raise EditError(tr('Не указан класс'))
                 data = {'class': cls, 'previous': cur[target].get('class')}
             elif action == 'edit_geometry':
                 validate_geometry(data.get('geometry'))
@@ -209,17 +211,17 @@ class AnnotationEditor:
     def _merge(self, cur: dict, target, data: dict) -> dict:
         sources = [str(s) for s in data.get('sources') or []]
         if len(set(sources)) < 2:
-            raise EditError('Для слияния выберите не менее двух разных объектов')
+            raise EditError(tr('Для слияния выберите не менее двух разных объектов'))
         missing = [s for s in sources if s not in cur]
         if missing:
-            raise EditError(f'Объект не найден: {", ".join(missing)}')
+            raise EditError(tr('Объект не найден: {ids}', ids=", ".join(missing)))
         classes = {cur[s].get('class') for s in sources}
         if len(classes) != 1:
-            raise EditError('Сливать можно только объекты одного класса')
+            raise EditError(tr('Сливать можно только объекты одного класса'))
         geom = merge_geometries([cur[s]['geometry'] for s in sources])
         target = str(target) if target is not None else f'm-{uuid.uuid4().hex[:8]}'
         if target in cur and target not in sources:
-            raise EditError(f'Объект уже существует: {target}')
+            raise EditError(tr('Объект уже существует: {target}', target=target))
         confs = [float(cur[s].get('confidence', 1.0)) for s in sources]
         obj = {'class': classes.pop(), 'geometry': geom, 'pixels': int(round(shape(geom).area)),
                'confidence': min(confs), 'merged_from': sources}
@@ -228,7 +230,7 @@ class AnnotationEditor:
     def _split(self, cur: dict, target, data: dict) -> dict:
         target = str(target)
         if target not in cur:
-            raise EditError(f'Объект не найден: {target}')
+            raise EditError(tr('Объект не найден: {target}', target=target))
         src = cur[target]
         line = data.get('line')
         geoms = split_geometry(src['geometry'], line)
@@ -295,7 +297,7 @@ class AnnotationEditor:
         objs = self.predictions if which == 'prediction' else self.effective_objects() if which == 'corrected' \
             else None
         if objs is None:
-            raise EditError("which: 'prediction' или 'corrected'")
+            raise EditError(tr("which: 'prediction' или 'corrected'"))
         out: dict[str, dict] = {}
         for o in objs:
             c = out.setdefault(str(o.get('class')), {'count': 0, 'area': 0.0})
@@ -316,7 +318,7 @@ class AnnotationEditor:
         ed = cls(data.get('predictions', []), data.get('source', ''), data.get('layer_id'))
         for e in data.get('edits', []):
             if e.get('action') not in ACTIONS:
-                raise EditError(f'Неизвестное действие в проекте: {e.get("action")}')
+                raise EditError(tr('Неизвестное действие в проекте: {action}', action=e.get("action")))
             ed.edits.append(copy.deepcopy(e))
         ed._redo = copy.deepcopy(data.get('redo', []))
         return ed
@@ -340,7 +342,7 @@ class AnnotationEditor:
         elif which == 'corrected':
             objs = self.effective_objects()
         else:
-            raise EditError("which: 'prediction' или 'corrected'")
+            raise EditError(tr("which: 'prediction' или 'corrected'"))
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(p.name + '.tmp')

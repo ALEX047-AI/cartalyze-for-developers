@@ -7,6 +7,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolButton, QWidget
 
+from ..i18n import language, tr
 from .icons import icon
 from .layouts import ElidedLabel, fresh_minimum_width
 
@@ -28,7 +29,8 @@ def format_scale(n: int | None) -> str:
             break
     else:
         n = int(round(n / 10000) * 10000)
-    return '1:' + f'{n:,}'.replace(',', ' ')
+    digits = f'{n:,}'
+    return '1:' + (digits.replace(',', ' ') if language() == 'ru' else digits)
 
 
 class MapHeader(QWidget):
@@ -66,19 +68,19 @@ class MapHeader(QWidget):
         lay.addStretch(1)
         self.sync = QToolButton()
         self.sync.setObjectName('chip')
-        self.sync.setText('Синхронно')
+        self.sync.setText(tr('Синхронно'))
         self.sync.setCheckable(True)
         self.sync.setChecked(True)
         self.sync.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.sync.setToolTip('Синхронный масштаб и центр двух карт')
+        self.sync.setToolTip(tr('Синхронный масштаб и центр двух карт'))
         self.sync.toggled.connect(self.sync_toggled)
         lay.addWidget(self.sync)
-        self.btn_out = self._zb('zout', 'Уменьшить · −', self.zoom_out)
+        self.btn_out = self._zb('zout', tr('Уменьшить · −'), self.zoom_out)
         self.scale = QLabel('')
         self.scale.setObjectName('scale')
-        self.scale.setToolTip('Масштаб экрана при 96 dpi; вычисляется только при известной геопривязке')
-        self.btn_in = self._zb('zin', 'Увеличить · +', self.zoom_in)
-        self.btn_fit = self._zb('fit', 'Весь экстент · Home', self.fit)
+        self.scale.setToolTip(tr('Масштаб экрана при 96 dpi; вычисляется только при известной геопривязке'))
+        self.btn_in = self._zb('zin', tr('Увеличить · +'), self.zoom_in)
+        self.btn_fit = self._zb('fit', tr('Весь экстент · Home'), self.fit)
         for w in (self.btn_out, self.scale, self.btn_in, self.btn_fit):
             lay.addWidget(w)
         self._icon_keys = [(self.btn_out, 'zout'), (self.btn_in, 'zin'), (self.btn_fit, 'fit'), (self.sync, 'link')]
@@ -136,8 +138,8 @@ class MapHeader(QWidget):
                     b.setVisible(level < 2)
                 # уровень 3: масштаб убирается из заголовка (он есть в строке состояния и в подсказке «Весь экстент»)
                 self.scale.setVisible(bool(self.scale.text()) and level < 3)
-                self.btn_fit.setToolTip('Весь экстент · Home' + (f'\nМасштаб {self.scale.text()}'
-                                                                if level == 3 and self.scale.text() else ''))
+                self.btn_fit.setToolTip(tr('Весь экстент · Home') + ('\n' + tr('Масштаб {scale}', scale=self.scale.text())
+                                                                    if level == 3 and self.scale.text() else ''))
                 self.layout().setSpacing((8, 6, 4, 4)[level])
                 if fresh_minimum_width(self) <= self.width():
                     break

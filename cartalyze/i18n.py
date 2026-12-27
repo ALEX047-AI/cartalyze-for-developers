@@ -20,14 +20,16 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
-LANGUAGES = {'ru': 'Русский', 'en': 'English'}
+LANGUAGES = {'ru': 'Русский', 'en': 'English'}   # i18n: skip — названия языков на самих языках
 DEFAULT = 'ru'
 LOCALE_DIR = Path(__file__).resolve().parent / 'locale'
 
 _lang = DEFAULT
 _catalogs: dict[str, dict[str, str]] = {}
+_modules: dict[str, dict[str, dict[str, str]]] = {}
 
 
 def language() -> str:
@@ -42,27 +44,56 @@ def set_language(lang: str | None) -> str:
     return _lang
 
 
+def _load(lang: str) -> None:
+    per: dict[str, dict[str, str]] = {}
+    merged: dict[str, str] = {}
+    folder = LOCALE_DIR / lang
+    if folder.is_dir():
+        for f in sorted(folder.glob('*.json')):
+            data = json.loads(f.read_text(encoding='utf-8'))
+            per['cartalyze.' + f.stem] = data
+            merged.update(data)
+    _modules[lang] = per
+    _catalogs[lang] = merged
+
+
 def catalog(lang: str) -> dict[str, str]:
     """Объединённый словарь перевода для языка (загружается один раз)."""
     if lang not in _catalogs:
-        merged: dict[str, str] = {}
-        folder = LOCALE_DIR / lang
-        if folder.is_dir():
-            for f in sorted(folder.glob('*.json')):
-                merged.update(json.loads(f.read_text(encoding='utf-8')))
-        _catalogs[lang] = merged
+        _load(lang)
     return _catalogs[lang]
 
 
 def reload() -> None:
     """Сбросить загруженные словари (для тестов и инструментов)."""
     _catalogs.clear()
+    _modules.clear()
 
 
-def tr(text: str, **kw) -> str:
+def _caller_module(depth: int) -> str:
+    try:
+        return sys._getframe(depth + 1).f_globals.get('__name__', '')
+    except ValueError:                       # pragma: no cover — стек короче ожидаемого
+        return ''
+
+
+def _lookup(lang: str, text: str, module: str) -> str:
+    """Перевод: сначала словарь модуля, из которого вызван перевод (одно русское слово может значить разное
+    в разных окнах — «Вид» как меню и как столбец), затем общий словарь (константы из других модулей)."""
+    if lang == DEFAULT:
+        return text
+    if lang not in _catalogs:
+        _load(lang)
+    own = _modules[lang].get(module)
+    if own is not None and text in own:
+        return own[text]
+    return _catalogs[lang].get(text, text)
+
+
+def tr(text: str, /, **kw) -> str:
     """Перевод строки на текущий язык; при ``kw`` — подстановка через ``str.format``."""
     if _lang != DEFAULT:
-        text = catalog(_lang).get(text, text)
+        text = _lookup(_lang, text, _caller_module(1))
     return text.format(**kw) if kw else text
 
 
@@ -72,10 +103,9 @@ def N_(text: str) -> str:  # noqa: N802 — общепринятое имя по
     return text
 
 
-def tr_lang(lang: str, text: str, **kw) -> str:
+def tr_lang(lang: str, text: str, /, **kw) -> str:
     """Перевод на указанный язык без смены текущего (отчёт на другом языке)."""
-    if lang != DEFAULT:
-        text = catalog(lang).get(text, text)
+    text = _lookup(lang, text, _caller_module(1))
     return text.format(**kw) if kw else text
 
 
@@ -91,7 +121,7 @@ def plural(n: int, one: str, few: str, many: str) -> str:
     ``one`` для 1 и формы ``many`` для остальных чисел."""
     if _lang == DEFAULT:
         return ru_plural_form(n, one, few, many)
-    return tr(one) if abs(int(n)) == 1 else tr(many)
+    return _lookup(_lang, one if abs(int(n)) == 1 else many, _caller_module(1))
 
 
 def num(x: float, digits: int = 1) -> str:

@@ -1,0 +1,12 @@
+{
+ "Ширина и бюджет памяти должны быть положительными": "Width and memory budget must be positive",
+ "Блочный режим поддерживает методы: {methods}": "Tiled mode supports the methods: {methods}",
+ "Ожидаются uint8 HxWx3 одинакового размера": "uint8 HxWx3 images of the same size are expected",
+ "Маска валидности не совпадает по размеру": "The validity mask size does not match",
+ "Блок {i}/{n}": "Block {i}/{n}",
+ "Признаки и гистограммы": "Features and histograms",
+ "Разность": "Difference",
+ "Порог и морфология": "Threshold and morphology",
+ "Готово": "Done",
+ "Метод: {methods}": "Method: {methods}"
+}

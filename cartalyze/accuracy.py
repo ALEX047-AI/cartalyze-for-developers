@@ -18,6 +18,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .i18n import tr
+
 Z95 = 1.959963984540054
 
 
@@ -50,7 +52,7 @@ def confusion(pred_labels: np.ndarray, ref_labels: np.ndarray, classes: list[str
     p = np.asarray(pred_labels).ravel()
     r = np.asarray(ref_labels).ravel()
     if p.shape != r.shape:
-        raise ValueError('Размеры результата и эталона не совпадают')
+        raise ValueError(tr('Размеры результата и эталона не совпадают'))
     if domain is not None:
         keep = np.asarray(domain, bool).ravel()
         p, r = p[keep], r[keep]
@@ -83,15 +85,17 @@ def binary(pred: np.ndarray, ref: np.ndarray, domain: np.ndarray | None = None, 
     pred = np.asarray(pred, bool)
     ref = np.asarray(ref, bool)
     if pred.shape != ref.shape:
-        raise ValueError(f'Размеры результата {pred.shape} и эталона {ref.shape} не совпадают')
+        raise ValueError(tr('Размеры результата {result_shape} и эталона {ref_shape} не совпадают',
+                            result_shape=pred.shape, ref_shape=ref.shape))
     dom = np.ones(pred.shape, bool) if domain is None else np.asarray(domain, bool)
     if block > 1:
         pb, valid = _blocks(pred, dom, block, min_share)
         rb, _ = _blocks(ref, dom, block, min_share)
         pred, ref, dom = pb, rb, valid
-    out = confusion(pred.astype(np.int64), ref.astype(np.int64), ['нет изменений', 'изменение'], dom)
-    ch = out['per_class']['изменение']
-    out.update(basis='блоки' if block > 1 else 'пиксели', block=int(block), min_share=float(min_share),
+    classes = [tr('нет изменений'), tr('изменение')]
+    out = confusion(pred.astype(np.int64), ref.astype(np.int64), classes, dom)
+    ch = out['per_class'][classes[1]]
+    out.update(basis=tr('блоки') if block > 1 else tr('пиксели'), block=int(block), min_share=float(min_share),
                precision=ch['precision'], recall=ch['recall'], f1=ch['f1'], iou=ch['iou'],
                ref_fraction=float(ref[dom].mean()) if dom.any() else float('nan'),
                pred_fraction=float(pred[dom].mean()) if dom.any() else float('nan'))
@@ -114,25 +118,26 @@ def load_reference_mask(path: str | Path, shape: tuple[int, int], georef=None, l
         a = np.asarray(r.array)
         m = (a.max(axis=2) if a.ndim == 3 else a) > 0
         if m.shape != (H, W):
-            raise ValueError(f'Размер маски эталона {m.shape[::-1]} не совпадает с результатом {(W, H)}')
+            raise ValueError(tr('Размер маски эталона {mask_size} не совпадает с результатом {result_size}',
+                                mask_size=m.shape[::-1], result_size=(W, H)))
         return m
     from .io_adapters import load_vector
     fs = load_vector(p)
     out = np.zeros((H, W), np.uint8)
-    tr = None
+    transformer = None
     if georef is not None:
         if fs.crs and georef.crs and fs.crs != georef.crs:
             from pyproj import Transformer
 
             from .geo import parse_crs
-            tr = Transformer.from_crs(parse_crs(fs.crs), parse_crs(georef.crs), always_xy=True)
+            transformer = Transformer.from_crs(parse_crs(fs.crs), parse_crs(georef.crs), always_xy=True)
 
     def px(coords) -> np.ndarray:
         c = np.asarray(coords, float).reshape(-1, 2)[:, :2]
         if georef is None:
             return np.round(c).astype(np.int32)
-        if tr is not None:
-            x, y = tr.transform(c[:, 0], c[:, 1])
+        if transformer is not None:
+            x, y = transformer.transform(c[:, 0], c[:, 1])
             c = np.column_stack([x, y])
         return np.round(georef.xy_to_pixel(c)).astype(np.int32)
 
@@ -159,7 +164,7 @@ def load_reference_mask(path: str | Path, shape: tuple[int, int], georef=None, l
             draw(f.geometry)
             n += 1
     if n == 0:
-        raise ValueError('В эталоне нет подходящих объектов')
+        raise ValueError(tr('В эталоне нет подходящих объектов'))
     return out.astype(bool)
 
 
@@ -182,7 +187,7 @@ def write_report(rep: dict, path: str | Path) -> Path:
         return p
     with p.open('w', newline='', encoding='utf-8-sig') as fh:
         w = csv.writer(fh, delimiter=';')
-        w.writerow(['Показатель', 'Значение'])
+        w.writerow([tr('Показатель'), tr('Значение')])
         for k in ('basis', 'block', 'n', 'overall_accuracy', 'kappa', 'precision', 'recall', 'f1', 'iou',
                   'ref_fraction', 'pred_fraction'):
             if k in rep:
@@ -190,10 +195,10 @@ def write_report(rep: dict, path: str | Path) -> Path:
         lo, hi = rep['oa_ci95']
         w.writerow(['oa_ci95', f'{lo:.6f}–{hi:.6f}'])
         w.writerow([])
-        w.writerow(['эталон \\ результат', *rep['classes']])
+        w.writerow([tr('эталон \\ результат'), *rep['classes']])
         for c, row in zip(rep['classes'], rep['matrix']):
             w.writerow([c, *row])
     with p.open(encoding='utf-8-sig') as fh:
         if 'overall_accuracy' not in fh.read():
-            raise OSError('Проверка чтения отчёта точности не пройдена')
+            raise OSError(tr('Проверка чтения отчёта точности не пройдена'))
     return p

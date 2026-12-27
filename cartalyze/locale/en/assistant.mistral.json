@@ -1,0 +1,19 @@
+{
+ "MISTRAL_BASE_URL должен использовать https": "MISTRAL_BASE_URL must use https",
+ "Некорректный MISTRAL_BASE_URL": "Invalid MISTRAL_BASE_URL",
+ "Тайм-аут должен быть от 0 до 600 секунд": "The timeout must be from 0 to 600 seconds",
+ "Некорректное имя модели": "Invalid model name",
+ "Сервер вернул перенаправление ({code}); перенаправления отключены, ключ не пересылается": "The server returned a redirect ({code}); redirects are disabled, and the key is not forwarded",
+ "Превышено время ожидания ответа Mistral": "Timed out waiting for a response from Mistral",
+ "Сеть недоступна: помощник работает только онлайн": "The network is unavailable: the assistant works only online",
+ "Некорректный ответ сервера": "Invalid server response",
+ "Соединение разорвано: помощник работает только онлайн": "Connection lost: the assistant works only online",
+ "Ключ API отклонён (401). Проверьте MISTRAL_API_KEY": "API key rejected (401). Check MISTRAL_API_KEY",
+ "Модель или адрес API не найдены (404)": "Model or API address not found (404)",
+ "Для API-ключа не подключён тариф/бюджет Mistral (402)": "No Mistral plan or budget is set up for this API key (402)",
+ "Доступ запрещён (403) для этого ключа или модели": "Access is forbidden (403) for this key or model",
+ "Превышен лимит запросов (429). Повторите позже": "Rate limit exceeded (429). Try again later",
+ "Ошибка сервера Mistral (HTTP {code})": "Mistral server error (HTTP {code})",
+ "Ключ API не задан. Помощник отключён; остальные функции работают": "No API key is set. The assistant is off; other functions still work",
+ "Ответ Mistral имеет неожиданный формат": "The Mistral response has an unexpected format"
+}

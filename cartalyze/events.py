@@ -15,6 +15,8 @@ import logging
 import threading
 from collections.abc import Callable
 
+from .i18n import tr
+
 TOPICS = ('project.changed', 'layer.added', 'layer.removed', 'run.finished', 'job.updated', 'ai.message')
 WILDCARD = '*'
 
@@ -33,10 +35,10 @@ class EventBus:
     def subscribe(self, topic: str, fn: Subscriber) -> int:
         """Подписать ``fn(topic=..., **payload)`` на тему; возвращает токен для отписки."""
         if not callable(fn):
-            raise TypeError('Подписчик должен быть вызываемым объектом')
+            raise TypeError(tr('Подписчик должен быть вызываемым объектом'))
         topic = str(topic)
         if not topic:
-            raise ValueError('Пустая тема события')
+            raise ValueError(tr('Пустая тема события'))
         with self._lock:
             token = next(self._ids)
             self._subs[token] = (topic, fn)

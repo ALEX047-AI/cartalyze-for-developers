@@ -41,18 +41,19 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import N_, tr
 from ..project import Project, ProjectError, parse_date
 from .layouts import enable_header_tips
 
 VECTOR_SAVE_FORMATS = {'geojson': ('GeoJSON', '.geojson'), 'shp': ('Shapefile (SHP)', '.shp'),
                        'gpkg': ('GeoPackage', '.gpkg'), 'kml': ('KML', '.kml'), 'csv': ('CSV (WKT)', '.csv')}
-RESULT_FORMAT_LABELS = {'png': 'PNG (наложение)', 'jpeg': 'JPEG (наложение)', 'geotiff': 'GeoTIFF (маска)',
-                        'geojson': 'GeoJSON (контуры)', 'csv': 'CSV (области)', 'json': 'JSON (метаданные)',
-                        'html': 'HTML-отчёт', 'difference': 'PNG (модуль различия)',
-                        'heatmap': 'PNG (тепловая карта)'}
-SOURCE_TYPES = {'scan': 'Скан карты', 'raster': 'Растр с привязкой', 'vector': 'Вектор', 'dem': 'Рельеф (DEM)'}
-IMPORT_ROLES = {'reference': 'Эталон (A)', 'moving': 'Совмещаемая (B)', 'other': 'Прочее'}
-STATUS_TITLES = ('Готово', 'Требует проверки', 'Отменено')
+RESULT_FORMAT_LABELS = {'png': N_('PNG (наложение)'), 'jpeg': N_('JPEG (наложение)'), 'geotiff': N_('GeoTIFF (маска)'),
+                        'geojson': N_('GeoJSON (контуры)'), 'csv': N_('CSV (области)'), 'json': N_('JSON (метаданные)'),
+                        'html': N_('HTML-отчёт'), 'difference': N_('PNG (модуль различия)'),
+                        'heatmap': N_('PNG (тепловая карта)')}
+SOURCE_TYPES = {'scan': N_('Скан карты'), 'raster': N_('Растр с привязкой'), 'vector': N_('Вектор'), 'dem': N_('Рельеф (DEM)')}
+IMPORT_ROLES = {'reference': N_('Эталон (A)'), 'moving': N_('Совмещаемая (B)'), 'other': N_('Прочее')}
+STATUS_TITLES = (N_('Готово'), N_('Требует проверки'), N_('Отменено'))
 
 
 def _muted(text: str) -> QLabel:
@@ -86,7 +87,7 @@ def _split_win(obj, parent=None):
         return obj, None, parent
     if hasattr(obj, 'project'):
         return obj.project, obj, parent if parent is not None else (obj if isinstance(obj, QWidget) else None)
-    raise TypeError('Ожидается Project или главное окно')
+    raise TypeError(tr('Ожидается Project или главное окно'))
 
 
 def project_crs(project: Project) -> str | None:
@@ -108,11 +109,11 @@ def _fmt_size(n) -> str:
     if n is None:
         return '—'
     n = float(n)
-    for unit in ('Б', 'КБ', 'МБ', 'ГБ'):
-        if n < 1024 or unit == 'ГБ':
-            return f'{n:.0f} {unit}' if unit == 'Б' else f'{n:.1f} {unit}'
+    for unit in (N_('Б'), N_('КБ'), N_('МБ'), N_('ГБ')):
+        if n < 1024 or unit == N_('ГБ'):
+            return f'{n:.0f} {tr(unit)}' if unit == N_('Б') else f'{n:.1f} {tr(unit)}'
         n /= 1024
-    return f'{n:.1f} ГБ'
+    return f'{n:.1f} {tr("ГБ")}'
 
 
 def _safe_name(name: str) -> str:
@@ -128,46 +129,46 @@ class NewProjectDialog(QDialog):
     def __init__(self, parent=None, default_folder: str | Path | None = None, default_crs: str | None = None) -> None:
         super().__init__(parent)
         from .. import settings as cz
-        self.setWindowTitle('Новый проект')
+        self.setWindowTitle(tr('Новый проект'))
         self.setMinimumWidth(560)
         self.result_dict: dict | None = None
-        self.name = QLineEdit('Новый проект')
+        self.name = QLineEdit(tr('Новый проект'))
         self.folder = QLineEdit(str(default_folder or cz.projects_dir()))
-        browse = QPushButton('Обзор…')
+        browse = QPushButton(tr('Обзор…'))
         browse.clicked.connect(self._browse)
         frow = QHBoxLayout()
         frow.addWidget(self.folder, 1)
         frow.addWidget(browse)
         self.crs = QLineEdit(default_crs or cz.default_crs())
         self.crs.setPlaceholderText('EPSG:4326, EPSG:32637 …')
-        self.no_crs = QCheckBox('Без геопривязки (пиксельные координаты, метры не выводятся)')
+        self.no_crs = QCheckBox(tr('Без геопривязки (пиксельные координаты, метры не выводятся)'))
         self.crs_state = _muted('')
         self.description = QPlainTextEdit()
-        self.description.setPlaceholderText('Цель исследования, территория, источники…')
+        self.description.setPlaceholderText(tr('Цель исследования, территория, источники…'))
         self.description.setFixedHeight(80)
         self.error = QLabel('')
         self.error.setObjectName('err')
         self.error.setWordWrap(True)
         form = QFormLayout()
-        form.addRow('Название', self.name)
-        form.addRow('Папка проекта', frow)
-        form.addRow('CRS проекта', self.crs)
+        form.addRow(tr('Название'), self.name)
+        form.addRow(tr('Папка проекта'), frow)
+        form.addRow(tr('CRS проекта'), self.crs)
         form.addRow('', self.crs_state)
         form.addRow('', self.no_crs)
-        form.addRow('Описание', self.description)
+        form.addRow(tr('Описание'), self.description)
         lay = QVBoxLayout(self)
-        lay.addWidget(_head('Новый проект', 'Исследовательский проект: источники, привязка, история вычислений'))
+        lay.addWidget(_head(tr('Новый проект'), tr('Исследовательский проект: источники, привязка, история вычислений')))
         lay.addLayout(form)
-        lay.addWidget(_muted('Источники добавляются на следующем шаге. Проект хранит ссылки на файлы и их '
-                             'контрольные суммы; исходные файлы не изменяются.'))
+        lay.addWidget(_muted(tr('Источники добавляются на следующем шаге. Проект хранит ссылки на файлы и их '
+                                'контрольные суммы; исходные файлы не изменяются.')))
         lay.addWidget(self.error)
         row = QHBoxLayout()
         row.addStretch(1)
-        cancel = QPushButton('Отмена')
+        cancel = QPushButton(tr('Отмена'))
         cancel.clicked.connect(self.reject)
-        self.create_btn = QPushButton('Создать')
+        self.create_btn = QPushButton(tr('Создать'))
         self.create_btn.clicked.connect(lambda: self._finish(False))
-        self.create_add_btn = QPushButton('Создать и добавить данные')
+        self.create_add_btn = QPushButton(tr('Создать и добавить данные'))
         self.create_add_btn.setProperty('primary', True)
         self.create_add_btn.setDefault(True)
         self.create_add_btn.clicked.connect(lambda: self._finish(True))
@@ -180,7 +181,7 @@ class NewProjectDialog(QDialog):
         self._check_crs()
 
     def _browse(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, 'Папка проекта', self.folder.text())
+        d = QFileDialog.getExistingDirectory(self, tr('Папка проекта'), self.folder.text())
         if d:
             self.folder.setText(d)
 
@@ -188,14 +189,14 @@ class NewProjectDialog(QDialog):
         """None — CRS верна (или не нужна); иначе текст ошибки."""
         self.crs.setEnabled(not self.no_crs.isChecked())
         if self.no_crs.isChecked():
-            self.crs_state.setText('Проект без CRS: измерения только в пикселях')
+            self.crs_state.setText(tr('Проект без CRS: измерения только в пикселях'))
             return None
         from ..geo import parse_crs
         try:
             crs = parse_crs(self.crs.text().strip())
         except Exception as exc:  # noqa: BLE001
-            self.crs_state.setText(f'CRS не распознана: {exc}')
-            return 'Укажите корректную CRS (например, EPSG:4326) или отметьте «Без геопривязки»'
+            self.crs_state.setText(tr('CRS не распознана: {error}', error=exc))
+            return tr('Укажите корректную CRS (например, EPSG:4326) или отметьте «Без геопривязки»')
         epsg = crs.to_epsg()
         self.crs_state.setText(crs.name + (f' · EPSG:{epsg}' if epsg else ''))
         return None
@@ -216,14 +217,14 @@ class NewProjectDialog(QDialog):
 
     def validate(self) -> str | None:
         if not self.name.text().strip():
-            return 'Введите название проекта'
+            return tr('Введите название проекта')
         if not self.folder.text().strip():
-            return 'Выберите папку проекта'
+            return tr('Выберите папку проекта')
         err = self._check_crs()
         if err:
             return err
         if Path(self.values()['path']).exists():
-            return 'В этой папке уже есть проект с таким названием'
+            return tr('В этой папке уже есть проект с таким названием')
         return None
 
     def _finish(self, add_data: bool) -> None:
@@ -244,7 +245,7 @@ def create_project(spec: dict) -> Project:
     """Создать и сохранить проект по результату NewProjectDialog (папка создаётся при необходимости)."""
     path = Path(spec['path'])
     if path.exists():
-        raise ProjectError('Проект с таким именем уже существует')
+        raise ProjectError(tr('Проект с таким именем уже существует'))
     path.parent.mkdir(parents=True, exist_ok=True)
     project = Project(spec.get('name') or path.stem)
     if spec.get('crs'):
@@ -271,36 +272,38 @@ def inspect_file(path: str | Path, project: Project | None = None, memory_limit:
     limit = int(memory_limit or cz.memory_limit_bytes())
     checks: list[tuple[str, str, str]] = []
     if info['errors']:
-        checks.append(('Файл читается', 'err', '; '.join(map(str, info['errors']))[:200]))
+        checks.append((tr('Файл читается'), 'err', '; '.join(map(str, info['errors']))[:200]))
     else:
-        checks.append(('Файл читается', 'ok', f'{info["format"]}, {_fmt_size(info["size"])}'))
+        checks.append((tr('Файл читается'), 'ok', f'{info["format"]}, {_fmt_size(info["size"])}'))
     pcrs = project_crs(project) if project is not None else None
     if info['crs']:
-        checks.append(('CRS известна', 'ok', str(info['crs'])))
+        checks.append((tr('CRS известна'), 'ok', str(info['crs'])))
     elif info['type'] == 'raster':
-        checks.append(('CRS известна', 'warn', 'Растр без геопривязки: потребуется регистрация по точкам'))
+        checks.append((tr('CRS известна'), 'warn', tr('Растр без геопривязки: потребуется регистрация по точкам')))
     elif info['type'] == 'vector':
-        checks.append(('CRS известна', 'warn', f'CRS в файле нет — будет использована CRS проекта ({pcrs})' if pcrs
-                       else 'CRS в файле нет и у проекта не задана'))
+        checks.append((tr('CRS известна'), 'warn',
+                       tr('CRS в файле нет — будет использована CRS проекта ({crs})', crs=pcrs) if pcrs
+                       else tr('CRS в файле нет и у проекта не задана')))
     if info['type'] == 'raster' and info['width']:
         need = int(info['width']) * int(info['height']) * max(3, int(info['bands'] or 1)) * 4
-        checks.append(('Размер в пределах лимита памяти', 'ok' if need <= limit else 'warn',
-                       f'≈{_fmt_size(need)} при обработке, лимит {_fmt_size(limit)}'
-                       + ('' if need <= limit else ' — будет использована блочная обработка')))
+        checks.append((tr('Размер в пределах лимита памяти'), 'ok' if need <= limit else 'warn',
+                       tr('≈{need} при обработке, лимит {limit}', need=_fmt_size(need), limit=_fmt_size(limit))
+                       + ('' if need <= limit else tr(' — будет использована блочная обработка'))))
     elif info['type'] == 'vector' and info['size'] is not None:
         ok = info['size'] <= MAX_VECTOR_BYTES
-        checks.append(('Размер в пределах лимита памяти', 'ok' if ok else 'err',
-                       f'{_fmt_size(info["size"])}, лимит {_fmt_size(MAX_VECTOR_BYTES)}'))
+        checks.append((tr('Размер в пределах лимита памяти'), 'ok' if ok else 'err',
+                       tr('{size}, лимит {limit}', size=_fmt_size(info['size']), limit=_fmt_size(MAX_VECTOR_BYTES))))
     for w in info.get('warnings', [])[:3]:
-        if 'без геопривязки' not in str(w):
-            checks.append(('Предупреждение', 'warn', str(w)[:200]))
+        # предупреждение о растре без геопривязки уже есть в проверке CRS (на любом языке интерфейса)
+        if 'без геопривязки' not in str(w) and str(w) != tr('Растр без геопривязки: измерения только в пикселях'):  # i18n: skip
+            checks.append((tr('Предупреждение'), 'warn', str(w)[:200]))
     info['checks'] = checks
     info['state'] = 'err' if any(s == 'err' for _, s, _ in checks) else (
         'warn' if any(s == 'warn' for _, s, _ in checks) else 'ok')
     low = p.stem.lower()
     if info['type'] == 'vector':
         info['source_type'] = 'vector'
-    elif any(k in low for k in ('dem', 'dtm', 'srtm', 'рельеф', 'высот')):
+    elif any(k in low for k in ('dem', 'dtm', 'srtm', 'рельеф', 'высот')):  # i18n: skip
         info['source_type'] = 'dem'
     else:
         info['source_type'] = 'raster' if info['crs'] else 'scan'
@@ -315,7 +318,8 @@ class ImportDialog(QDialog):
     импорт выполняет ``apply_import(project, specs)``.
     """
 
-    COLS = ['Файл', 'Формат', 'Размер', 'Состояние', 'Тип источника', 'Дата / год', 'Роль', 'CRS']
+    COLS = [N_('Файл'), N_('Формат'), N_('Размер'), N_('Состояние'), N_('Тип источника'), N_('Дата / год'), N_('Роль'),
+            'CRS']
 
     def __init__(self, project=None, parent=None, files=None) -> None:
         if isinstance(project, QWidget) and isinstance(parent, Project):   # порядок (parent, project) из контракта
@@ -323,13 +327,13 @@ class ImportDialog(QDialog):
         project, _win, parent = _split_win(project, parent)
         super().__init__(parent)
         self.project = project
-        self.setWindowTitle('Импорт данных')
+        self.setWindowTitle(tr('Импорт данных'))
         self.setMinimumSize(900, 520)
         self.setAcceptDrops(True)
         self.infos: list[dict] = []
         self.result_specs: list[dict] | None = None
         self.table = QTableWidget(0, len(self.COLS))
-        self.table.setHorizontalHeaderLabels(self.COLS)
+        self.table.setHorizontalHeaderLabels([tr(c) for c in self.COLS])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.verticalHeader().setVisible(False)
@@ -337,17 +341,17 @@ class ImportDialog(QDialog):
         self.table.itemSelectionChanged.connect(self._show_checks)
         self.checks = QListWidget()
         self.checks.setMaximumWidth(330)
-        add = QPushButton('Добавить файлы…')
+        add = QPushButton(tr('Добавить файлы…'))
         add.clicked.connect(self._browse)
-        self.remove_btn = QPushButton('Убрать из списка')
+        self.remove_btn = QPushButton(tr('Убрать из списка'))
         self.remove_btn.clicked.connect(self.remove_selected)
-        self.drop_hint = _muted('Перетащите файлы сюда или нажмите «Добавить файлы…». Поддерживаются PNG, JPEG, '
-                                'TIFF/GeoTIFF, GeoJSON, Shapefile, GeoPackage, KML, CSV.')
+        self.drop_hint = _muted(tr('Перетащите файлы сюда или нажмите «Добавить файлы…». Поддерживаются PNG, JPEG, '
+                                   'TIFF/GeoTIFF, GeoJSON, Shapefile, GeoPackage, KML, CSV.'))
         self.summary = _muted('')
-        self.import_btn = QPushButton('Импортировать')
+        self.import_btn = QPushButton(tr('Импортировать'))
         self.import_btn.setProperty('primary', True)
         self.import_btn.clicked.connect(self._accept)
-        cancel = QPushButton('Отмена')
+        cancel = QPushButton(tr('Отмена'))
         cancel.clicked.connect(self.reject)
         top = QHBoxLayout()
         top.addWidget(add)
@@ -358,7 +362,7 @@ class ImportDialog(QDialog):
         right = QWidget()
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
-        h = QLabel('ПРОВЕРКИ')
+        h = QLabel(tr('ПРОВЕРКИ'))
         h.setObjectName('panelhead')
         rv.addWidget(h)
         rv.addWidget(self.checks, 1)
@@ -369,8 +373,8 @@ class ImportDialog(QDialog):
         bottom.addWidget(cancel)
         bottom.addWidget(self.import_btn)
         lay = QVBoxLayout(self)
-        lay.addWidget(_head('Импорт данных', 'Проверка формата, CRS, геометрии и размера; исходные файлы не '
-                                             'изменяются'))
+        lay.addWidget(_head(tr('Импорт данных'), tr('Проверка формата, CRS, геометрии и размера; исходные файлы не '
+                                                     'изменяются')))
         lay.addLayout(top)
         lay.addWidget(self.drop_hint)
         lay.addWidget(split, 1)
@@ -384,8 +388,8 @@ class ImportDialog(QDialog):
 
     def _browse(self) -> None:
         files, _ = QFileDialog.getOpenFileNames(
-            self, 'Добавить файлы', '',
-            'Данные (*.png *.jpg *.jpeg *.tif *.tiff *.geojson *.json *.shp *.gpkg *.kml *.csv);;Все файлы (*)')
+            self, tr('Добавить файлы'), '',
+            tr('Данные (*.png *.jpg *.jpeg *.tif *.tiff *.geojson *.json *.shp *.gpkg *.kml *.csv);;Все файлы (*)'))
         if files:
             self.add_files(files)
 
@@ -442,10 +446,10 @@ class ImportDialog(QDialog):
         self.table.item(r, 0).setToolTip(info['path'])
         self.table.setItem(r, 1, _ro(info['format'] or '?'))
         self.table.setItem(r, 2, _ro(_fmt_size(info['size'])))
-        self.table.setItem(r, 3, _ro({'ok': 'Готов', 'warn': 'Предупреждение', 'err': 'Ошибка'}[info['state']]))
+        self.table.setItem(r, 3, _ro({'ok': tr('Готов'), 'warn': tr('Предупреждение'), 'err': tr('Ошибка')}[info['state']]))
         typ = QComboBox()
         for k, t in SOURCE_TYPES.items():
-            typ.addItem(t, k)
+            typ.addItem(tr(t), k)
         if info['type'] == 'vector':
             for i in range(typ.count()):
                 if typ.itemData(i) != 'vector':
@@ -455,21 +459,21 @@ class ImportDialog(QDialog):
         typ.setCurrentIndex(max(0, typ.findData(info['source_type'])))
         self.table.setCellWidget(r, 4, typ)
         date = QLineEdit(info['year'])
-        date.setPlaceholderText('ГГГГ[-ММ[-ДД]]')
+        date.setPlaceholderText(tr('ГГГГ[-ММ[-ДД]]'))
         date.textChanged.connect(lambda _t: self._show_checks())
         self.table.setCellWidget(r, 5, date)
         role = QComboBox()
         for k, t in IMPORT_ROLES.items():
-            role.addItem(t, k)
+            role.addItem(tr(t), k)
         role.setCurrentIndex(max(0, role.findData(self._default_role(info))))
         role.setEnabled(info['type'] == 'raster' and info['source_type'] != 'dem')
         self.table.setCellWidget(r, 6, role)
         crs = QLineEdit(str(info['crs'] or (project_crs(self.project) if self.project and info['type'] == 'vector'
                                             else '') or ''))
-        crs.setPlaceholderText('нет (пиксели)')
+        crs.setPlaceholderText(tr('нет (пиксели)'))
         crs.setReadOnly(bool(info['crs']))
-        crs.setToolTip('CRS прочитана из файла' if info['crs'] else
-                       'CRS в файле нет: для вектора укажите CRS данных; растр без привязки регистрируется по точкам')
+        crs.setToolTip(tr('CRS прочитана из файла') if info['crs'] else
+                       tr('CRS в файле нет: для вектора укажите CRS данных; растр без привязки регистрируется по точкам'))
         self.table.setCellWidget(r, 7, crs)
         typ.currentIndexChanged.connect(lambda _i, c=role, t=typ: self._type_changed(t, c))
 
@@ -500,18 +504,18 @@ class ImportDialog(QDialog):
         checks = list(info['checks'])
         date = self._cell_data(r, 5) or ''
         if date and parse_date(date) is None:
-            checks.append(('Дата', 'err', 'Формат даты: ГГГГ, ГГГГ-ММ или ГГГГ-ММ-ДД'))
+            checks.append((tr('Дата'), 'err', tr('Формат даты: ГГГГ, ГГГГ-ММ или ГГГГ-ММ-ДД')))
         elif date:
-            checks.append(('Дата', 'ok', f'Эпоха {date[:4]}'))
+            checks.append((tr('Дата'), 'ok', tr('Эпоха {year}', year=date[:4])))
         else:
-            checks.append(('Дата', 'warn', 'Дата не указана — источник не попадёт на шкалу эпох'))
+            checks.append((tr('Дата'), 'warn', tr('Дата не указана — источник не попадёт на шкалу эпох')))
         crs = self._cell_data(r, 7) or ''
         if crs and not info['crs']:
             from ..geo import parse_crs
             try:
                 parse_crs(crs)
             except Exception:  # noqa: BLE001
-                checks.append(('CRS', 'err', f'CRS не распознана: {crs}'))
+                checks.append(('CRS', 'err', tr('CRS не распознана: {error}', error=crs)))
         return checks
 
     def _show_checks(self) -> None:
@@ -529,11 +533,11 @@ class ImportDialog(QDialog):
     def _update_summary(self) -> None:
         bad = sum(1 for r in range(self.table.rowCount()) if any(s == 'err' for _, s, _ in self._row_checks(r)))
         ok = self.table.rowCount() - bad
-        self.import_btn.setText(f'Импортировать {ok}' if ok else 'Импортировать')
+        self.import_btn.setText(tr('Импортировать {n}', n=ok) if ok else tr('Импортировать'))
         self.import_btn.setEnabled(ok > 0)
         self.remove_btn.setEnabled(self.table.rowCount() > 0)
-        self.summary.setText(f'Файлов: {self.table.rowCount()}' + (f'; с ошибками (не будут импортированы): {bad}'
-                                                                   if bad else ''))
+        self.summary.setText(tr('Файлов: {n}', n=self.table.rowCount())
+                             + (tr('; с ошибками (не будут импортированы): {n}', n=bad) if bad else ''))
 
     def specs(self, include_errors: bool = False) -> list[dict]:
         out = []
@@ -555,11 +559,11 @@ class ImportDialog(QDialog):
     def _accept(self) -> None:
         specs = self.specs()
         if not specs:
-            QMessageBox.information(self, 'Импорт', 'Нет файлов без ошибок для импорта.')
+            QMessageBox.information(self, tr('Импорт'), tr('Нет файлов без ошибок для импорта.'))
             return
         roles = [s['role'] for s in specs if s['role'] in ('reference', 'moving')]
         if len(roles) != len(set(roles)):
-            QMessageBox.warning(self, 'Импорт', 'Роль «Эталон» или «Совмещаемая» назначена нескольким файлам.')
+            QMessageBox.warning(self, tr('Импорт'), tr('Роль «Эталон» или «Совмещаемая» назначена нескольким файлам.'))
             return
         self.result_specs = specs
         self.accept()
@@ -621,7 +625,7 @@ def apply_import(project: Project, specs: list[dict], converted_dir: str | Path 
         try:
             project.set_epochs(ref.id, mov.id)
         except Exception as exc:  # noqa: BLE001
-            errors.append(f'Эпохи A/B: {exc}')
+            errors.append(tr('Эпохи A/B: {error}', error=exc))
     project.dirty = True
     return errors
 
@@ -643,12 +647,13 @@ def _run_meta(project: Project, rec) -> dict:
 
 
 def run_status(rec, meta: dict) -> str:
+    """Статус запуска — ключ перевода (по нему идёт отбор); для показа — ``tr(статус)``."""
     st = str((rec.statistics or {}).get('status', '')).lower()
-    if st in ('cancelled', 'canceled', 'отменено'):
-        return 'Отменено'
+    if st in ('cancelled', 'canceled', 'отменено'):  # i18n: skip
+        return N_('Отменено')
     if meta.get('warnings'):
-        return 'Требует проверки'
-    return 'Готово'
+        return N_('Требует проверки')
+    return N_('Готово')
 
 
 def _layer_name(project: Project, lid) -> str:
@@ -657,7 +662,7 @@ def _layer_name(project: Project, lid) -> str:
     try:
         return project.layer(lid).name
     except ProjectError:
-        return f'(удалён: {lid})'
+        return tr('(удалён: {id})', id=lid)
 
 
 def _flat(d: dict, prefix: str = '') -> dict:
@@ -679,8 +684,8 @@ def compare_runs(project: Project, prev, cur) -> list[dict]:
     """Строки сравнения двух запусков: раздел, ключ, предыдущий, текущий, разница (для чисел), изменено."""
     rows = []
     pm, cm = _run_meta(project, prev), _run_meta(project, cur)
-    sections = (('Параметры', _flat(prev.params), _flat(cur.params)),
-                ('Метрики', {**_flat(prev.statistics), 'fit_rmse_px': pm.get('fit_rmse_px'),
+    sections = ((tr('Параметры'), _flat(prev.params), _flat(cur.params)),
+                (tr('Метрики'), {**_flat(prev.statistics), 'fit_rmse_px': pm.get('fit_rmse_px'),
                              'validation_rmse_px': pm.get('validation_rmse_px')},
                  {**_flat(cur.statistics), 'fit_rmse_px': cm.get('fit_rmse_px'),
                   'validation_rmse_px': cm.get('validation_rmse_px')}))
@@ -717,25 +722,25 @@ class HistoryDialog(QDialog):
             undo_stack = getattr(win, 'undo_stack', None)
         self.project = project
         self.undo_stack = undo_stack
-        self.setWindowTitle('История анализов')
+        self.setWindowTitle(tr('История анализов'))
         self.setMinimumSize(980, 560)
         self._meta = {r.id: _run_meta(project, r) for r in project.runs}
 
         self.search = QLineEdit()
-        self.search.setPlaceholderText('Поиск по задачам: идентификатор, слой, метод…')
+        self.search.setPlaceholderText(tr('Поиск по задачам: идентификатор, слой, метод…'))
         self.status = QComboBox()
-        self.status.addItem('Все', '')
+        self.status.addItem(tr('Все'), '')
         counts = {s: 0 for s in STATUS_TITLES}
         for r in project.runs:
             counts[run_status(r, self._meta[r.id])] += 1
         for s in STATUS_TITLES:
-            self.status.addItem(f'{s} ({counts[s]})', s)
+            self.status.addItem(f'{tr(s)} ({counts[s]})', s)
             if not counts[s]:
                 self.status.model().item(self.status.count() - 1).setEnabled(False)
         self.count = _muted('')
         self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(['Запуск', 'Дата', 'Эталон → Совмещаемая', 'Метод', 'Изменения',
-                                              'Статус'])
+        self.table.setHorizontalHeaderLabels([tr('Запуск'), tr('Дата'), tr('Эталон → Совмещаемая'), tr('Метод'),
+                                              tr('Изменения'), tr('Статус')])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.verticalHeader().setVisible(False)
@@ -744,22 +749,22 @@ class HistoryDialog(QDialog):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.details = QTextBrowser()
         self.diff = QTableWidget(0, 5)
-        self.diff.setHorizontalHeaderLabels(['Раздел', 'Параметр / метрика', 'Предыдущий', 'Текущий', 'Разница'])
+        self.diff.setHorizontalHeaderLabels([tr('Раздел'), tr('Параметр / метрика'), tr('Предыдущий'), tr('Текущий'), tr('Разница')])
         self.diff.verticalHeader().setVisible(False)
         self.diff.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.diff_note = _muted('Выберите запуск и нажмите «Сравнить с предыдущим».')
+        self.diff_note = _muted(tr('Выберите запуск и нажмите «Сравнить с предыдущим».'))
         diffw = QWidget()
         dv = QVBoxLayout(diffw)
         dv.setContentsMargins(0, 0, 0, 0)
         dv.addWidget(self.diff_note)
         dv.addWidget(self.diff, 1)
         self.right = QTabWidget()
-        self.right.addTab(self.details, 'Сведения')
-        self.right.addTab(diffw, 'Сравнение')
-        self.open_btn = QPushButton('Открыть результат')
+        self.right.addTab(self.details, tr('Сведения'))
+        self.right.addTab(diffw, tr('Сравнение'))
+        self.open_btn = QPushButton(tr('Открыть результат'))
         self.open_btn.setProperty('primary', True)
-        self.repeat_btn = QPushButton('Повторить с теми же параметрами')
-        self.compare_btn = QPushButton('Сравнить с предыдущим')
+        self.repeat_btn = QPushButton(tr('Повторить с теми же параметрами'))
+        self.compare_btn = QPushButton(tr('Сравнить с предыдущим'))
         self.open_btn.clicked.connect(self._open)
         self.repeat_btn.clicked.connect(self._repeat)
         self.compare_btn.clicked.connect(self.compare_with_previous)
@@ -778,7 +783,7 @@ class HistoryDialog(QDialog):
         split.setStretchFactor(1, 2)
         rl.addWidget(split, 1)
         btns = QHBoxLayout()
-        btns.addWidget(_muted('Новый запуск сохраняется отдельно и не подменяет предыдущий результат'), 1)
+        btns.addWidget(_muted(tr('Новый запуск сохраняется отдельно и не подменяет предыдущий результат')), 1)
         btns.addWidget(self.compare_btn)
         btns.addWidget(self.repeat_btn)
         btns.addWidget(self.open_btn)
@@ -787,18 +792,18 @@ class HistoryDialog(QDialog):
         undo_page = QWidget()
         ul = QVBoxLayout(undo_page)
         self.undo_list = QListWidget()
-        ul.addWidget(_muted('Действия, которые можно отменить (Ctrl+Z) и вернуть (Ctrl+Y) в главном окне. '
-                            'Последнее действие — вверху. Исходные файлы и результаты анализа в отмену не входят.'))
+        ul.addWidget(_muted(tr('Действия, которые можно отменить (Ctrl+Z) и вернуть (Ctrl+Y) в главном окне. '
+                               'Последнее действие — вверху. Исходные файлы и результаты анализа в отмену не входят.')))
         ul.addWidget(self.undo_list, 1)
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(runs_page, 'Запуски')
-        self.tabs.addTab(undo_page, 'Отмена действий')
-        close = QPushButton('Закрыть')
+        self.tabs.addTab(runs_page, tr('Запуски'))
+        self.tabs.addTab(undo_page, tr('Отмена действий'))
+        close = QPushButton(tr('Закрыть'))
         close.clicked.connect(self.reject)
         lay = QVBoxLayout(self)
-        lay.addWidget(_head('История анализов', 'Каждая задача хранит входные данные, параметры, версии '
-                                                'алгоритмов, метрики и предупреждения'))
+        lay.addWidget(_head(tr('История анализов'), tr('Каждая задача хранит входные данные, параметры, версии '
+                                                        'алгоритмов, метрики и предупреждения')))
         lay.addWidget(self.tabs, 1)
         crow = QHBoxLayout()
         crow.addStretch(1)
@@ -822,7 +827,7 @@ class HistoryDialog(QDialog):
                 f'{_layer_name(self.project, rec.reference_layer)} → {_layer_name(self.project, rec.moving_layer)}',
                 f'{p.get("registration", "—")} · {p.get("method", "—")}',
                 f'{frac * 100:.2f} %' if isinstance(frac, int | float) else '—',
-                run_status(rec, self._meta.get(rec.id, {}))]
+                tr(run_status(rec, self._meta.get(rec.id, {})))]
 
     def visible_run_ids(self) -> list[str]:
         return [self.table.item(r, 0).text() for r in range(self.table.rowCount())]
@@ -833,7 +838,7 @@ class HistoryDialog(QDialog):
         self.table.setRowCount(0)
         for rec in reversed(self.project.runs):
             texts = self._row_texts(rec)
-            if want and texts[5] != want:
+            if want and run_status(rec, self._meta.get(rec.id, {})) != want:
                 continue
             if q and q not in ' '.join(texts).lower() and q not in json.dumps(rec.params, ensure_ascii=False).lower():
                 continue
@@ -841,19 +846,20 @@ class HistoryDialog(QDialog):
             self.table.insertRow(r)
             for c, t in enumerate(texts):
                 self.table.setItem(r, c, _ro(t))
-        self.count.setText(f'{self.table.rowCount()} из {len(self.project.runs)}')
+        self.count.setText(tr('{shown} из {total}', shown=self.table.rowCount(), total=len(self.project.runs)))
         if self.table.rowCount():
             self.table.selectRow(0)
         else:
-            self.details.setHtml('<p>Запусков нет. Выполните сравнение — каждый запуск сохраняется в историю.</p>'
-                                 if not self.project.runs else '<p>Нет запусков, подходящих под условия.</p>')
+            empty = (tr('Запусков нет. Выполните сравнение — каждый запуск сохраняется в историю.')
+                     if not self.project.runs else tr('Нет запусков, подходящих под условия.'))
+            self.details.setHtml(f'<p>{empty}</p>')
         self._selected()
 
     def refresh_undo(self) -> None:
         self.undo_list.clear()
         st = self.undo_stack
         if st is None:
-            self.undo_list.addItem('История отмены недоступна для этого окна.')
+            self.undo_list.addItem(tr('История отмены недоступна для этого окна.'))
             return
         undo = [lab for lab, _ in getattr(st, '_undo', [])]
         redo = [lab for lab, _ in getattr(st, '_redo', [])]
@@ -863,11 +869,11 @@ class HistoryDialog(QDialog):
             except Exception:  # noqa: BLE001
                 pass
         for lab in reversed(redo):
-            self.undo_list.addItem(f'↷ {lab} (отменено, можно вернуть)')
+            self.undo_list.addItem(tr('↷ {label} (отменено, можно вернуть)', label=lab))
         for lab in reversed(undo):
             self.undo_list.addItem(f'↶ {lab}')
         if not undo and not redo:
-            self.undo_list.addItem('Нет действий для отмены.')
+            self.undo_list.addItem(tr('Нет действий для отмены.'))
 
     def current_run_id(self) -> str | None:
         rows = {i.row() for i in self.table.selectedItems()}
@@ -883,7 +889,7 @@ class HistoryDialog(QDialog):
             b.setEnabled(rec is not None)
         idx = self.project.runs.index(rec) if rec is not None else -1
         self.compare_btn.setEnabled(idx > 0)
-        self.compare_btn.setToolTip('' if idx > 0 else 'Нет более раннего запуска')
+        self.compare_btn.setToolTip('' if idx > 0 else tr('Нет более раннего запуска'))
         if rec is None:
             return
         self.details.setHtml(self._details_html(rec))
@@ -899,25 +905,30 @@ class HistoryDialog(QDialog):
                 f'<tr><td style="color:gray">{h.escape(str(k))}</td><td>{h.escape(_fmt_val(v))}</td></tr>'
                 for k, v in pairs) + '</table>'
         inputs = []
-        for role, lid in (('Эталон', rec.reference_layer), ('Совмещаемая', rec.moving_layer)):
-            c = ctx.get('reference' if role == 'Эталон' else 'moving') or {}
+        for role, key, lid in ((tr('Эталон'), 'reference', rec.reference_layer),
+                               (tr('Совмещаемая'), 'moving', rec.moving_layer)):
+            c = ctx.get(key) or {}
             inputs.append((role, f'{_layer_name(self.project, lid)}'
                                  + (f' · {c.get("date")}' if c.get('date') else '')
                                  + (f' · sha256 {str(c.get("sha256"))[:12]}…' if c.get('sha256') else '')))
         metrics = [(k, v) for k, v in _flat(rec.statistics).items()]
-        metrics += [('RMSE подгонки, пикс.', meta.get('fit_rmse_px')),
-                    ('RMSE на контрольных точках, пикс.', meta.get('validation_rmse_px'))]
-        versions = [('Cartalyze', md.get('cartalyze_version')), ('Движок', md.get('engine')),
-                    ('SHA-256 маски', md.get('changes_sha256'))]
+        metrics += [(tr('RMSE подгонки, пикс.'), meta.get('fit_rmse_px')),
+                    (tr('RMSE на контрольных точках, пикс.'), meta.get('validation_rmse_px'))]
+        versions = [('Cartalyze', md.get('cartalyze_version')), (tr('Движок'), md.get('engine')),
+                    (tr('SHA-256 маски'), md.get('changes_sha256'))]
         warns = meta.get('warnings') or []
-        wl = ''.join(f'<li>{h.escape(str(w))}</li>' for w in warns) or '<li>Без предупреждений</li>'
-        return (f'<h3>{h.escape(rec.id)}</h3><p>{h.escape(run_status(rec, meta))} · '
+        wl = ''.join(f'<li>{h.escape(str(w))}</li>' for w in warns) or f'<li>{h.escape(tr("Без предупреждений"))}</li>'
+        def h4(title: str) -> str:
+            return f'<h4>{h.escape(title)}</h4>'
+        missing = ''
+        if not meta:
+            note = tr('Файлы результата не найдены: показаны сведения из проекта.')
+            missing = f'<p style="color:gray">{h.escape(note)}</p>'
+        return (f'<h3>{h.escape(rec.id)}</h3><p>{h.escape(tr(run_status(rec, meta)))} · '
                 f'{h.escape(rec.created.replace("T", " "))}</p>'
-                f'<h4>Входные данные</h4>{table(inputs)}<h4>Параметры</h4>{table(_flat(rec.params).items())}'
-                f'<h4>Метрики</h4>{table(metrics)}<h4>Версии</h4>{table(versions)}'
-                f'<h4>Предупреждения</h4><ul>{wl}</ul>'
-                + ('' if meta else '<p style="color:gray">Файлы результата не найдены: показаны сведения из '
-                                   'проекта.</p>'))
+                f'{h4(tr("Входные данные"))}{table(inputs)}{h4(tr("Параметры"))}{table(_flat(rec.params).items())}'
+                f'{h4(tr("Метрики"))}{table(metrics)}{h4(tr("Версии"))}{table(versions)}'
+                f'{h4(tr("Предупреждения"))}<ul>{wl}</ul>' + missing)
 
     # ---- действия -------------------------------------------------------------------------------
     def _open(self) -> None:
@@ -938,7 +949,7 @@ class HistoryDialog(QDialog):
             return []
         idx = self.project.runs.index(rec)
         if idx <= 0:
-            self.diff_note.setText('Это первый запуск: сравнивать не с чем.')
+            self.diff_note.setText(tr('Это первый запуск: сравнивать не с чем.'))
             self.diff.setRowCount(0)
             self.right.setCurrentIndex(1)
             return []
@@ -959,8 +970,8 @@ class HistoryDialog(QDialog):
                     it.setFont(f)
                 self.diff.setItem(r, c, it)
             changed += row['changed']
-        self.diff_note.setText(f'{prev.id} → {rec.id}: различаются {changed} из {len(rows)} значений '
-                               '(выделены жирным).')
+        self.diff_note.setText(tr('{previous} → {current}: различаются {changed} из {total} значений (выделены жирным).',
+                                  previous=prev.id, current=rec.id, changed=changed, total=len(rows)))
         self.right.setCurrentIndex(1)
         return rows
 
@@ -1004,16 +1015,16 @@ def area_rect(res, area) -> tuple[int, int, int, int] | None:
     if area == 'overlap':
         ys, xs = np.nonzero(np.asarray(res.overlap, bool))
         if not len(xs):
-            raise ValueError('Перекрытие A∩B пусто')
+            raise ValueError(tr('Перекрытие A∩B пусто'))
         return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
     if isinstance(area, list | tuple) and len(area) == 4:
         x0, y0, x1, y1 = (int(round(float(v))) for v in area)
         x0, x1 = sorted((max(0, min(w, x0)), max(0, min(w, x1))))
         y0, y1 = sorted((max(0, min(h, y0)), max(0, min(h, y1))))
         if x1 - x0 < 1 or y1 - y0 < 1:
-            raise ValueError('Область интереса вне растра результата')
+            raise ValueError(tr('Область интереса вне растра результата'))
         return x0, y0, x1, y1
-    raise ValueError(f'Неизвестная область экспорта: {area!r}')
+    raise ValueError(tr('Неизвестная область экспорта: {area}', area=repr(area)))
 
 
 def _grids(res) -> dict:
@@ -1051,7 +1062,7 @@ def apply_crs(res, rgb, dst_crs: str | None):
     if parse_crs(dst_crs) == parse_crs(res.georef.crs):
         return res, rgb
     if not reprojection_available():
-        raise ValueError('Перепроецирование растров в этой сборке недоступно')
+        raise ValueError(tr('Перепроецирование растров в этой сборке недоступно'))
     from ..geo import reproject_raster
     geo = res.georef
 
@@ -1117,13 +1128,13 @@ def _load_source(project: Project, source, current_result):
     if source == 'current':
         res = current_result if current_result is not None else project.last_result
         if res is None:
-            raise ValueError('Нет текущего результата')
+            raise ValueError(tr('Нет текущего результата'))
         ref = project.layer_by_role('reference')
         rgb = _rgb_for(project, ref.id if ref else None, res.changes.shape)
         return res, rgb, None
     rec = next((r for r in project.runs if r.id == source), None)
     if rec is None:
-        raise ValueError(f'Запуск не найден: {source}')
+        raise ValueError(tr('Запуск не найден: {id}', id=source))
     res = project.load_result(rec.id)
     return res, _rgb_for(project, rec.reference_layer, res.changes.shape), rec.id
 
@@ -1146,9 +1157,9 @@ def _export_vector(res, kind: str, fmt: str, path: Path, project: Project) -> tu
     from ..io_adapters import save_vector
     from ..io_vector import Feature, FeatureSet
     if res.georef is None or not res.georef.crs:
-        raise ValueError('Эталон не геореферирован: векторный экспорт в координатах невозможен')
+        raise ValueError(tr('Эталон не геореферирован: векторный экспорт в координатах невозможен'))
     if kind == 'contours':
-        feats = [Feature(g, {'id': i + 1, 'note': 'контур области различий'}, i + 1)
+        feats = [Feature(g, {'id': i + 1, 'note': tr('контур области различий')}, i + 1)
                  for i, g in enumerate(changes_polygons(res))]
     else:
         from ..objects import analyze_objects
@@ -1196,7 +1207,7 @@ def perform_export(project: Project, plan: dict, current_result=None, progress=N
     for n, (key, fmt) in enumerate(items):
         if cancel is not None:
             cancel.check()
-        progress(n / max(1, len(items)), f'Экспорт: {key} ({fmt})')
+        progress(n / max(1, len(items)), tr('Экспорт: {item} ({format})', item=key, format=fmt))
         base = folder / f'{prefix}_{key.replace(":", "_")}'
         try:
             written: list[Path] = []
@@ -1252,10 +1263,10 @@ def perform_export(project: Project, plan: dict, current_result=None, progress=N
                 rid = key.split(':', 1)[1]
                 results = [r for r in research.list_results(project) if str(r.get('id')) == rid]
                 if not results:
-                    raise ValueError(f'Результат исследования не найден: {rid}')
+                    raise ValueError(tr('Результат исследования не найден: {id}', id=rid))
                 written = [Path(research.export_report_html(results, base.with_suffix('.html')))]
             else:
-                raise ValueError(f'Неизвестный элемент экспорта: {key}')
+                raise ValueError(tr('Неизвестный элемент экспорта: {item}', item=key))
             entry['files'] = [{'name': p.name, 'bytes': p.stat().st_size, 'sha256': _sha(p)} for p in written]
             record.append(entry)
             files += written
@@ -1279,12 +1290,12 @@ def perform_export(project: Project, plan: dict, current_result=None, progress=N
                             'crs': project_crs(project)},
                 'area': plan.get('area') or 'whole', 'output_crs': plan.get('crs') or project_crs(project),
                 'inputs': inputs, 'items': record, 'errors': errors,
-                'note': 'Различия пикселей не равны подтверждённым изменениям территории.'}
+                'note': tr('Различия пикселей не равны подтверждённым изменениям территории.')}
         meta_path = folder / f'{prefix}_metadata.json'
         meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2, default=str), encoding='utf-8')
         json.loads(meta_path.read_text(encoding='utf-8'))
         files.append(meta_path)
-    progress(1.0, 'Экспорт завершён')
+    progress(1.0, tr('Экспорт завершён'))
     return {'files': [str(p) for p in files], 'errors': errors, 'warnings': warnings,
             'metadata': str(meta_path) if meta_path else None}
 
@@ -1302,7 +1313,7 @@ class ExportDialog(QDialog):
     предварительный список файлов; запись — в фоне с прогрессом. Сигнал ``exported(list[str])``."""
 
     exported = Signal(list)
-    COLS = ['', 'Задача', 'Формат', 'Примечание']
+    COLS = ['', N_('Задача'), N_('Формат'), N_('Примечание')]
 
     def __init__(self, project, current_result=None, roi=None, parent=None, reference_rgb=None) -> None:
         project, win, parent = _split_win(project, parent)
@@ -1312,11 +1323,11 @@ class ExportDialog(QDialog):
         self.roi = list(roi) if roi is not None else None
         self.thread = None
         self.last_report: dict | None = None
-        self.setWindowTitle('Экспорт результатов')
+        self.setWindowTitle(tr('Экспорт результатов'))
         self.setMinimumSize(900, 600)
 
         self.items_table = QTableWidget(0, len(self.COLS))
-        self.items_table.setHorizontalHeaderLabels(self.COLS)
+        self.items_table.setHorizontalHeaderLabels([tr(c) for c in self.COLS])
         self.items_table.verticalHeader().setVisible(False)
         self.items_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.items_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -1327,23 +1338,23 @@ class ExportDialog(QDialog):
         self.items_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
 
         self.area = QComboBox()
-        self.area.addItem('Весь лист', 'whole')
-        self.area.addItem('Перекрытие A∩B', 'overlap')
+        self.area.addItem(tr('Весь лист'), 'whole')
+        self.area.addItem(tr('Перекрытие A∩B'), 'overlap')
         if self.roi is not None:
-            self.area.addItem('Выбранная область интереса', self.roi)
+            self.area.addItem(tr('Выбранная область интереса'), self.roi)
         for a in project.annotations:
             if a.get('kind') == 'roi' and len(a.get('rect', [])) == 4:
                 x, y, w, h = a['rect']
-                self.area.addItem(f'ОИ: {a.get("text") or a.get("id")}', [x, y, x + w, y + h])
+                self.area.addItem(tr('ОИ: {name}', name=a.get('text') or a.get('id')), [x, y, x + w, y + h])
         if self._primary_source() is None:
             self.area.setEnabled(False)
         if self.roi is None and self.area.count() == 2:
-            self.area.setToolTip('Области интереса не заданы: нарисуйте ОИ инструментом «Область интереса»')
+            self.area.setToolTip(tr('Области интереса не заданы: нарисуйте ОИ инструментом «Область интереса»'))
 
         self.src_crs = project_crs(project) or self._primary_crs()
         self.crs = QComboBox()
         self.crs.setEditable(False)
-        self.crs.addItem(f'Как в проекте ({self.src_crs})' if self.src_crs else 'Как в проекте (без CRS)', '')
+        self.crs.addItem(tr('Как в проекте ({crs})', crs=self.src_crs) if self.src_crs else tr('Как в проекте (без CRS)'), '')
         if reprojection_available() and self.src_crs:
             from .. import settings as cz
             for c in dict.fromkeys([cz.default_crs(), 'EPSG:4326', 'EPSG:3857']):
@@ -1351,38 +1362,38 @@ class ExportDialog(QDialog):
                     self.crs.addItem(c, c)
         else:
             self.crs.setEnabled(False)
-            self.crs.setToolTip('Перепроецирование растров в этой сборке не поддерживается: результат '
-                                'записывается в CRS проекта' if self.src_crs else
-                                'У результата нет геопривязки: перепроецирование невозможно')
+            self.crs.setToolTip(tr('Перепроецирование растров в этой сборке не поддерживается: результат '
+                                   'записывается в CRS проекта') if self.src_crs else
+                                tr('У результата нет геопривязки: перепроецирование невозможно'))
         default_folder = (project.path.parent / 'export' / time.strftime('%Y-%m-%d') if project.path else
                           _default_export_root() / time.strftime('%Y-%m-%d'))
         self.folder = QLineEdit(str(default_folder))
-        browse = QPushButton('Обзор…')
+        browse = QPushButton(tr('Обзор…'))
         browse.clicked.connect(self._browse)
         self.prefix = QLineEdit(_safe_name(project.name).replace(' ', '_')[:40] or 'cartalyze')
-        self.metadata = QCheckBox('Метаданные воспроизводимости')
+        self.metadata = QCheckBox(tr('Метаданные воспроизводимости'))
         self.metadata.setChecked(True)
-        self.metadata.setToolTip('JSON-файл: параметры, идентификаторы запусков, версии, контрольные суммы '
-                                 'источников и записанных файлов')
+        self.metadata.setToolTip(tr('JSON-файл: параметры, идентификаторы запусков, версии, контрольные суммы '
+                                    'источников и записанных файлов'))
         self.planned = QListWidget()
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.progress.setFixedWidth(180)
-        self.state = _muted('Выполняется как задача в фоне; окно можно не закрывать.')
+        self.state = _muted(tr('Выполняется как задача в фоне; окно можно не закрывать.'))
         self.report = QListWidget()
         self.report.setVisible(False)
 
         form = QFormLayout()
-        form.addRow('Область экспорта', self.area)
-        form.addRow('CRS результата', self.crs)
+        form.addRow(tr('Область экспорта'), self.area)
+        form.addRow(tr('CRS результата'), self.crs)
         frow = QHBoxLayout()
         frow.addWidget(self.folder, 1)
         frow.addWidget(browse)
-        form.addRow('Папка', frow)
-        form.addRow('Префикс имён', self.prefix)
+        form.addRow(tr('Папка'), frow)
+        form.addRow(tr('Префикс имён'), self.prefix)
         form.addRow('', self.metadata)
-        form.addRow('', _muted('manifest: параметры, версии алгоритмов, контрольные суммы источников'))
+        form.addRow('', _muted(tr('manifest: параметры, версии алгоритмов, контрольные суммы источников')))
         left = QWidget()
         lv = QVBoxLayout(left)
         lv.setContentsMargins(0, 0, 0, 0)
@@ -1391,11 +1402,11 @@ class ExportDialog(QDialog):
         right = QWidget()
         rv = QVBoxLayout(right)
         rv.setContentsMargins(0, 0, 0, 0)
-        h = QLabel('БУДЕТ ЗАПИСАНО')
+        h = QLabel(tr('БУДЕТ ЗАПИСАНО'))
         h.setObjectName('panelhead')
         rv.addWidget(h)
         rv.addWidget(self.planned, 1)
-        h2 = QLabel('ЗАПИСАНО')
+        h2 = QLabel(tr('ЗАПИСАНО'))
         h2.setObjectName('panelhead')
         self.report_head = h2
         h2.setVisible(False)
@@ -1406,10 +1417,10 @@ class ExportDialog(QDialog):
         split.addWidget(right)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
-        self.run_btn = QPushButton('Экспортировать')
+        self.run_btn = QPushButton(tr('Экспортировать'))
         self.run_btn.setProperty('primary', True)
         self.run_btn.clicked.connect(self.start)
-        self.cancel_btn = QPushButton('Закрыть')
+        self.cancel_btn = QPushButton(tr('Закрыть'))
         self.cancel_btn.clicked.connect(self._cancel_or_close)
         bottom = QHBoxLayout()
         bottom.addWidget(self.state, 1)
@@ -1417,8 +1428,8 @@ class ExportDialog(QDialog):
         bottom.addWidget(self.cancel_btn)
         bottom.addWidget(self.run_btn)
         lay = QVBoxLayout(self)
-        lay.addWidget(_head('Экспорт результатов', 'Результаты сохраняются вместе с метаданными для повторения '
-                                                   'исследования'))
+        lay.addWidget(_head(tr('Экспорт результатов'), tr('Результаты сохраняются вместе с метаданными для повторения '
+                                                           'исследования')))
         lay.addWidget(split, 1)
         lay.addLayout(bottom)
         for sig in (self.area.currentIndexChanged, self.crs.currentIndexChanged, self.metadata.toggled):
@@ -1482,32 +1493,33 @@ class ExportDialog(QDialog):
         EXPORT_FORMATS = export_mod.EXPORT_FORMATS
         primary = self._primary_source()
         georef = self._primary_crs() is not None
-        no_result = 'Нет результата анализа: выполните сравнение'
+        no_result = tr('Нет результата анализа: выполните сравнение')
         labels = {**RESULT_FORMAT_LABELS, **getattr(export_mod, 'EXPORT_LABELS', {})}
-        res_formats = [(labels.get(f, f.upper()), f) for f in EXPORT_FORMATS
+        res_formats = [(tr(labels.get(f, f.upper())), f) for f in EXPORT_FORMATS
                        if georef or f != 'geojson']
         vec = [(VECTOR_SAVE_FORMATS[f][0], f) for f in VECTOR_SAVE_FORMATS]
         if self.current_result is not None:
-            self._add_item('result', 'Текущий результат сравнения', res_formats, True)
+            self._add_item('result', tr('Текущий результат сравнения'), res_formats, True)
         for i, rec in enumerate(reversed(self.project.runs)):
-            self._add_item(f'run:{rec.id}', f'Запуск {rec.id} · {rec.created.replace("T", " ")}', res_formats,
+            self._add_item(f'run:{rec.id}', tr('Запуск {id} · {created}', id=rec.id, created=rec.created.replace('T', ' ')), res_formats,
                            i == 0 and self.current_result is None)
         if primary is None:
-            self._add_item('result', 'Результат сравнения', [], False, no_result)
-        src_note = 'по текущему результату' if primary == 'current' else (f'по запуску {primary}' if primary else '')
-        self._add_item('contours', 'Контуры изменений (вектор)', vec, False,
+            self._add_item('result', tr('Результат сравнения'), [], False, no_result)
+        src_note = (tr('по текущему результату') if primary == 'current'
+                    else (tr('по запуску {id}', id=primary) if primary else ''))
+        self._add_item('contours', tr('Контуры изменений (вектор)'), vec, False,
                        no_result if primary is None else ('' if georef else
-                                                          'Нужна геопривязка эталона с CRS'), src_note)
-        obj_formats = [('CSV (таблица объектов)', 'csv')] + ([(VECTOR_SAVE_FORMATS[f][0] + ' (рамки)', f)
+                                                          tr('Нужна геопривязка эталона с CRS')), src_note)
+        obj_formats = [(tr('CSV (таблица объектов)'), 'csv')] + ([(VECTOR_SAVE_FORMATS[f][0] + tr(' (рамки)'), f)
                                                              for f in ('geojson', 'shp', 'gpkg', 'kml')]
                                                             if georef else [])
-        self._add_item('objects', 'Объекты (связные области изменений)', obj_formats, False,
+        self._add_item('objects', tr('Объекты (связные области изменений)'), obj_formats, False,
                        no_result if primary is None else '', src_note)
-        self._add_item('statistics', 'Статистика', [('CSV', 'csv'), ('JSON', 'json')], primary is not None,
+        self._add_item('statistics', tr('Статистика'), [('CSV', 'csv'), ('JSON', 'json')], primary is not None,
                        no_result if primary is None else '', src_note)
         has_roi = any(a.get('kind') == 'roi' for a in self.project.annotations)
-        self._add_item('rois', 'Области интереса', [('CSV', 'csv')] + ([('GeoJSON', 'geojson')] if georef else []),
-                       False, '' if has_roi else 'В проекте нет областей интереса')
+        self._add_item('rois', tr('Области интереса'), [('CSV', 'csv')] + ([('GeoJSON', 'geojson')] if georef else []),
+                       False, '' if has_roi else tr('В проекте нет областей интереса'))
         try:
             from .. import research
             results = research.list_results(self.project) if hasattr(research, 'list_results') and                 hasattr(research, 'export_report_html') else []
@@ -1516,8 +1528,8 @@ class ExportDialog(QDialog):
         for r in results or []:
             if isinstance(r, dict):
                 rid = str(r.get('id'))
-                self._add_item(f'research:{rid}', f'Исследование: {r.get("title") or r.get("experiment") or rid}',
-                               [('HTML-отчёт', 'html')], False)
+                self._add_item(f'research:{rid}', tr('Исследование: {title}', title=tr(str(r.get('title') or r.get('experiment') or rid))),
+                               [(tr('HTML-отчёт'), 'html')], False)
 
     def item_keys(self) -> list[str]:
         return list(self._keys)
@@ -1526,13 +1538,13 @@ class ExportDialog(QDialog):
         r = self._keys.index(key)
         it = self.items_table.item(r, 0)
         if not (it.flags() & Qt.ItemFlag.ItemIsEnabled):
-            raise ValueError(f'Элемент недоступен: {self.items_table.item(r, 3).text()}')
+            raise ValueError(tr('Элемент недоступен: {reason}', reason=self.items_table.item(r, 3).text()))
         it.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
         if fmt is not None:
             combo = self.items_table.cellWidget(r, 2)
             i = combo.findData(fmt)
             if i < 0:
-                raise ValueError(f'Формат {fmt} недоступен для {key}')
+                raise ValueError(tr('Формат {format} недоступен для {item}', format=fmt, item=key))
             combo.setCurrentIndex(i)
         self.update_planned()
 
@@ -1564,16 +1576,16 @@ class ExportDialog(QDialog):
         names = self.planned_files()
         folder = Path(self.folder.text().strip() or '.')
         for n in names:
-            item = QListWidgetItem(n + ('  (будет перезаписан)' if (folder / n).exists() else ''))
+            item = QListWidgetItem(n + (tr('  (будет перезаписан)') if (folder / n).exists() else ''))
             self.planned.addItem(item)
         if not names:
-            self.planned.addItem('Ничего не выбрано')
+            self.planned.addItem(tr('Ничего не выбрано'))
         if self.thread is None or not self.thread.isRunning():
             self.run_btn.setEnabled(bool(names))
 
     # ---- запуск ---------------------------------------------------------------------------------
     def _browse(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, 'Папка экспорта', self.folder.text())
+        d = QFileDialog.getExistingDirectory(self, tr('Папка экспорта'), self.folder.text())
         if d:
             self.folder.setText(d)
 
@@ -1581,22 +1593,22 @@ class ExportDialog(QDialog):
         from .workers import TaskThread
         plan = self.plan()
         if not plan['items']:
-            self.state.setText('Выберите хотя бы один элемент.')
+            self.state.setText(tr('Выберите хотя бы один элемент.'))
             return
         if not plan['folder']:
-            self.state.setText('Укажите папку экспорта.')
+            self.state.setText(tr('Укажите папку экспорта.'))
             return
         project, current = self.project, self.current_result
         self.thread = TaskThread(lambda token, progress: perform_export(project, plan, current, progress, token),
                                  self)
         self.thread.progress.connect(self._progress)
         self.thread.succeeded.connect(self._done)
-        self.thread.failed.connect(lambda m: self._ended(f'Ошибка экспорта: {m}'))
-        self.thread.cancelled.connect(lambda: self._ended('Экспорт отменён'))
+        self.thread.failed.connect(lambda m: self._ended(tr('Ошибка экспорта: {error}', error=m)))
+        self.thread.cancelled.connect(lambda: self._ended(tr('Экспорт отменён')))
         self.run_btn.setEnabled(False)
-        self.cancel_btn.setText('Отменить')
+        self.cancel_btn.setText(tr('Отменить'))
         self.progress.setValue(0)
-        self.state.setText('Экспорт выполняется…')
+        self.state.setText(tr('Экспорт выполняется…'))
         self.thread.start()
 
     def _progress(self, frac: float, msg: str) -> None:
@@ -1606,7 +1618,7 @@ class ExportDialog(QDialog):
     def _ended(self, text: str) -> None:
         self.state.setText(text)
         self.run_btn.setEnabled(True)
-        self.cancel_btn.setText('Закрыть')
+        self.cancel_btn.setText(tr('Закрыть'))
 
     def _done(self, report: dict) -> None:
         self.last_report = report
@@ -1623,8 +1635,8 @@ class ExportDialog(QDialog):
         self.report_head.setVisible(True)
         self.progress.setValue(100)
         n = len(report['files'])
-        self._ended(f'Записано файлов: {n} в {Path(self.plan()["folder"])}'
-                    + (f'; ошибок: {len(report["errors"])}' if report['errors'] else ''))
+        self._ended(tr('Записано файлов: {n} в {folder}', n=n, folder=Path(self.plan()['folder']))
+                    + (tr('; ошибок: {n}', n=len(report['errors'])) if report['errors'] else ''))
         self.update_planned()
         self.exported.emit(list(report['files']))
 

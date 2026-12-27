@@ -25,7 +25,9 @@ import json
 import math
 from pathlib import Path
 
-RECON_GROUP = 'Реконструкции'
+from .i18n import N_, tr
+
+RECON_GROUP = N_('Реконструкции')
 EXTRAPOLATION_MAX_CONFIDENCE = 0.3
 PERSIST_UNCHANGED = 0.95
 PERSIST_CHANGED = 0.9
@@ -76,15 +78,15 @@ def reconstruct(project, year: int, epochs: list[dict] | None = None, min_confid
     """
     from .tracking import track_objects
     if isinstance(year, bool) or not isinstance(year, int):
-        raise ValueError('Год реконструкции — целое число')
+        raise ValueError(tr('Год реконструкции — целое число'))
     eps = epochs if epochs is not None else epochs_from_project(project)
     eps = sorted(eps, key=lambda e: _years(str(e['date'])))
     if len(eps) < 2:
-        raise ValueError('Для реконструкции нужны не менее двух датированных векторных слоёв (эпох) '
-                         'с объектами одной системы координат')
+        raise ValueError(tr('Для реконструкции нужны не менее двух датированных векторных слоёв (эпох) с '
+                            'объектами одной системы координат'))
     times = [_years(str(e['date'])) for e in eps]
     if len(set(times)) != len(times):
-        raise ValueError('Даты эпох совпадают: уточните даты слоёв')
+        raise ValueError(tr('Даты эпох совпадают: уточните даты слоёв'))
     t = float(year)
     by_epoch = {str(e['id']): {str(o['id']): o for o in e.get('objects', [])} for e in eps}
     crs = eps[0].get('crs')
@@ -92,7 +94,7 @@ def reconstruct(project, year: int, epochs: list[dict] | None = None, min_confid
     synthetic = bool(isinstance(getattr(project, 'extra', None), dict) and
                      (project.extra.get('demo') or {}).get('synthetic'))
     if synthetic:
-        warnings.append('Основание — синтетические демонстрационные данные')
+        warnings.append(tr('Основание — синтетические демонстрационные данные'))
     feats: list[dict] = []
 
     def basis(*idx):
@@ -105,8 +107,8 @@ def reconstruct(project, year: int, epochs: list[dict] | None = None, min_confid
         e = eps[i]
         feats = [_feature(o, e, 1.0, 'observed') for o in by_epoch[str(e['id'])].values()]
         mode, bas = 'observed', basis(i)
-        method = (f'Наблюдение: объекты эпохи {e["date"]} без изменений (год совпадает с датой эпохи). '
-                  'Доверие 1.0 означает «наблюдено в источнике», а не безошибочность оцифровки.')
+        method = (tr('Наблюдение: объекты эпохи {date} без изменений (год совпадает с датой эпохи). Доверие 1.0 '
+                     'означает «наблюдено в источнике», а не безошибочность оцифровки.', date=e["date"]))
     elif t < times[0] or t > times[-1]:
         i = 0 if t < times[0] else len(eps) - 1
         e = eps[i]
@@ -116,11 +118,12 @@ def reconstruct(project, year: int, epochs: list[dict] | None = None, min_confid
         feats = [_feature(o, e, conf, 'extrapolated', extrapolation_years=round(d, 3))
                  for o in by_epoch[str(e['id'])].values()]
         mode, bas = 'extrapolation', basis(i)
-        side = 'раньше первой' if t < times[0] else 'позже последней'
-        method = (f'ЭКСТРАПОЛЯЦИЯ: год {year} {side} эпохи ({e["date"]}, удаление {d:.1f} лет). Принято допущение '
-                  f'о неизменности состава объектов ближайшей эпохи; доверие низкое: {EXTRAPOLATION_MAX_CONFIDENCE}'
-                  f'·exp(−d/τ), τ = {tau:.1f} лет (медианный интервал эпох). Это не прогноз и не наблюдение.')
-        warnings.append('Год вне диапазона эпох: результат — экстраполяция с низким доверием')
+        side = tr('раньше первой') if t < times[0] else tr('позже последней')
+        method = (tr('ЭКСТРАПОЛЯЦИЯ: год {year} {side} эпохи ({date}, удаление {d:.1f} лет). Принято допущение о '
+                     'неизменности состава объектов ближайшей эпохи; доверие низкое: {max_conf}·exp(−d/τ), τ = '
+                     '{tau:.1f} лет (медианный интервал эпох). Это не прогноз и не наблюдение.',
+                     year=year, side=side, date=e["date"], d=d, max_conf=EXTRAPOLATION_MAX_CONFIDENCE, tau=tau))
+        warnings.append(tr('Год вне диапазона эпох: результат — экстраполяция с низким доверием'))
     else:
         i = max(k for k, ti in enumerate(times) if ti < t)
         ea, eb = eps[i], eps[i + 1]
@@ -129,9 +132,9 @@ def reconstruct(project, year: int, epochs: list[dict] | None = None, min_confid
         w_after, w_before = (t - ta) / span, (tb - t) / span        # «уже произошло» / «ещё не произошло»
         near_b = (t - ta) > (tb - t)
         p_near = max(w_after, w_before)
-        tr = track_objects([{k: v for k, v in e.items() if k != 'layer'} for e in (ea, eb)], **track_kwargs)
+        tracks = track_objects([{k: v for k, v in e.items() if k != 'layer'} for e in (ea, eb)], **track_kwargs)
         A, B = by_epoch[str(ea['id'])], by_epoch[str(eb['id'])]
-        for ev in tr['pairs'][0]['events']:
+        for ev in tracks['pairs'][0]['events']:
             et = ev['type']
             if et in ('unchanged', 'moved', 'area_changed', 'geometry_changed', 'confirmed_link'):
                 a_obj, b_obj = A[ev['a'][0]], B[ev['b'][0]]
@@ -153,14 +156,15 @@ def reconstruct(project, year: int, epochs: list[dict] | None = None, min_confid
                     feats.append(_feature(objs[oid], src, conf, f'{et}_between', change_event=et,
                                           related_a=list(ev['a']), related_b=list(ev['b'])))
         mode, bas = 'interpolation', basis(i, i + 1)
-        method = (f'Интерполяция между эпохами {ea["date"]} и {eb["date"]} по трекам объектов (tracking.track_objects). '
-                  'Объекты обеих эпох — существуют (доверие 0.95/0.9), геометрия взята из ближайшей эпохи '
-                  '(не интерполирована). Появившиеся/исчезнувшие — доверие линейно убывает с удалением от эпохи '
-                  'наблюдения ((t−A)/T и (B−t)/T, равномерное время события). Разделения/слияния — состояние '
-                  'ближайшей эпохи с доверием max(t−A, B−t)/T. Эвристика, не калиброванная вероятность.')
-        n_amb = sum(1 for ev in tr['pairs'][0]['events'] if ev['type'] == 'ambiguous')
+        method = (tr('Интерполяция между эпохами {date_a} и {date_b} по трекам объектов (tracking.track_objects). '
+                     'Объекты обеих эпох — существуют (доверие 0.95/0.9), геометрия взята из ближайшей эпохи (не '
+                     'интерполирована). Появившиеся/исчезнувшие — доверие линейно убывает с удалением от эпохи '
+                     'наблюдения ((t−A)/T и (B−t)/T, равномерное время события). Разделения/слияния — состояние '
+                     'ближайшей эпохи с доверием max(t−A, B−t)/T. Эвристика, не калиброванная вероятность.',
+                     date_a=ea["date"], date_b=eb["date"]))
+        n_amb = sum(1 for ev in tracks['pairs'][0]['events'] if ev['type'] == 'ambiguous')
         if n_amb:
-            warnings.append(f'Неоднозначных сопоставлений: {n_amb}; их доверие снижено')
+            warnings.append(tr('Неоднозначных сопоставлений: {n_amb}; их доверие снижено', n_amb=n_amb))
     feats = [f for f in feats if f['properties']['confidence'] >= min_confidence]
     return {'year': year, 'mode': mode, 'extrapolation': mode == 'extrapolation', 'features': feats,
             'confidence': [f['properties']['confidence'] for f in feats], 'basis': bas, 'method': method,
@@ -194,7 +198,7 @@ def save_layer(project, recon: dict, path: str | Path, add_to_project: bool = Fa
     load_geojson(p)                                  # проверка: файл читается обратно
     if not add_to_project:
         return p
-    label = 'экстраполяция' if recon['mode'] == 'extrapolation' else 'реконструкция'
+    label = tr('экстраполяция') if recon['mode'] == 'extrapolation' else tr('реконструкция')
     layer = project.add_layer(p, f'{label.capitalize()} {recon["year"]}', 'other')
     layer.group = RECON_GROUP
     layer.info['reconstruction'] = {'year': recon['year'], 'mode': recon['mode']}

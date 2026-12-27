@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import N_, tr
 from .icons import icon, mark_pixmap
 from .layouts import ElidedLabel, PageScroll, ResponsiveRow, fresh_minimum_width, set_available
 from .theme import PALETTES
@@ -125,16 +126,16 @@ class ProjectBlock(QFrame):
         lay.addLayout(col)
         self.chev = QLabel()
         lay.addWidget(self.chev)
-        self.setToolTip('Проект: сохранить, сохранить как, к списку проектов')
+        self.setToolTip(tr('Проект: сохранить, сохранить как, к списку проектов'))
 
     def set_project(self, name: str, saved_at: str | None, dirty: bool) -> None:
         self.name.setText(name)              # ElidedLabel: сокращение по ширине, полный текст — в подсказке
         if dirty:
-            self.state.setText('Не сохранено')
+            self.state.setText(tr('Не сохранено'))
         elif saved_at:
-            self.state.setText(f'Сохранено {saved_at}')
+            self.state.setText(tr('Сохранено {saved_at}', saved_at=saved_at))
         else:
-            self.state.setText('Не сохранено' if not saved_at else '')
+            self.state.setText(tr('Не сохранено') if not saved_at else '')
         self.dot.setProperty('warn', bool(dirty or not saved_at))
         _repolish(self.dot)
 
@@ -163,7 +164,7 @@ class HeaderBar(QWidget):
         lay.addSpacing(6)
         lay.addWidget(self.brand)
         lay.addSpacing(8)
-        self.crumb = _label('Проекты', 'crumb')
+        self.crumb = _label(tr('Проекты'), 'crumb')
         lay.addWidget(self.crumb)
         self.project = ProjectBlock()
         lay.addWidget(self.project)
@@ -193,9 +194,9 @@ class HeaderBar(QWidget):
             self._ws_icons[key] = ic
         self.more = QToolButton()
         self.more.setObjectName('wstab')
-        self.more.setText('Ещё')
+        self.more.setText(tr('Ещё'))
         self.more.setCheckable(True)
-        self.more.setToolTip('Объекты, Эпохи, AI Center, Пакет')
+        self.more.setToolTip(tr('Объекты, Эпохи, AI Center, Пакет'))
         self.more.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.more.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -219,19 +220,19 @@ class HeaderBar(QWidget):
         lay.addSpacing(8)
         self.compute = QToolButton()
         self.compute.setObjectName('compute')
-        self.compute.setText('Вычислить')
+        self.compute.setText(tr('Вычислить'))
         self.compute.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self.compute.setIconSize(QSize(14, 14))
         self.compute.setMinimumHeight(30)
         lay.addWidget(self.compute)
         lay.addSpacing(8)
         self.icon_buttons: dict[str, QToolButton] = {}
-        for key, ic, tip in (('history', 'history', 'История анализов · Ctrl+H'),
-                             ('export', 'exportI', 'Экспорт результатов · Ctrl+E'),
-                             ('assistant', 'chat', 'Помощник (AI Center) · Ctrl+J'),
-                             ('settings', 'gear', 'Настройки · Ctrl+,'),
-                             ('theme', 'sun', 'Светлая тема'),
-                             ('menu', 'menu', 'Меню: все команды (файл, правка, вид, данные, анализ, справка)')):
+        for key, ic, tip in (('history', 'history', tr('История анализов · Ctrl+H')),
+                             ('export', 'exportI', tr('Экспорт результатов · Ctrl+E')),
+                             ('assistant', 'chat', tr('Помощник (AI Center) · Ctrl+J')),
+                             ('settings', 'gear', tr('Настройки · Ctrl+,')),
+                             ('theme', 'sun', tr('Светлая тема')),
+                             ('menu', 'menu', tr('Меню: все команды (файл, правка, вид, данные, анализ, справка)'))):
             b = QToolButton()
             b.setObjectName('iconbtn')
             b.setToolTip(tip)
@@ -254,7 +255,7 @@ class HeaderBar(QWidget):
         for key, b in self.icon_buttons.items():
             ic = ('sun' if name == 'dark' else 'moon') if key == 'theme' else self._ws_icons['btn_' + key]
             b.setIcon(icon(ic, pal['dim'], 17))
-        self.icon_buttons['theme'].setToolTip('Светлая тема' if name == 'dark' else 'Тёмная тема')
+        self.icon_buttons['theme'].setToolTip(tr('Светлая тема') if name == 'dark' else tr('Тёмная тема'))
         self.project.chev.setPixmap(icon('chevD', pal['mute'], 14).pixmap(14, 14))
 
     def set_start_mode(self, start: bool) -> None:
@@ -271,7 +272,7 @@ class HeaderBar(QWidget):
         if key in self.ws_buttons:
             self.ws_buttons[key].setChecked(True)
             self.more.setChecked(False)
-            self.more.setText('Ещё')
+            self.more.setText(tr('Ещё'))
         elif key in self.more_actions:
             self.group.setExclusive(False)
             for b in self.ws_buttons.values():
@@ -667,7 +668,7 @@ class EpochTrack(QWidget):
         if not self.entries:
             p.setPen(QColor(pal['mute']))
             p.drawText(QRectF(0, 0, w, h), Qt.AlignmentFlag.AlignCenter,
-                       'Нет датированных слоёв: укажите даты источников (Журнал → Временная шкала)')
+                       tr('Нет датированных слоёв: укажите даты источников (Журнал → Временная шкала)'))
             return
         lo, hi = self._range()
         x0, x1 = 20.0, w - 20.0
@@ -726,7 +727,7 @@ class EpochTrack(QWidget):
         ui = QFont(self.font())
         ui.setPointSizeF(8)
         p.setFont(mono)
-        dtxt = f'Δ {abs(b["year"] - a["year"]):.0f} лет' if a and b else ''
+        dtxt = tr('Δ {years:.0f} лет', years=abs(b['year'] - a['year'])) if a and b else ''
         dw = p.fontMetrics().horizontalAdvance(dtxt) + 12 if dtxt else 0
         p.setFont(ui)
         fm = p.fontMetrics()
@@ -823,7 +824,7 @@ class EpochStrip(QWidget):
         hl = QVBoxLayout(head)
         hl.setContentsMargins(12, 8, 8, 8)
         hl.setSpacing(1)
-        cap = _label('ЭПОХИ', 'cap')
+        cap = _label(tr('ЭПОХИ'), 'cap')
         self.pair = QLabel('—')
         f = self.pair.font()
         f.setBold(True)
@@ -847,11 +848,11 @@ class EpochStrip(QWidget):
         right.setSpacing(6)
         self.swap = QPushButton('A⇄B')
         self.swap.setObjectName('sbtn')
-        self.swap.setToolTip('Поменять эпохи A и B местами (роли эталона и совмещаемой, контрольные точки)')
+        self.swap.setToolTip(tr('Поменять эпохи A и B местами (роли эталона и совмещаемой, контрольные точки)'))
         self.swap.clicked.connect(self.swap_requested)
-        self.add = QPushButton('+ Эпоха')
+        self.add = QPushButton(tr('+ Эпоха'))
         self.add.setObjectName('sbtn')
-        self.add.setToolTip('Импорт карты новой эпохи · Ctrl+I')
+        self.add.setToolTip(tr('Импорт карты новой эпохи · Ctrl+I'))
         self.add.clicked.connect(self.add_requested)
         right.addWidget(self.swap)
         right.addWidget(self.add)
@@ -871,8 +872,8 @@ class EpochStrip(QWidget):
     def _menu(self, layer_id: str, pos: QPointF) -> None:
         m = QMenu(self)
         name = self._layers.get(layer_id, layer_id)
-        m.addAction(f'Сделать эпохой A: {name}', lambda: self.epoch_chosen.emit('a', layer_id))
-        m.addAction(f'Сделать эпохой B: {name}', lambda: self.epoch_chosen.emit('b', layer_id))
+        m.addAction(tr('Сделать эпохой A: {name}', name=name), lambda: self.epoch_chosen.emit('a', layer_id))
+        m.addAction(tr('Сделать эпохой B: {name}', name=name), lambda: self.epoch_chosen.emit('b', layer_id))
         m.popup(pos.toPoint())
 
 
@@ -882,13 +883,13 @@ def recent_info(path: str) -> dict:
     """Сведения о недавнем проекте из файла .czproj без загрузки данных: имя, эпохи, CRS, слои, превью."""
     p = Path(path)
     info = {'path': str(p), 'name': p.stem, 'epochs': '—', 'crs': '—', 'layers': 0, 'runs': 0,
-            'modified': time.strftime('%d.%m.%Y %H:%M', time.localtime(p.stat().st_mtime)) if p.exists() else '—',
+            'modified': time.strftime(tr('%d.%m.%Y %H:%M'), time.localtime(p.stat().st_mtime)) if p.exists() else '—',
             'mtime': p.stat().st_mtime if p.exists() else 0.0, 'preview': None, 'ok': True}
     try:
         data = json.loads(p.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         info['ok'] = False
-        info['epochs'] = 'файл не читается'
+        info['epochs'] = tr('файл не читается')
         return info
     layers = data.get('layers', []) or []
     info['name'] = data.get('name') or p.stem
@@ -945,12 +946,12 @@ class StartScreen(QWidget):
     open_requested = Signal(str)
     reveal_requested = Signal(str)
 
-    FLOW = (('Импорт', 'Растры, GeoTIFF, GeoJSON с метаданными'),
-            ('Нормализация', 'Приведение CRS, разрешения и атрибутов'),
-            ('Регистрация', 'Контрольные точки или SIFT/ORB'),
-            ('Анализ', 'Различия, объекты, статистика'),
-            ('Проверка', 'Метрики качества и ручная проверка'),
-            ('Экспорт', 'Слои, таблицы и метаданные запуска'))
+    FLOW = ((N_('Импорт'), N_('Растры, GeoTIFF, GeoJSON с метаданными')),
+            (N_('Нормализация'), N_('Приведение CRS, разрешения и атрибутов')),
+            (N_('Регистрация'), N_('Контрольные точки или SIFT/ORB')),
+            (N_('Анализ'), N_('Различия, объекты, статистика')),
+            (N_('Проверка'), N_('Метрики качества и ручная проверка')),
+            (N_('Экспорт'), N_('Слои, таблицы и метаданные запуска')))
 
     def __init__(self, actions: list[tuple[str, str, str, object, bool]], version: str) -> None:
         super().__init__()
@@ -982,12 +983,12 @@ class StartScreen(QWidget):
         env = QVBoxLayout()
         env.setContentsMargins(14, 14, 14, 14)
         env.setSpacing(8)
-        env.addWidget(_label('СРЕДА', 'cap'))
+        env.addWidget(_label(tr('СРЕДА'), 'cap'))
         self.env_grid = QGridLayout()
         self.env_grid.setHorizontalSpacing(9)
         self.env_grid.setVerticalSpacing(7)
         env.addLayout(self.env_grid)
-        self.env_note = _label('Ручные функции работают без помощника и без сети.', 'muted')
+        self.env_note = _label(tr('Ручные функции работают без помощника и без сети.'), 'muted')
         self.env_note.setWordWrap(True)
         env.addWidget(self.env_note)
         ll.addLayout(env)
@@ -998,7 +999,7 @@ class StartScreen(QWidget):
         foot.setSpacing(2)
         v = _label(f'Cartalyze {version}', 'mono')
         foot.addWidget(v)
-        keep = _label('Исходные данные не изменяются', 'muted')
+        keep = _label(tr('Исходные данные не изменяются'), 'muted')
         keep.setWordWrap(True)                    # шрифты Linux шире: 212 < 215 пикс. без переноса
         foot.addWidget(keep)
         ll.addLayout(foot)
@@ -1015,12 +1016,12 @@ class StartScreen(QWidget):
         hl = QHBoxLayout(head)
         hl.setContentsMargins(18, 0, 18, 0)
         hl.setSpacing(10)
-        t = _label('Недавние проекты', 'h2')
+        t = _label(tr('Недавние проекты'), 'h2')
         self.count_tag = _label('0', 'tag')
         self.count_tag.setFixedHeight(20)
         self.count_tag.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.search = QLineEdit()
-        self.search.setPlaceholderText('Поиск по названию или пути')
+        self.search.setPlaceholderText(tr('Поиск по названию или пути'))
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(260)
         self.search.textChanged.connect(self._filter)
@@ -1032,7 +1033,7 @@ class StartScreen(QWidget):
         cl.addWidget(self._hline())
         self.table = QTableWidget(0, 4)
         self.table.setObjectName('recent')
-        self.table.setHorizontalHeaderLabels(['Проект', 'Эпохи', 'CRS', 'Изменён'])
+        self.table.setHorizontalHeaderLabels([tr('Проект'), tr('Эпохи'), 'CRS', tr('Изменён')])
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for c, wdt in ((1, 150), (2, 110), (3, 120)):
@@ -1053,8 +1054,8 @@ class StartScreen(QWidget):
         cl.addLayout(self.recent_box)
         self.recent_spacer = QWidget()            # занимает место таблицы, когда список пуст
         cl.addWidget(self.recent_spacer, 1)
-        note = _label('Двойной щелчок — открыть проект. Проект хранит ссылки на исходные файлы, их контрольные '
-                      'суммы, CRS и историю вычислений.', 'muted')
+        note = _label(tr('Двойной щелчок — открыть проект. Проект хранит ссылки на исходные файлы, их контрольные '
+                      'суммы, CRS и историю вычислений.'), 'muted')
         note.setWordWrap(True)
         note.setContentsMargins(18, 10, 18, 10)
         cl.addWidget(note)
@@ -1062,10 +1063,11 @@ class StartScreen(QWidget):
         flow = QVBoxLayout()
         flow.setContentsMargins(18, 14, 18, 16)
         flow.setSpacing(14)
-        flow.addWidget(_label('ПОРЯДОК РАБОТЫ', 'cap'))
+        flow.addWidget(_label(tr('ПОРЯДОК РАБОТЫ'), 'cap'))
         # шаги переносятся на следующую строку, если не помещаются (узкое окно, крупный масштаб, шрифты Linux)
         steps = ResponsiveRow(spacing=0)
         for i, (title, text) in enumerate(self.FLOW, 1):
+            title, text = tr(title), tr(text)
             st = _styled(_FlowStep(), 'flowstep')
             st.setProperty('first', i == 1)
             sl = QVBoxLayout(st)
@@ -1111,8 +1113,8 @@ class StartScreen(QWidget):
         kv.setContentsMargins(14, 0, 14, 0)
         kv.setVerticalSpacing(6)
         self.pv_kv: dict[str, QLabel] = {}
-        for i, k in enumerate(('Эпохи', 'Слоёв', 'CRS проекта', 'Запусков в истории', 'Изменён')):
-            kv.addWidget(_label(k, 'muted'), i, 0)
+        for i, k in enumerate((N_('Эпохи'), N_('Слоёв'), N_('CRS проекта'), N_('Запусков в истории'), N_('Изменён'))):
+            kv.addWidget(_label(tr(k), 'muted'), i, 0)
             v = _label('—', 'mono')
             kv.addWidget(v, i, 1)
             self.pv_kv[k] = v
@@ -1123,8 +1125,8 @@ class StartScreen(QWidget):
         btns = QHBoxLayout()
         btns.setContentsMargins(12, 10, 12, 10)
         btns.setSpacing(6)
-        self.folder_btn = QPushButton('Показать в папке')
-        self.open_btn = QPushButton('Открыть')
+        self.folder_btn = QPushButton(tr('Показать в папке'))
+        self.open_btn = QPushButton(tr('Открыть'))
         self.open_btn.setProperty('primary', True)
         self.folder_btn.clicked.connect(lambda: self._current() and self.reveal_requested.emit(self._current()))
         self.open_btn.clicked.connect(lambda: self._current() and self.open_requested.emit(self._current()))
@@ -1231,7 +1233,7 @@ class StartScreen(QWidget):
         self.folder_btn.setEnabled(it is not None)
         if it is None:
             self.preview.setPixmap(QPixmap())
-            self.preview.setText('Проект не выбран')
+            self.preview.setText(tr('Проект не выбран'))
             self.pv_name.setText('')
             self.pv_path.setText('')
             for v in self.pv_kv.values():
@@ -1242,11 +1244,11 @@ class StartScreen(QWidget):
             self.preview.setPixmap(pm)
         else:
             self.preview.setPixmap(QPixmap())
-            self.preview.setText('Предпросмотр недоступен')
+            self.preview.setText(tr('Предпросмотр недоступен'))
         self.pv_name.setText(it['name'])
         self.pv_path.setText(it['path'])
-        for k, key in (('Эпохи', 'epochs'), ('Слоёв', 'layers'), ('CRS проекта', 'crs'),
-                       ('Запусков в истории', 'runs'), ('Изменён', 'modified')):
+        for k, key in ((N_('Эпохи'), 'epochs'), (N_('Слоёв'), 'layers'), (N_('CRS проекта'), 'crs'),
+                       (N_('Запусков в истории'), 'runs'), (N_('Изменён'), 'modified')):
             self.pv_kv[k].setText(str(it[key]))
 
 
@@ -1276,16 +1278,16 @@ class LayerInfoPanel(QWidget):
         lay.addWidget(self.name)
         lay.addWidget(self.sub)
         lay.addSpacing(4)
-        lay.addWidget(_label('ИСТОЧНИК', 'cap'))
+        lay.addWidget(_label(tr('ИСТОЧНИК'), 'cap'))
         self.src = QGridLayout()
         self.src.setVerticalSpacing(4)
         self.src.setHorizontalSpacing(10)
         lay.addLayout(self.src)
         lay.addSpacing(6)
-        self.disp_cap = _label('ОТОБРАЖЕНИЕ', 'cap')
+        self.disp_cap = _label(tr('ОТОБРАЖЕНИЕ'), 'cap')
         lay.addWidget(self.disp_cap)
         row = QHBoxLayout()
-        self.op_label = _label('Непрозрачность', 'muted')
+        self.op_label = _label(tr('Непрозрачность'), 'muted')
         self.opacity = QSlider(Qt.Orientation.Horizontal)
         self.opacity.setRange(0, 100)
         self.op_value = _label('', 'mono')
@@ -1294,10 +1296,10 @@ class LayerInfoPanel(QWidget):
         row.addWidget(self.opacity, 1)
         row.addWidget(self.op_value)
         lay.addLayout(row)
-        self.visible = QCheckBox('Видимость на карте')
+        self.visible = QCheckBox(tr('Видимость на карте'))
         lay.addWidget(self.visible)
         lay.addSpacing(6)
-        lay.addWidget(_label('ПРОИСХОЖДЕНИЕ', 'cap'))
+        lay.addWidget(_label(tr('ПРОИСХОЖДЕНИЕ'), 'cap'))
         self.runs = QListWidget()
         self.runs.setMaximumHeight(150)
         lay.addWidget(self.runs)
@@ -1326,27 +1328,28 @@ class LayerInfoPanel(QWidget):
         rows: list[tuple[str, str]] = []
         if layer is None:
             self.name.setText(project.name if project is not None else '')
-            self.sub.setText('Выберите слой в списке слева, чтобы увидеть источник и отображение')
+            self.sub.setText(tr('Выберите слой в списке слева, чтобы увидеть источник и отображение'))
             if project is not None:
-                rows = [('Слоёв', str(len(project.layers))), ('Запусков', str(len(project.runs))),
-                        ('Файл проекта', Path(project.path).name if project.path else 'не сохранён')]
+                rows = [(tr('Слоёв'), str(len(project.layers))), (tr('Запусков'), str(len(project.runs))),
+                        (tr('Файл проекта'), Path(project.path).name if project.path else tr('не сохранён'))]
             for w in (self.disp_cap, self.op_label, self.opacity, self.op_value, self.visible):
                 w.setVisible(False)
         else:
             self.name.setText(layer.name)
-            self.sub.setText('Источник и отображение слоя')
-            role = {'reference': 'эталон (эпоха A)', 'moving': 'совмещаемая (эпоха B)', 'dem': 'модель высот',
-                    'truth': 'эталонная разметка'}.get(layer.role, 'без роли')
+            self.sub.setText(tr('Источник и отображение слоя'))
+            role = {'reference': tr('эталон (эпоха A)'), 'moving': tr('совмещаемая (эпоха B)'), 'dem': tr('модель высот'),
+                    'truth': tr('эталонная разметка')}.get(layer.role, tr('без роли'))
             info = layer.info or {}
             if layer.kind == 'raster':
-                typ = f'Растр · каналов {info.get("bands", "?")}'
-                size = f'{info.get("width", "?")} × {info.get("height", "?")} пикс'
+                typ = tr('Растр · каналов {n}', n=info.get('bands', '?'))
+                size = tr('{width} × {height} пикс', width=info.get('width', '?'), height=info.get('height', '?'))
             else:
-                typ = 'Вектор · ' + ', '.join(info.get('attributes', [])[:3]) if info.get('attributes') else 'Вектор'
-                size = f'объектов {info.get("features", "?")}'
-            rows = [('Файл', Path(layer.path).name), ('Тип', typ), ('Размер', size), ('Роль', role),
-                    ('Дата материала', layer.date or 'не указана'),
-                    ('Контрольная сумма', f'sha256 {layer.sha256[:4]}…{layer.sha256[-4:]}' if layer.sha256 else '—')]
+                typ = (tr('Вектор · {attributes}', attributes=', '.join(info.get('attributes', [])[:3]))
+                       if info.get('attributes') else tr('Вектор'))
+                size = tr('объектов {n}', n=info.get('features', '?'))
+            rows = [(tr('Файл'), Path(layer.path).name), (tr('Тип'), typ), (tr('Размер'), size), (tr('Роль'), role),
+                    (tr('Дата материала'), layer.date or tr('не указана')),
+                    (tr('Контрольная сумма'), f'sha256 {layer.sha256[:4]}…{layer.sha256[-4:]}' if layer.sha256 else '—')]
             if info.get('crs'):
                 rows.append(('CRS', str(info['crs'])))
             for w in (self.disp_cap, self.op_label, self.opacity, self.op_value, self.visible):
@@ -1365,12 +1368,12 @@ class LayerInfoPanel(QWidget):
         if project is not None:
             for r in reversed(project.runs[-12:]):
                 st = getattr(r, 'statistics', {}) or {}
-                txt = f'готово · {r.id} · {getattr(r, "created", "")}'
+                txt = tr('готово · {id} · {created}', id=r.id, created=getattr(r, 'created', ''))
                 if st.get('changed_pixels') is not None:
-                    txt += f' · различий {st["changed_pixels"]} пикс'
+                    txt += tr(' · различий {n} пикс', n=st['changed_pixels'])
                 self.runs.addItem(txt)
             if not project.runs:
-                self.runs.addItem('Запусков анализа пока нет')
+                self.runs.addItem(tr('Запусков анализа пока нет'))
         self._guard = False
 
     def _opacity(self, v: int) -> None:
@@ -1397,34 +1400,34 @@ class Scene3DPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 12, 10)
         lay.setSpacing(6)
-        lay.addWidget(_label('СЦЕНА', 'cap'))
+        lay.addWidget(_label(tr('СЦЕНА'), 'cap'))
         grid = QGridLayout()
         grid.setVerticalSpacing(5)
         self.values: dict[str, QLabel] = {}
-        for i, k in enumerate(('Текстура', 'Рельеф (DEM)', 'Маска различий')):
-            grid.addWidget(_label(k, 'muted'), i, 0)
+        for i, k in enumerate((N_('Текстура'), N_('Рельеф (DEM)'), N_('Маска различий'))):
+            grid.addWidget(_label(tr(k), 'muted'), i, 0)
             v = _label('—', 'mono')
             v.setWordWrap(True)
             grid.addWidget(v, i, 1)
             self.values[k] = v
         grid.setColumnStretch(1, 1)
         lay.addLayout(grid)
-        self.note = _label('Без слоя DEM рельеф не выдумывается: показывается плоская карта.', 'muted')
+        self.note = _label(tr('Без слоя DEM рельеф не выдумывается: показывается плоская карта.'), 'muted')
         self.note.setWordWrap(True)
         lay.addWidget(self.note)
-        b = QPushButton('Построить сцену')
+        b = QPushButton(tr('Построить сцену'))
         b.setProperty('primary', True)
         b.clicked.connect(self.rebuild)
         lay.addWidget(b)
-        hint = _label('Перетаскивание — вращение, колесо — дистанция; пресеты камеры — в окне 3D.', 'muted')
+        hint = _label(tr('Перетаскивание — вращение, колесо — дистанция; пресеты камеры — в окне 3D.'), 'muted')
         hint.setWordWrap(True)
         lay.addWidget(hint)
         lay.addStretch(1)
 
     def set_state(self, texture: str, dem: str, mask: str) -> None:
-        self.values['Текстура'].setText(texture)
-        self.values['Рельеф (DEM)'].setText(dem)
-        self.values['Маска различий'].setText(mask)
+        self.values[N_('Текстура')].setText(texture)
+        self.values[N_('Рельеф (DEM)')].setText(dem)
+        self.values[N_('Маска различий')].setText(mask)
 
 
 class ResearchSidePanel(QWidget):
@@ -1438,16 +1441,16 @@ class ResearchSidePanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 10, 12, 10)
         lay.setSpacing(6)
-        lay.addWidget(_label('РЕЗУЛЬТАТЫ В ПРОЕКТЕ', 'cap'))
+        lay.addWidget(_label(tr('РЕЗУЛЬТАТЫ В ПРОЕКТЕ'), 'cap'))
         self.list = QListWidget()
         self.list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         lay.addWidget(self.list, 1)
         self.status = _label('', 'muted')
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
-        self.save = QPushButton('Сохранить текущий результат в проект')
+        self.save = QPushButton(tr('Сохранить текущий результат в проект'))
         self.save.clicked.connect(self.save_requested)
-        self.report = QPushButton('Научный отчёт HTML…')
+        self.report = QPushButton(tr('Научный отчёт HTML…'))
         self.report.clicked.connect(lambda: self.report_requested.emit(
             [i.data(Qt.ItemDataRole.UserRole) for i in self.list.selectedItems()]))
         lay.addWidget(self.save)
@@ -1463,13 +1466,13 @@ class ResearchSidePanel(QWidget):
             it = QListWidgetItem(f'{title} · {rec.get("time") or rec.get("created") or ""}'.strip(' ·'))
             it.setData(Qt.ItemDataRole.UserRole, rec.get('id'))
             self.list.addItem(it)
-        set_available(self.save, available, reason or 'Нет результата эксперимента')
+        set_available(self.save, available, reason or tr('Нет результата эксперимента'))
         set_available(self.report, available and bool(self.records),
-                      (reason or 'Нет результата эксперимента') if not available
-                      else 'В проекте нет сохранённых результатов экспериментов')
+                      (reason or tr('Нет результата эксперимента')) if not available
+                      else tr('В проекте нет сохранённых результатов экспериментов'))
         if not available:
             self.status.setText(reason)
         elif not self.records:
-            self.status.setText('Сохранённых результатов нет: запустите эксперимент и сохраните его в проект.')
+            self.status.setText(tr('Сохранённых результатов нет: запустите эксперимент и сохраните его в проект.'))
         else:
-            self.status.setText(f'Сохранено результатов: {len(self.records)}. Выделите строки для отчёта.')
+            self.status.setText(tr('Сохранено результатов: {n}. Выделите строки для отчёта.', n=len(self.records)))

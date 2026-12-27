@@ -22,6 +22,7 @@ import cv2
 import numpy as np
 
 from .cv_features import delta_e, lab_to_rgb
+from .i18n import tr
 
 TRAIN_NAMESPACE = 1
 
@@ -64,7 +65,7 @@ def _style(rng: np.random.Generator) -> dict:
                     'outline': {c: bool(rng.random() < 0.2) for c in ('water', 'forest', 'building')},
                     'edge': bool(rng.random() < 0.3),
                     'building_mode': str(bm), 'road_mode': str(rm)}
-    raise RuntimeError('не удалось подобрать палитру')
+    raise RuntimeError(tr('не удалось подобрать палитру'))
 
 
 def _radial(rng, cx, cy, r, n=None, rough=0.35):

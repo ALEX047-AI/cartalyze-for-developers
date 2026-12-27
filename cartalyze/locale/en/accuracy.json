@@ -1,0 +1,14 @@
+{
+ "Размеры результата и эталона не совпадают": "The result and reference data sizes do not match",
+ "Размеры результата {result_shape} и эталона {ref_shape} не совпадают": "The result size {result_shape} and the reference data size {ref_shape} do not match",
+ "изменение": "change",
+ "нет изменений": "no change",
+ "блоки": "blocks",
+ "пиксели": "pixels",
+ "Размер маски эталона {mask_size} не совпадает с результатом {result_size}": "The ground truth mask size {mask_size} does not match the result {result_size}",
+ "В эталоне нет подходящих объектов": "The reference data has no suitable features",
+ "Значение": "Value",
+ "Показатель": "Metric",
+ "эталон \\ результат": "reference \\ result",
+ "Проверка чтения отчёта точности не пройдена": "The accuracy report read-back check failed"
+}

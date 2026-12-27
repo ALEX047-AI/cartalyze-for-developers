@@ -26,6 +26,7 @@ import numpy as np
 
 from . import change2 as c2
 from .comparison import difference_mask
+from .i18n import tr
 from .tasks import CancelToken, ProgressFn, noop_progress
 
 BYTES_PER_PIXEL_WORK = 96      # консервативная оценка рабочих буферов robust на пиксель полосы
@@ -50,7 +51,7 @@ class TiledResult:
 def choose_rows(width: int, budget_bytes: int, halo: int = 0) -> int:
     """Высота полосы по бюджету памяти (не меньше MIN_ROWS + 2·halo)."""
     if width <= 0 or budget_bytes <= 0:
-        raise ValueError('Ширина и бюджет памяти должны быть положительными')
+        raise ValueError(tr('Ширина и бюджет памяти должны быть положительными'))
     rows = int(budget_bytes // (width * BYTES_PER_PIXEL_WORK)) - 2 * halo
     return max(MIN_ROWS, rows)
 
@@ -141,13 +142,13 @@ def tiled_difference(reference, moving_registered, valid, method: str = 'baselin
     для baseline — максимум |a−b| по каналам, для robust — признаковая разность d (как в ``change2``).
     """
     if method not in TILED_METHODS:
-        raise ValueError(f'Блочный режим поддерживает методы: {TILED_METHODS}')
+        raise ValueError(tr('Блочный режим поддерживает методы: {methods}', methods=TILED_METHODS))
     cancel = cancel or CancelToken()
     ref, mov = reference, moving_registered
     if ref.shape != mov.shape or ref.dtype != np.uint8 or mov.dtype != np.uint8 or ref.ndim != 3:
-        raise ValueError('Ожидаются uint8 HxWx3 одинакового размера')
+        raise ValueError(tr('Ожидаются uint8 HxWx3 одинакового размера'))
     if tuple(valid.shape) != tuple(ref.shape[:2]):
-        raise ValueError('Маска валидности не совпадает по размеру')
+        raise ValueError(tr('Маска валидности не совпадает по размеру'))
     if method == 'robust':
         c2.validate(np.zeros((1, 1, 3), np.uint8), np.zeros((1, 1, 3), np.uint8), np.ones((1, 1), bool),
                     threshold, radius, min_area)
@@ -195,7 +196,7 @@ def _baseline_passes(ref, mov, valid, final, strips, threshold, cancel, progress
         mask[y0:y1] = difference_mask(a, b, v, threshold)
         if dmap is not None:
             dmap[y0:y1] = np.where(v, cv2.absdiff(a, b).max(axis=2), 0)
-        progress((i + 1) / len(strips), f'Блок {i + 1}/{len(strips)}')
+        progress((i + 1) / len(strips), tr('Блок {i}/{n}', i=i + 1, n=len(strips)))
     mask.flush()
     return float(threshold), None
 
@@ -220,7 +221,7 @@ def _robust_passes(ref, mov, valid, final, strips, threshold, radius, min_area, 
         feat[y0:y1, :, :2] = fa
         feat[y0:y1, :, 2:] = fb
         step += 1
-        progress(step / n_total, 'Признаки и гистограммы')
+        progress(step / n_total, tr('Признаки и гистограммы'))
     luts = [c2.robust_linear_lut(joint[c])[0] for c in range(2)]
     # --- проход 2: разность с локальным минимумом (halo = radius), гистограмма для Otsu
     diff = tmp.array('diff', (h, w), np.uint8)
@@ -237,7 +238,7 @@ def _robust_passes(ref, mov, valid, final, strips, threshold, radius, min_area, 
         if dmap is not None:
             dmap[y0:y1] = np.where(vd, d, 0)
         step += 1
-        progress(step / n_total, 'Разность')
+        progress(step / n_total, tr('Разность'))
     otsu = c2.otsu_from_hist(hist_d)
     t = c2.effective_threshold(otsu, float(threshold))
     # --- проход 3: порог + открытие 3×3 (halo = OPEN_K)
@@ -250,10 +251,10 @@ def _robust_passes(ref, mov, valid, final, strips, threshold, radius, min_area, 
         raw = (np.array(diff[a0:a1]) > t) & v
         mask[y0:y1] = (c2.open3(raw) & v)[y0 - a0:y1 - a0]
         step += 1
-        progress(step / n_total, 'Порог и морфология')
+        progress(step / n_total, tr('Порог и морфология'))
     # --- проход 4: min_area по глобальным связным областям
     _cc_filter(mask, int(min_area), rows, tmp, cancel)
-    progress(1.0, 'Готово')
+    progress(1.0, tr('Готово'))
     mask.flush()
     return t, otsu
 
@@ -266,4 +267,4 @@ def monolithic_difference(reference, moving_registered, valid, method: str = 'ba
     if method == 'robust':
         return c2.robust_change(np.asarray(reference), np.asarray(moving_registered), np.asarray(valid, bool),
                                 threshold, radius, min_area, with_polygons=False).mask
-    raise ValueError(f'Метод: {TILED_METHODS}')
+    raise ValueError(tr('Метод: {methods}', methods=TILED_METHODS))

@@ -18,9 +18,10 @@ import cv2
 import numpy as np
 
 from . import __version__
+from .i18n import N_, language, tr
 from .tasks import CancelToken
 
-DATA_NOTE = 'Синтетические данные с известным эталоном; на реальных картах метод не оценивался.'
+DATA_NOTE = N_('Синтетические данные с известным эталоном; на реальных картах метод не оценивался.')
 
 
 @dataclass(frozen=True)
@@ -33,20 +34,20 @@ class ExperimentSpec:
 
 
 EXPERIMENTS: dict[str, ExperimentSpec] = {s.key: s for s in (
-    ExperimentSpec('stress', 'Стресс-испытания (P4.6)', 'baseline, refined, matched, adaptive',
-                   '12 сценариев (смещение, поворот, масштаб, шум, слабый контраст, без изменений) × 3 seed; '
-                   'ручная регистрация по точным точкам.', '101, 202, 303'),
-    ExperimentSpec('benchmark', 'Бенчмарк движков', 'Native (OpenCV) и QGIS/GDAL, ручная регистрация',
-                   'Демонстрационная пара 480×320: время, RMSE, маски; QGIS при недоступности не заменяется.', 'нет (детерминировано)'),
-    ExperimentSpec('interpolation', 'Компенсация интерполяции (P4.4)', 'baseline, refined, matched',
-                   'Сравнение метода matched с базовым при известной билинейной интерполяции.', '42'),
-    ExperimentSpec('adaptive', 'Адаптивный метод (P4.5)', 'baseline, refined, matched, adaptive',
-                   'Адаптивный порог по оценке остаточного шума; эталон только для оценки.', '42'),
-    ExperimentSpec('photometric', 'Яркость, контраст и палитра (CT-13)', 'нормализация none/robust/histogram × baseline/adaptive',
-                   'Доля ложных различий при глобальных изменениях яркости, контраста, канальной палитры и шуме на карте '
-                   'без реальных изменений. Точные аффинные модели — оптимистичный случай.', '1000 + номер повтора'),
-    ExperimentSpec('refinement', 'Уточнение маски (P4.3)', 'baseline, refined',
-                   'Подавление малых остаточных различий медианой и минимальной площадью.', '42'),
+    ExperimentSpec('stress', N_('Стресс-испытания (P4.6)'), 'baseline, refined, matched, adaptive',
+                   N_('12 сценариев (смещение, поворот, масштаб, шум, слабый контраст, без изменений) × 3 seed; '
+                   'ручная регистрация по точным точкам.'), '101, 202, 303'),
+    ExperimentSpec('benchmark', N_('Бенчмарк движков'), N_('Native (OpenCV) и QGIS/GDAL, ручная регистрация'),
+                   N_('Демонстрационная пара 480×320: время, RMSE, маски; QGIS при недоступности не заменяется.'), N_('нет (детерминировано)')),
+    ExperimentSpec('interpolation', N_('Компенсация интерполяции (P4.4)'), 'baseline, refined, matched',
+                   N_('Сравнение метода matched с базовым при известной билинейной интерполяции.'), '42'),
+    ExperimentSpec('adaptive', N_('Адаптивный метод (P4.5)'), 'baseline, refined, matched, adaptive',
+                   N_('Адаптивный порог по оценке остаточного шума; эталон только для оценки.'), '42'),
+    ExperimentSpec('photometric', N_('Яркость, контраст и палитра (CT-13)'), N_('нормализация none/robust/histogram × baseline/adaptive'),
+                   N_('Доля ложных различий при глобальных изменениях яркости, контраста, канальной палитры и шуме на карте '
+                   'без реальных изменений. Точные аффинные модели — оптимистичный случай.'), N_('1000 + номер повтора')),
+    ExperimentSpec('refinement', N_('Уточнение маски (P4.3)'), 'baseline, refined',
+                   N_('Подавление малых остаточных различий медианой и минимальной площадью.'), '42'),
 )}
 
 
@@ -61,8 +62,9 @@ class ResearchResult:
     meta: dict = field(default_factory=dict)
 
     def header(self) -> str:
-        return (f'{self.spec.title}\nАлгоритм: {self.spec.algorithm}\nПовторов: {self.repeats}; seed: {self.spec.seeds}\n'
-                f'Данные: {DATA_NOTE}')
+        return tr('{title}\nАлгоритм: {algorithm}\nПовторов: {repeats}; seed: {seeds}\nДанные: {data}',
+                  title=tr(self.spec.title), algorithm=tr(self.spec.algorithm), repeats=self.repeats,
+                  seeds=tr(self.spec.seeds), data=tr(DATA_NOTE))
 
 
 def _fmt(v):
@@ -70,7 +72,7 @@ def _fmt(v):
 
 
 def _flatten_cases(report: dict, methods: list[str]) -> tuple[list[str], list[list]]:
-    cols = ['Сценарий', 'Метод', 'IoU', 'ложные пиксели (FP)', 'пропущенные (FN)', 'время, с']
+    cols = [N_('Сценарий'), N_('Метод'), 'IoU', N_('ложные пиксели (FP)'), N_('пропущенные (FN)'), N_('время, с')]
     rows = []
     for case, data in report['cases'].items():
         for m in methods:
@@ -85,7 +87,8 @@ def _summ_iou(rows: list[list], method_col: int = 1, iou_col: int = 2) -> list[s
     for r in rows:
         if r[iou_col] is not None:
             by.setdefault(r[method_col], []).append(r[iou_col])
-    return [f'Простое среднее IoU ({m}): {np.mean(v):.4f} по {len(v)} строкам таблицы (строки без IoU пропущены; не равно усреднению в отчёте P4.6)' for m, v in by.items()]
+    return [tr('Простое среднее IoU ({m}): {v:.4f} по {n} строкам таблицы (строки без IoU пропущены; '
+               'не равно усреднению в отчёте P4.6)', m=m, v=np.mean(v), n=len(v)) for m, v in by.items()]
 
 
 def _photometric(repeats: int, cancel: CancelToken):
@@ -94,11 +97,11 @@ def _photometric(repeats: int, cancel: CancelToken):
     from .demo import make_pair
     ref, _, src, dst = make_pair()
     scen = {
-        'контраст 0.85x+12': lambda a, g: np.clip(a.astype(np.int16) * 0.85 + 12, 0, 255).astype(np.uint8),
-        'яркость ×0.7': lambda a, g: (a * 0.7).astype(np.uint8),
-        'сдвиг яркости +25': lambda a, g: np.clip(a.astype(np.int16) + 25, 0, 255).astype(np.uint8),
-        'шум σ=6': lambda a, g: np.clip(a + g.normal(0, 6, a.shape), 0, 255).astype(np.uint8),
-        'перестановка каналов': lambda a, g: a[..., ::-1].copy(),
+        N_('контраст 0.85x+12'): lambda a, g: np.clip(a.astype(np.int16) * 0.85 + 12, 0, 255).astype(np.uint8),
+        N_('яркость ×0.7'): lambda a, g: (a * 0.7).astype(np.uint8),
+        N_('сдвиг яркости +25'): lambda a, g: np.clip(a.astype(np.int16) + 25, 0, 255).astype(np.uint8),
+        N_('шум σ=6'): lambda a, g: np.clip(a + g.normal(0, 6, a.shape), 0, 255).astype(np.uint8),
+        N_('перестановка каналов'): lambda a, g: a[..., ::-1].copy(),
     }
     rows, report = [], []
     for name, f in scen.items():
@@ -111,9 +114,9 @@ def _photometric(repeats: int, cancel: CancelToken):
                     t0 = time.perf_counter()
                     r = run_analysis(ref, mov, AnalysisParams(method=method, photometric=mode), src, dst)
                     fp = float(r.changes.astype(bool).mean())
-                    rows.append([name, method, mode, seed, fp, _fmt(time.perf_counter() - t0)])
-                    report.append({'scenario': name, 'method': method, 'photometric': mode, 'seed': seed, 'fp_fraction': fp})
-    cols = ['Сценарий', 'Метод', 'Нормализация', 'seed', 'Доля ложных различий', 'время, с']
+                    rows.append([tr(name), method, mode, seed, fp, _fmt(time.perf_counter() - t0)])
+                    report.append({'scenario': tr(name), 'method': method, 'photometric': mode, 'seed': seed, 'fp_fraction': fp})
+    cols = [N_('Сценарий'), N_('Метод'), N_('Нормализация'), 'seed', N_('Доля ложных различий'), N_('время, с')]
     for r in rows:
         r[4] = round(r[4], 5)
     return cols, rows, {'rows': report}
@@ -121,16 +124,16 @@ def _photometric(repeats: int, cancel: CancelToken):
 
 def run_experiment(key: str, repeats: int = 3, cancel: CancelToken | None = None) -> ResearchResult:
     if key not in EXPERIMENTS:
-        raise ValueError(f'Неизвестный эксперимент: {key}')
+        raise ValueError(tr('Неизвестный эксперимент: {key}', key=key))
     if not isinstance(repeats, int) or not 1 <= repeats <= 10:
-        raise ValueError('Число повторов: от 1 до 10')
+        raise ValueError(tr('Число повторов: от 1 до 10'))
     cancel = cancel or CancelToken()
     spec = EXPERIMENTS[key]
     started = time.strftime('%Y-%m-%dT%H:%M:%S')
     cancel.check()
     if key == 'stress':
         report = importlib.import_module('cartalyze.stress_experiment').evaluate(repeats=repeats)
-        cols = ['Сценарий', 'seed', 'Метод', 'TP', 'FP', 'FN', 'IoU', 'Recall', 'доля FP', 'время, с']
+        cols = [N_('Сценарий'), 'seed', N_('Метод'), 'TP', 'FP', 'FN', 'IoU', 'Recall', N_('доля FP'), N_('время, с')]
         rows = [[r['case'], r['seed'], m, d['tp'], d['fp'], d['fn'], _fmt(d['iou']), _fmt(d['recall']),
                  _fmt(d['false_positive_rate']), _fmt(d['median_seconds'])]
                 for r in report['rows'] for m, d in r['methods'].items()]
@@ -139,21 +142,23 @@ def run_experiment(key: str, repeats: int = 3, cancel: CancelToken | None = None
         from .benchmark import benchmark
         from .demo import make_pair
         report = benchmark(*make_pair(), repeats=repeats)
-        cols = ['Движок', 'Статус', 'медиана, с', 'RMSE подгонки, пикс.', 'пикс. различий', 'Причина']
+        cols = [N_('Движок'), N_('Статус'), N_('медиана, с'), N_('RMSE подгонки, пикс.'), N_('пикс. различий'), N_('Причина')]
         rows = [[n, e['status'], _fmt(e.get('median_seconds')), _fmt(e.get('fit_rmse_px')), e.get('changed_pixels'),
                  e.get('reason', '')] for n, e in report['engines'].items()]
         c = report.get('comparison')
-        summary = ([f'Сравнение движков на одной паре: IoU масок {c["change_mask_iou"]}, расхождение перекрытия '
-                    f'{c["overlap_disagreement_pixels"]} пикс. Это один синтетический случай и не доказывает эквивалентность.']
-                   if c else ['QGIS недоступен: сравнение движков не выполнялось.'])
+        summary = ([tr('Сравнение движков на одной паре: IoU масок {iou}, расхождение перекрытия {px} пикс. '
+                       'Это один синтетический случай и не доказывает эквивалентность.',
+                       iou=c['change_mask_iou'], px=c['overlap_disagreement_pixels'])]
+                   if c else [tr('QGIS недоступен: сравнение движков не выполнялось.')])
     elif key == 'photometric':
         cols, rows, report = _photometric(repeats, cancel)
         worst = {}
         for r in rows:
             worst.setdefault((r[1], r[2]), []).append(r[4])
-        summary = [f'{k[0]} / нормализация {k[1]}: средняя доля ложных различий {sum(v) / len(v) * 100:.2f} %'
+        summary = [tr('{method} / нормализация {mode}: средняя доля ложных различий {v:.2f} %',
+                      method=k[0], mode=k[1], v=sum(v) / len(v) * 100)
                    for k, v in worst.items()]
-        summary.append('Перестановка каналов нормализацией не исправляется и может ухудшаться: оформление карты — отдельная задача.')
+        summary.append(tr('Перестановка каналов нормализацией не исправляется и может ухудшаться: оформление карты — отдельная задача.'))
     else:
         mod = importlib.import_module(f'cartalyze.{key}_experiment')
         report = mod.evaluate(repeats=repeats)
@@ -163,7 +168,7 @@ def run_experiment(key: str, repeats: int = 3, cancel: CancelToken | None = None
     cancel.check()
     meta = {'cartalyze_version': __version__, 'started': started, 'python': platform.python_version(),
             'numpy': np.__version__, 'opencv': cv2.__version__, 'repeats': repeats,
-            'reproducibility': 'Фиксированные seed; времена зависят от оборудования.'}
+            'reproducibility': tr('Фиксированные seed; времена зависят от оборудования.')}
     return ResearchResult(spec, repeats, cols, rows, summary, report, meta)
 
 
@@ -174,17 +179,17 @@ def export_research(result: ResearchResult, path: str | Path, fmt: str) -> Path:
     if fmt == 'csv':
         with p.open('w', newline='', encoding='utf-8') as f:
             w = csv.writer(f)
-            w.writerow(result.columns)
+            w.writerow([tr(c) for c in result.columns])
             w.writerows(result.rows)
         with p.open(encoding='utf-8') as f:
             assert len(list(csv.reader(f))) == len(result.rows) + 1
     elif fmt == 'json':
-        payload = {'experiment': result.spec.key, 'title': result.spec.title, 'algorithm': result.spec.algorithm,
-                   'data': DATA_NOTE, 'meta': result.meta, 'summary': result.summary, 'report': result.report}
+        payload = {'experiment': result.spec.key, 'title': tr(result.spec.title), 'algorithm': tr(result.spec.algorithm),
+                   'data': tr(DATA_NOTE), 'meta': result.meta, 'summary': result.summary, 'report': result.report}
         p.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=float, allow_nan=False), encoding='utf-8')
         assert json.loads(p.read_text(encoding='utf-8'))['experiment'] == result.spec.key
     else:
-        raise ValueError("Формат: 'csv' или 'json'")
+        raise ValueError(tr("Формат: 'csv' или 'json'"))
     return p
 
 
@@ -195,9 +200,9 @@ Runner = Callable[[str, int], ResearchResult]
 
 MAX_STORED_RESULTS = 50
 MAX_STORED_ROWS = 2000
-_METRIC_PREFERENCE = ('IoU', 'iou', 'Доля ложных различий', 'f1', 'медиана, с', 'changed_pixels', 'время, с',
+_METRIC_PREFERENCE = ('IoU', 'iou', N_('Доля ложных различий'), 'f1', N_('медиана, с'), 'changed_pixels', N_('время, с'),
                       'wall_seconds')
-_GROUP_PREFERENCE = ('Метод', 'method', 'Движок')
+_GROUP_PREFERENCE = (N_('Метод'), 'method', N_('Движок'))
 
 
 def _jsonable(v):
@@ -219,12 +224,12 @@ def result_record(result) -> dict:
     """Нормализованная запись результата: ResearchResult, запись проекта или итог manifest.run_manifest."""
     if isinstance(result, ResearchResult):
         spec = result.spec
-        rec = {'experiment': spec.key, 'title': spec.title, 'algorithm': spec.algorithm,
-               'methodology': spec.description, 'seeds': spec.seeds, 'repeats': result.repeats,
-               'parameters': {'repeats': result.repeats, 'algorithm': spec.algorithm},
+        rec = {'experiment': spec.key, 'title': tr(spec.title), 'algorithm': tr(spec.algorithm),
+               'methodology': tr(spec.description), 'seeds': tr(spec.seeds), 'repeats': result.repeats,
+               'parameters': {'repeats': result.repeats, 'algorithm': tr(spec.algorithm)},
                'columns': list(result.columns), 'rows': [list(r) for r in result.rows],
                'summary': list(result.summary), 'meta': dict(result.meta), 'synthetic': True,
-               'data_note': DATA_NOTE, 'input_hashes': {}}
+               'data_note': tr(DATA_NOTE), 'input_hashes': {}}
     elif isinstance(result, dict) and 'columns' in result and 'rows' in result:
         rec = dict(result)
     elif isinstance(result, dict) and 'manifest_id' in result and isinstance(result.get('rows'), list):
@@ -232,25 +237,25 @@ def result_record(result) -> dict:
         cols = sorted({k for r in rows for k in r}, key=lambda k: (k not in ('method', 'repeat'), k))
         synthetic = result.get('data_kind', 'synthetic') == 'synthetic'
         rec = {'experiment': f'manifest:{result["manifest_id"]}', 'title': result.get('name') or
-               f'Эксперимент по manifest {result["manifest_id"]}', 'algorithm': ', '.join(
+               tr('Эксперимент по manifest {id}', id=result['manifest_id']), 'algorithm': ', '.join(
                    sorted({str(r.get('method')) for r in rows})),
-               'methodology': 'Воспроизводимый эксперимент по зафиксированному manifest: одинаковые входы для всех '
-                              'методов, фиксированный seed. ' + str(result.get('note', '')),
+               'methodology': tr('Воспроизводимый эксперимент по зафиксированному manifest: одинаковые входы для всех '
+                                 'методов, фиксированный seed. ') + str(result.get('note', '')),
                'seeds': ', '.join(sorted({str(r.get('seed')) for r in rows})),
                'repeats': len({r.get('repeat') for r in rows}), 'parameters': result.get('params', {}),
                'columns': cols, 'rows': [[r.get(c) for c in cols] for r in rows], 'summary': [],
                'meta': {'environment': result.get('environment', {}), 'run_id': result.get('run_id'),
                         'manifest_sha256': result.get('manifest_sha256'), 'finished': result.get('finished')},
-               'synthetic': synthetic, 'data_note': DATA_NOTE if synthetic else 'Реальные данные (manifest)',
+               'synthetic': synthetic, 'data_note': tr(DATA_NOTE) if synthetic else tr('Реальные данные (manifest)'),
                'input_hashes': result.get('input_hashes', {})}
     else:
-        raise ValueError('Ожидается ResearchResult, запись результата или итог manifest')
+        raise ValueError(tr('Ожидается ResearchResult, запись результата или итог manifest'))
     rec.setdefault('summary', [])
     rec.setdefault('meta', {})
     rec.setdefault('parameters', {})
     rec.setdefault('input_hashes', {})
     rec.setdefault('synthetic', True)
-    rec.setdefault('data_note', DATA_NOTE if rec['synthetic'] else '')
+    rec.setdefault('data_note', tr(DATA_NOTE) if rec['synthetic'] else '')
     return _jsonable(rec)
 
 
@@ -315,7 +320,7 @@ def _chart_data(rec: dict) -> tuple[str, str, list[tuple[str, float, int]]] | No
     for r in rows:
         if metric >= len(r) or _num(r[metric]) is None:
             continue
-        key = str(r[group]) if group is not None and group < len(r) else 'все'
+        key = str(r[group]) if group is not None and group < len(r) else tr('все')
         agg.setdefault(key, []).append(_num(r[metric]))
     if not agg:
         return None
@@ -355,13 +360,14 @@ def _cell(v) -> str:
     return escape(str(v))
 
 
-def export_report_html(results: list, path: str | Path, title: str = 'Научный отчёт Cartalyze') -> Path:
+def export_report_html(results: list, path: str | Path, title: str = N_('Научный отчёт Cartalyze')) -> Path:
     """Самодостаточный HTML-отчёт: методика, параметры, seed, хеши входов, таблицы метрик, SVG-диаграммы,
     ограничения (синтетические данные помечаются явно). Внешних ресурсов (CSS/JS/шрифтов) нет."""
     from html import escape
     recs = [result_record(r) for r in results]
     if not recs:
-        raise ValueError('Нет результатов для отчёта')
+        raise ValueError(tr('Нет результатов для отчёта'))
+    title = tr(title)
     now = time.strftime('%Y-%m-%d %H:%M')
     css = ('body{font-family:Segoe UI,Arial,sans-serif;max-width:980px;margin:24px auto;color:#1f2933;'
            'line-height:1.45;padding:0 16px}h1{font-size:24px}h2{font-size:19px;border-bottom:1px solid #cbd2d9;'
@@ -369,58 +375,61 @@ def export_report_html(results: list, path: str | Path, title: str = 'Научн
            'margin:8px 0}td,th{border:1px solid #cbd2d9;padding:3px 7px;text-align:left}th{background:#f0f4f8}'
            '.note{background:#fff8e1;border-left:4px solid #f0b429;padding:8px 12px}.meta{color:#52606d;'
            'font-size:13px}code{font-size:12px}')
-    out = ['<!DOCTYPE html>', '<html lang="ru"><head><meta charset="utf-8">',
+    out = ['<!DOCTYPE html>', f'<html lang="{language()}"><head><meta charset="utf-8">',
            f'<title>{escape(title)}</title><style>{css}</style></head><body>',
            f'<h1>{escape(title)}</h1>',
-           f'<p class="meta">Дата: {escape(now)} · Cartalyze {escape(__version__)} · '
-           f'экспериментов: {len(recs)}</p>']
+           '<p class="meta">' + tr('Дата: {date} · Cartalyze {version} · экспериментов: {n}', date=escape(now),
+                                  version=escape(__version__), n=len(recs)) + '</p>']
     if any(r.get('synthetic') for r in recs):
-        out.append(f'<p class="note"><b>Ограничения.</b> {escape(DATA_NOTE)} Метрики характеризуют поведение '
-                   'методов на модельных искажениях и не являются валидацией на реальных исторических картах.</p>')
-    out.append('<h2>Содержание</h2><ol>' + ''.join(
+        out.append('<p class="note"><b>' + tr('Ограничения.') + f'</b> {escape(tr(DATA_NOTE))} '
+                   + tr('Метрики характеризуют поведение методов на модельных искажениях и не являются валидацией '
+                        'на реальных исторических картах.') + '</p>')
+    out.append('<h2>' + tr('Содержание') + '</h2><ol>' + ''.join(
         f'<li><a href="#exp{i}">{escape(str(r.get("title", r.get("experiment"))))}</a></li>'
         for i, r in enumerate(recs, 1)) + '</ol>')
     for i, r in enumerate(recs, 1):
         meta = r.get('meta', {})
         out.append(f'<h2 id="exp{i}">{i}. {escape(str(r.get("title", r.get("experiment"))))}</h2>')
-        out.append('<h3>Методика</h3>')
+        out.append('<h3>' + tr('Методика') + '</h3>')
         out.append(f'<p>{escape(str(r.get("methodology", "")))}</p>')
-        out.append(f'<p>Алгоритмы: {escape(str(r.get("algorithm", "")))}</p>')
-        out.append('<h3>Параметры и воспроизводимость</h3><table>')
-        params = {'Эксперимент': r.get('experiment'), 'Повторов': r.get('repeats'), 'Seed': r.get('seeds'),
-                  **{f'Параметр: {k}': v for k, v in (r.get('parameters') or {}).items()},
+        out.append('<p>' + tr('Алгоритмы: {names}', names=escape(str(r.get('algorithm', '')))) + '</p>')
+        out.append('<h3>' + tr('Параметры и воспроизводимость') + '</h3><table>')
+        params = {tr('Эксперимент'): r.get('experiment'), tr('Повторов'): r.get('repeats'), 'Seed': r.get('seeds'),
+                  **{tr('Параметр: {k}', k=k): v for k, v in (r.get('parameters') or {}).items()},
                   **{k: v for k, v in meta.items() if not isinstance(v, (dict, list))}}
         env = meta.get('environment')
         if isinstance(env, dict):
-            params.update({f'Среда: {k}': v for k, v in env.items()})
+            params.update({tr('Среда: {k}', k=k): v for k, v in env.items()})
         out += [f'<tr><th>{escape(str(k))}</th><td>{_cell(v)}</td></tr>' for k, v in params.items()]
         out.append('</table>')
         hashes = r.get('input_hashes') or {}
         if hashes:
-            out.append('<h3>Входные данные (SHA-256)</h3><table>' + ''.join(
+            out.append('<h3>' + tr('Входные данные (SHA-256)') + '</h3><table>' + ''.join(
                 f'<tr><th>{escape(str(k))}</th><td><code>{escape(str(v))}</code></td></tr>'
                 for k, v in hashes.items()) + '</table>')
         else:
-            out.append('<p class="meta">Хеши входов: не применимо — входы генерируются детерминированно '
-                       'по seed внутри эксперимента.</p>')
+            out.append('<p class="meta">' + tr('Хеши входов: не применимо — входы генерируются детерминированно '
+                                               'по seed внутри эксперимента.') + '</p>')
         if r.get('summary'):
-            out.append('<h3>Итоги</h3><ul>' + ''.join(f'<li>{escape(str(s))}</li>' for s in r['summary']) + '</ul>')
+            out.append('<h3>' + tr('Итоги') + '</h3><ul>' + ''.join(f'<li>{escape(str(s))}</li>' for s in r['summary']) + '</ul>')
         chart = _chart_data(r)
         if chart is not None:
             gcol, mcol, data = chart
-            cap = f'{mcol}: среднее по «{gcol}»' if gcol else f'{mcol}: среднее'
-            out.append('<h3>Диаграмма</h3>' + svg_bar_chart(cap, data))
+            cap = (tr('{metric}: среднее по «{group}»', metric=tr(mcol), group=tr(gcol)) if gcol
+                   else tr('{metric}: среднее', metric=tr(mcol)))
+            out.append('<h3>' + tr('Диаграмма') + '</h3>' + svg_bar_chart(cap, data))
         cols, rows = r.get('columns') or [], r.get('rows') or []
-        out.append(f'<h3>Таблица метрик ({len(rows)} строк)</h3><table><tr>'
-                   + ''.join(f'<th>{escape(str(c))}</th>' for c in cols) + '</tr>')
+        out.append('<h3>' + tr('Таблица метрик ({n} строк)', n=len(rows)) + '</h3><table><tr>'
+                   + ''.join(f'<th>{escape(tr(str(c)))}</th>' for c in cols) + '</tr>')
         out += ['<tr>' + ''.join(f'<td>{_cell(v)}</td>' for v in row) + '</tr>' for row in rows]
         out.append('</table>')
         if r.get('rows_truncated'):
-            out.append(f'<p class="meta">Таблица сокращена: исходно {r["rows_truncated"]} строк.</p>')
-        out.append(f'<p class="meta">Данные: {escape(str(r.get("data_note", "")))}</p>')
-    out.append('<h2>Общие ограничения</h2><ul><li>Различия пикселей не равны подтверждённым изменениям '
-               'территории.</li><li>Времена выполнения зависят от оборудования и не воспроизводятся точно.</li>'
-               '<li>Средние в диаграммах — простые средние по строкам таблицы.</li></ul>')
+            out.append('<p class="meta">' + tr('Таблица сокращена: исходно {n} строк.', n=r['rows_truncated']) + '</p>')
+        out.append('<p class="meta">' + tr('Данные: {note}', note=escape(str(r.get('data_note', '')))) + '</p>')
+    out.append('<h2>' + tr('Общие ограничения') + '</h2><ul><li>'
+               + tr('Различия пикселей не равны подтверждённым изменениям территории.') + '</li><li>'
+               + tr('Времена выполнения зависят от оборудования и не воспроизводятся точно.') + '</li><li>'
+               + tr('Средние в диаграммах — простые средние по строкам таблицы.') + '</li></ul>')
     out.append('</body></html>')
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)

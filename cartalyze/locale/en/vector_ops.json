@@ -1,0 +1,22 @@
+{
+ "усл. ед.": "arb. units",
+ "Для оператора 'in' значение должно быть списком": "For the 'in' operator the value must be a list",
+ "Выражение фильтра: {'field', 'op', 'value'}": "Filter expression: {'field', 'op', 'value'}",
+ "Оператор фильтра: {ops}": "Filter operator: {ops}",
+ "Атрибут не найден: {name}": "Attribute not found: {name}",
+ "Некорректный прямоугольник (min > max)": "Invalid rectangle (min > max)",
+ "Допуск должен быть неотрицательным числом": "The tolerance must be a non-negative number",
+ "Геометрия пересечения пуста или невалидна": "The intersection geometry is empty or invalid",
+ "Расстояние буфера должно быть конечным числом": "The buffer distance must be a finite number",
+ "CRS неизвестна: буфер построен в условных единицах ({distance_m} {units}), а не в метрах": "The CRS is unknown: the buffer was built in arbitrary units ({distance_m} {units}), not in meters",
+ "Буфер построен в локальной равнопромежуточной проекции (AEQD) каждого объекта": "The buffer was built in a local azimuthal equidistant projection (AEQD) for each object",
+ "Буфер построен в плоской проекции CRS; искажения проекции не компенсируются": "The buffer was built in the planar CRS projection; projection distortion is not compensated",
+ "геометрия": "geometry",
+ "Пустая геометрия": "Empty geometry",
+ "Невалидная геометрия": "Invalid geometry",
+ "плоско, без CRS": "planar, no CRS",
+ "геодезически": "geodesic",
+ "м": "m",
+ "м²": "m²",
+ "плоско в проекции CRS": "planar in the CRS projection"
+}

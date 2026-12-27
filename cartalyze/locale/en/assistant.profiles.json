@@ -1,0 +1,9 @@
+{
+ "Ollama (локально)": "Ollama (local)",
+ "Неизвестный провайдер: {provider}": "Unknown provider: {provider}",
+ "ИИ не настроен: нет ключа API для «{title}». Карты и анализ работают без него.": "AI is not set up: there is no API key for “{title}”. Maps and analysis work without it.",
+ "Нужно согласие на передачу запросов провайдеру «{title}» (настройки). Изображения карт не передаются.": "Consent is required to send requests to the provider “{title}” (Settings). Map images are not sent.",
+ "Не указана модель": "No model specified",
+ "{title} · {model} · ключ: {source}": "{title} · {model} · key: {source}",
+ "не нужен": "not required"
+}

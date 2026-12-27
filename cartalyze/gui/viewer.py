@@ -24,11 +24,13 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsRectItem, QGraphicsScene, QGraphicsView
 
+from ..i18n import tr
+
 
 def array_to_pixmap(array: np.ndarray) -> QPixmap:
     a = np.ascontiguousarray(array)
     if a.dtype != np.uint8:
-        raise ValueError('Для показа ожидается uint8')
+        raise ValueError(tr('Для показа ожидается uint8'))
     if a.ndim == 2:
         img = QImage(a.data, a.shape[1], a.shape[0], a.strides[0], QImage.Format.Format_Grayscale8)
     elif a.shape[2] == 4:
@@ -143,7 +145,7 @@ class MapView(QGraphicsView):
         self.setMouseTracking(True)
         self.setFrameShape(QGraphicsView.Shape.NoFrame)
         self._pick_mode = False
-        self._empty_text = 'Нет данных'
+        self._empty_text = tr('Нет данных')
         self._press = None
         self._dbl = False
         self._user_zoomed = False
@@ -240,11 +242,11 @@ class MapView(QGraphicsView):
         self._extra = []
         if self._base is None:
             return
-        for array, tr, opacity, z in items:
+        for array, xf, opacity, z in items:
             it = self.scene().addPixmap(array_to_pixmap(array))
             it.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
-            if tr is not None:
-                it.setTransform(tr)
+            if xf is not None:
+                it.setTransform(xf)
             it.setOpacity(opacity)
             it.setZValue(z)
             self._extra.append(it)

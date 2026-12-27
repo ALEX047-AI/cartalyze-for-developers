@@ -1,0 +1,5 @@
+{
+ "Класс примера: {classes}": "Example class: {classes}",
+ "Нет примеров: отметьте на карте хотя бы по одному объекту каждого класса": "No examples: mark at least one object of each class on the map",
+ "Нужны примеры хотя бы двух классов (например, «дорога» и «прочее»)": "Examples of at least two classes are needed (for example, “road” and “other”)"
+}

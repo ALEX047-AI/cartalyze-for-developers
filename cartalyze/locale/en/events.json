@@ -1,0 +1,4 @@
+{
+ "Подписчик должен быть вызываемым объектом": "A subscriber must be callable",
+ "Пустая тема события": "Empty event topic"
+}

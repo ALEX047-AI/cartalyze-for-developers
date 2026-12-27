@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 
 from .geo import GeoRef, pixel_area_m2
+from .i18n import language, tr
 
 
 def _roi_mask(roi, shape: tuple[int, int]) -> np.ndarray:
@@ -26,7 +27,7 @@ def _roi_mask(roi, shape: tuple[int, int]) -> np.ndarray:
     elif isinstance(roi, dict):
         geom = roi.get('geometry', roi)
         if geom.get('type') != 'Polygon':
-            raise ValueError('ROI-полигон: GeoJSON Polygon в пикселях')
+            raise ValueError(tr('ROI-полигон: GeoJSON Polygon в пикселях'))
         cv2.fillPoly(m, [np.round(np.asarray(geom['coordinates'][0], float)).astype(np.int32)], 1)
         for hole in geom['coordinates'][1:]:
             cv2.fillPoly(m, [np.round(np.asarray(hole, float)).astype(np.int32)], 0)
@@ -49,19 +50,19 @@ def roi_statistics(mask: np.ndarray, valid: np.ndarray | None = None, roi=None, 
     """
     m = np.asarray(mask, dtype=bool)
     if m.ndim != 2:
-        raise ValueError('Маска должна быть двумерной')
+        raise ValueError(tr('Маска должна быть двумерной'))
     warnings: list[str] = []
     region = _roi_mask(roi, m.shape)
     if valid is not None:
         valid = np.asarray(valid, dtype=bool)
         if valid.shape != m.shape:
-            raise ValueError('valid не совпадает по размеру с маской')
+            raise ValueError(tr('valid не совпадает по размеру с маской'))
         region &= valid
     nodata_px = 0
     if nodata_mask is not None:
         nd = np.asarray(nodata_mask, dtype=bool)
         if nd.shape != m.shape:
-            raise ValueError('nodata_mask не совпадает по размеру с маской')
+            raise ValueError(tr('nodata_mask не совпадает по размеру с маской'))
         nodata_px = int((region & nd).sum())
         region &= ~nd
     denom = int(region.sum())
@@ -75,11 +76,11 @@ def roi_statistics(mask: np.ndarray, valid: np.ndarray | None = None, roi=None, 
            'density_units': None, 'warnings': warnings,
            'centroids_px': [[float(cents[i][0]), float(cents[i][1])] for i in keep]}
     if denom == 0:
-        warnings.append('Пустая ROI: нет валидных пикселей (ROI вне растра, NoData или неперекрытие)')
+        warnings.append(tr('Пустая ROI: нет валидных пикселей (ROI вне растра, NoData или неперекрытие)'))
         return out
     px_m2 = pixel_area_m2(georef, 1)
     if px_m2 is None:
-        warnings.append('Нет проекционной CRS: площади в пикселях, плотность на 10⁶ px (условные единицы)')
+        warnings.append(tr('Нет проекционной CRS: площади в пикселях, плотность на 10⁶ px (условные единицы)'))
         out['density'] = len(keep) / denom * 1e6
         out['density_units'] = 'objects/10^6 px'
     else:
@@ -156,7 +157,7 @@ def kmeans(points, k: int, seed: int = 0, iterations: int = 100) -> dict:
     """k-means с инициализацией k-means++ (seed фиксирует результат)."""
     p = np.asarray(points, float).reshape(-1, 2)
     if not 1 <= k <= len(p):
-        raise ValueError('1 <= k <= числа точек')
+        raise ValueError(tr('1 <= k <= числа точек'))
     rng = np.random.default_rng(seed)
     centers = [p[rng.integers(len(p))]]
     for _ in range(1, k):
@@ -235,7 +236,8 @@ NBSP = ' '
 
 
 def format_number(value, digits: int = 2) -> str:
-    """Число по-русски: пробел как разделитель тысяч, запятая как десятичный знак, без экспоненты.
+    """Число без экспоненты. По-русски: пробел как разделитель тысяч, запятая как десятичный знак;
+    по-английски: запятая между тысячами, десятичная точка.
 
     Пустое/нечисловое значение -> «—». Незначащие нули дробной части отбрасываются.
     """
@@ -251,7 +253,13 @@ def format_number(value, digits: int = 2) -> str:
         text = f'{v:,.{max(0, digits)}f}'
         if '.' in text:
             text = text.rstrip('0').rstrip('.')
+    if language() != 'ru':
+        return text
     return text.replace(',', NBSP).replace('.', ',')
+
+
+def _percent() -> str:
+    return f'{NBSP}%' if language() == 'ru' else '%'
 
 
 def format_area(m2, digits: int = 2) -> str:
@@ -264,10 +272,10 @@ def format_area(m2, digits: int = 2) -> str:
         return '—'
     a = abs(v)
     if a < 1e4:
-        return f'{format_number(v, 1)}{NBSP}м²'
+        return f'{format_number(v, 1)}{NBSP}' + tr('м²')
     if a < 1e6:
-        return f'{format_number(v / 1e4, digits)}{NBSP}га'
-    return f'{format_number(v / 1e6, digits)}{NBSP}км²'
+        return f'{format_number(v / 1e4, digits)}{NBSP}' + tr('га')
+    return f'{format_number(v / 1e6, digits)}{NBSP}' + tr('км²')
 
 
 def format_length(m, digits: int = 2) -> str:
@@ -279,22 +287,22 @@ def format_length(m, digits: int = 2) -> str:
     if not np.isfinite(v):
         return '—'
     if abs(v) < 1000:
-        return f'{format_number(v, 1)}{NBSP}м'
-    return f'{format_number(v / 1000, digits)}{NBSP}км'
+        return f'{format_number(v, 1)}{NBSP}' + tr('м')
+    return f'{format_number(v / 1000, digits)}{NBSP}' + tr('км')
 
 
 def format_quantity(value, unit: str, digits: int = 2) -> str:
     """Значение с единицей; 'm2'/'м²' и 'm'/'м' переводятся в удобный масштаб, пиксели подписываются по-русски."""
-    if unit in ('m2', 'м²'):
+    if unit in ('m2', 'м²'):  # i18n: skip
         return format_area(value, digits)
-    if unit in ('m', 'м'):
+    if unit in ('m', 'м'):  # i18n: skip
         return format_length(value, digits)
-    if unit in ('px', 'пикс.', 'px2', 'пикс.²'):
-        return f'{format_number(value, 1)}{NBSP}пикс.' + ('²' if unit in ('px2', 'пикс.²') else '')
+    if unit in ('px', 'пикс.', 'px2', 'пикс.²'):  # i18n: skip
+        return f'{format_number(value, 1)}{NBSP}' + tr('пикс.') + ('²' if unit in ('px2', 'пикс.²') else '')  # i18n: skip
     if unit in ('deg', '°'):
         return f'{format_number(value, 1)}°'
     if unit in ('%',):
-        return f'{format_number(value, 1)}{NBSP}%'
+        return f'{format_number(value, 1)}{_percent()}'
     return f'{format_number(value, digits)}{NBSP}{unit}'.rstrip()
 
 
@@ -304,7 +312,7 @@ def format_fraction(value, digits: int = 1) -> str:
         v = float(value)
     except (TypeError, ValueError):
         return '—'
-    return f'{format_number(v * 100, digits)}{NBSP}%' if np.isfinite(v) else '—'
+    return f'{format_number(v * 100, digits)}{_percent()}' if np.isfinite(v) else '—'
 
 
 # ---- измерения: расстояние, площадь, азимут -------------------------------------------------------
@@ -332,31 +340,31 @@ def measure_distance(points, georef: GeoRef | None = None) -> dict:
     """Длина ломаной. При привязке с CRS — геодезическая (pyproj.Geod, WGS84) в метрах, иначе в пикселях."""
     p = np.asarray(points, float).reshape(-1, 2)
     if len(p) < 2 or not np.isfinite(p).all():
-        raise ValueError('Для расстояния нужны минимум две точки')
+        raise ValueError(tr('Для расстояния нужны минимум две точки'))
     if _geodesic_ok(georef):
         ll = _lonlat(p, georef)
         value = float(_geod().line_length(ll[:, 0], ll[:, 1]))
-        return {'kind': 'distance', 'value': value, 'unit': 'm', 'method': 'геодезическое (WGS84)'}
+        return {'kind': 'distance', 'value': value, 'unit': 'm', 'method': tr('геодезическое (WGS84)')}
     value = float(np.hypot(*np.diff(p, axis=0).T).sum())
-    return {'kind': 'distance', 'value': value, 'unit': 'px', 'method': 'пиксели (нет привязки)'}
+    return {'kind': 'distance', 'value': value, 'unit': 'px', 'method': tr('пиксели (нет привязки)')}
 
 
 def measure_area(points, georef: GeoRef | None = None) -> dict:
     """Площадь и периметр многоугольника (≥3 вершины). Геодезически в м² при привязке, иначе пикс.²."""
     p = np.asarray(points, float).reshape(-1, 2)
     if len(p) < 3 or not np.isfinite(p).all():
-        raise ValueError('Для площади нужны минимум три точки')
+        raise ValueError(tr('Для площади нужны минимум три точки'))
     if _geodesic_ok(georef):
         ll = _lonlat(p, georef)
         area, perim = _geod().polygon_area_perimeter(ll[:, 0], ll[:, 1])
         return {'kind': 'area', 'value': float(abs(area)), 'unit': 'm2', 'perimeter': float(perim),
-                'perimeter_unit': 'm', 'method': 'геодезическое (WGS84)'}
+                'perimeter_unit': 'm', 'method': tr('геодезическое (WGS84)')}
     x, y = p[:, 0], p[:, 1]
     area = 0.5 * abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
     closed = np.vstack([p, p[:1]])
     perim = float(np.hypot(*np.diff(closed, axis=0).T).sum())
     return {'kind': 'area', 'value': area, 'unit': 'px2', 'perimeter': perim, 'perimeter_unit': 'px',
-            'method': 'пиксели (нет привязки)'}
+            'method': tr('пиксели (нет привязки)')}
 
 
 def measure_azimuth(p1, p2, georef: GeoRef | None = None) -> dict:
@@ -366,13 +374,13 @@ def measure_azimuth(p1, p2, georef: GeoRef | None = None) -> dict:
     """
     a, b = np.asarray(p1, float).reshape(2), np.asarray(p2, float).reshape(2)
     if np.allclose(a, b):
-        raise ValueError('Точки азимута совпадают')
+        raise ValueError(tr('Точки азимута совпадают'))
     if _geodesic_ok(georef):
         ll = _lonlat([a, b], georef)
         az, _, dist = _geod().inv(ll[0, 0], ll[0, 1], ll[1, 0], ll[1, 1])
         return {'kind': 'azimuth', 'value': float(az % 360.0), 'unit': 'deg', 'distance': float(dist),
-                'distance_unit': 'm', 'method': 'геодезический (WGS84), от истинного севера'}
+                'distance_unit': 'm', 'method': tr('геодезический (WGS84), от истинного севера')}
     d = b - a
     az = float(np.degrees(np.arctan2(d[0], -d[1])) % 360.0)
     return {'kind': 'azimuth', 'value': az, 'unit': 'deg', 'distance': float(np.hypot(*d)), 'distance_unit': 'px',
-            'method': 'пиксели: 0° — вверх изображения (условно)'}
+            'method': tr('пиксели: 0° — вверх изображения (условно)')}

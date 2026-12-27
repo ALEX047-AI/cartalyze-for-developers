@@ -20,7 +20,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             text = '\n'.join(run())
         except Exception:  # noqa: BLE001 — протокол должен содержать причину, а не окно с трассировкой
-            text, code = 'ОШИБКА самопроверки:\n' + traceback.format_exc(), 1
+            text, code = 'ОШИБКА самопроверки:\n' + traceback.format_exc(), 1  # i18n: skip
         log = Path('selftest.log')
         try:
             log.write_text(text + '\n', encoding='utf-8')     # у оконного exe на Windows нет stdout
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def on_error(text: str) -> None:
         w = active_window() or window
-        w.log('err', tr('Непредвиденная ошибка: {text}. Подробности — в журнале.', text=text))
+        w.log('err', tr('Непредвиденная ошибка: {error}. Подробности — в журнале.', error=text))
     install_exception_hooks(on_error)
     app.commitDataRequest.connect(window.on_session_end)   # завершение сеанса / Restart Manager установщика
     window.show()

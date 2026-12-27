@@ -30,22 +30,23 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import N_, tr
 from ..project import Project
 from .layouts import PageScroll, adaptive_form, responsive_row
 from .workers import TaskThread
 
 PROVIDER_TITLES = {
-    'offline': 'Offline — без LLM (правила, инструменты GIS)',
-    'mock': 'Mock / Test — тестовый, НЕ живая модель',
+    'offline': N_('Offline — без LLM (правила, инструменты GIS)'),
+    'mock': N_('Mock / Test — тестовый, НЕ живая модель'),
     'mistral': 'Cloud · Mistral', 'groq': 'Cloud · Groq', 'openrouter': 'Cloud · OpenRouter',
-    'ollama': 'Local · Ollama', 'custom': 'Custom · OpenAI-совместимый',
-    'anthropic': 'Cloud · Anthropic (расширение)', 'gemini': 'Cloud · Gemini (расширение)',
+    'ollama': 'Local · Ollama', 'custom': N_('Custom · OpenAI-совместимый'),
+    'anthropic': N_('Cloud · Anthropic (расширение)'), 'gemini': N_('Cloud · Gemini (расширение)'),
 }
-CAPS_TITLES = {'tools': 'инструменты', 'stream': 'потоковый ответ', 'list_models': 'список моделей',
-               'live': 'живая модель', 'llm': 'языковая модель'}
-MODE_TITLES = {'offline': 'офлайн', 'mock': 'тестовый', 'cloud': 'облачный', 'local': 'локальный',
-               'custom': 'произвольный API'}
-NO_PROFILE = '— без имени —'
+CAPS_TITLES = {'tools': N_('инструменты'), 'stream': N_('потоковый ответ'), 'list_models': N_('список моделей'),
+               'live': N_('живая модель'), 'llm': N_('языковая модель')}
+MODE_TITLES = {'offline': N_('офлайн'), 'mock': N_('тестовый'), 'cloud': N_('облачный'), 'local': N_('локальный'),
+               'custom': N_('произвольный API')}
+NO_PROFILE = N_('— без имени —')
 PROFILES_KEY = 'ai/profiles'
 CURRENT_PROFILE_KEY = 'ai/profile_current'
 
@@ -57,11 +58,11 @@ class _EventBridge(QObject):
 def caps_text(caps: dict) -> str:
     parts = []
     if caps.get('mode'):
-        parts.append('режим: ' + MODE_TITLES.get(str(caps['mode']), str(caps['mode'])))
+        parts.append(tr('режим: {mode}', mode=tr(MODE_TITLES.get(str(caps['mode']), str(caps['mode'])))))
     for k, title in CAPS_TITLES.items():
         if k in caps:
-            parts.append(f'{title}: {"да" if caps[k] else "нет"}')
-    return 'Возможности — ' + '; '.join(parts)
+            parts.append(tr('{name}: да', name=tr(title)) if caps[k] else tr('{name}: нет', name=tr(title)))
+    return tr('Возможности — {items}', items='; '.join(parts))
 
 
 class AICenter(QWidget):
@@ -89,13 +90,13 @@ class AICenter(QWidget):
 
         left = QWidget()
         ll = QVBoxLayout(left)
-        head = QLabel('ПРОФИЛЬ')
+        head = QLabel(tr('ПРОФИЛЬ'))
         head.setObjectName('panelhead')
         ll.addWidget(head)
         prow = QHBoxLayout()
         self.profile = QComboBox()
-        self.profile.setToolTip('Именованные профили хранят провайдера, адрес и модель; ключи в них не хранятся')
-        b_new, b_ren, b_del = QPushButton('Создать…'), QPushButton('Переименовать…'), QPushButton('Удалить')
+        self.profile.setToolTip(tr('Именованные профили хранят провайдера, адрес и модель; ключи в них не хранятся'))
+        b_new, b_ren, b_del = QPushButton(tr('Создать…')), QPushButton(tr('Переименовать…')), QPushButton(tr('Удалить'))
         b_new.clicked.connect(self._create_profile_clicked)
         b_ren.clicked.connect(self._rename_profile_clicked)
         b_del.clicked.connect(self._delete_profile_clicked)
@@ -106,7 +107,7 @@ class AICenter(QWidget):
         form = adaptive_form()                               # поле уходит под подпись, если не помещается
         self.provider = QComboBox()
         for k, t in PROVIDER_TITLES.items():
-            self.provider.addItem(t, k)
+            self.provider.addItem(tr(t), k)
         # длинные названия провайдеров: поле может быть уже текста, полное название — в подсказке
         self.provider.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.provider.setMinimumContentsLength(14)
@@ -118,32 +119,32 @@ class AICenter(QWidget):
         self.key_status = QLabel('')
         self.key_status.setObjectName('muted')
         self.key_status.setWordWrap(True)
-        form.addRow('Провайдер', self.provider)
-        form.addRow('Адрес API', self.endpoint)
-        form.addRow('Модель', self.model)
-        form.addRow('Ключ', self.key_status)
+        form.addRow(tr('Провайдер'), self.provider)
+        form.addRow(tr('Адрес API'), self.endpoint)
+        form.addRow(tr('Модель'), self.model)
+        form.addRow(tr('Ключ'), self.key_status)
         ll.addLayout(form)
-        self.persist_key = QCheckBox('Сохранить ключ в системном хранилище')
-        self.persist_key.setToolTip('Ключ записывается в хранилище учётных данных ОС (keyring); без флажка — '
-                                    'только в памяти до закрытия программы. В проект и настройки ключ не попадает.')
+        self.persist_key = QCheckBox(tr('Сохранить ключ в системном хранилище'))
+        self.persist_key.setToolTip(tr('Ключ записывается в хранилище учётных данных ОС (keyring); без флажка — '
+                                    'только в памяти до закрытия программы. В проект и настройки ключ не попадает.'))
         ll.addWidget(self.persist_key)
-        b_key, b_models, b_check = QPushButton('Ввести ключ…'), QPushButton('Список моделей'), \
-            QPushButton('Проверить соединение')
+        b_key, b_models, b_check = QPushButton(tr('Ввести ключ…')), QPushButton(tr('Список моделей')), \
+            QPushButton(tr('Проверить соединение'))
         b_key.clicked.connect(self.ask_key)
         b_models.clicked.connect(self.load_models)
         b_check.clicked.connect(self.check_connection)
         self.b_key = b_key
         for b in (b_key, b_models, b_check):
             ll.addWidget(b)
-        self.consent = QCheckBox('Разрешаю передачу данных внешнему API')
-        self.consent.setToolTip('Внешнему API передаются сведения проекта: имена слоёв, координаты, результаты')
+        self.consent = QCheckBox(tr('Разрешаю передачу данных внешнему API'))
+        self.consent.setToolTip(tr('Внешнему API передаются сведения проекта: имена слоёв, координаты, результаты'))
         self.consent.toggled.connect(self._consent_changed)
         ll.addWidget(self.consent)
-        consent_note = QLabel('Передаются сведения проекта: имена слоёв, координаты, результаты.')
+        consent_note = QLabel(tr('Передаются сведения проекта: имена слоёв, координаты, результаты.'))
         consent_note.setObjectName('muted')
         consent_note.setWordWrap(True)                       # перенос вместо обрезки на узкой панели
         ll.addWidget(consent_note)
-        self.conn = QLabel('Соединение не проверялось')
+        self.conn = QLabel(tr('Соединение не проверялось'))
         self.conn.setObjectName('muted')
         self.conn.setWordWrap(True)
         ll.addWidget(self.conn)
@@ -151,7 +152,7 @@ class AICenter(QWidget):
         self.caps.setObjectName('muted')
         self.caps.setWordWrap(True)
         ll.addWidget(self.caps)
-        head2 = QLabel('КАРТОЧКИ ИНСТРУМЕНТОВ')
+        head2 = QLabel(tr('КАРТОЧКИ ИНСТРУМЕНТОВ'))
         head2.setObjectName('panelhead')
         ll.addWidget(head2)
         self.cards = QListWidget()
@@ -159,7 +160,7 @@ class AICenter(QWidget):
 
         right = QWidget()
         rl = QVBoxLayout(right)
-        head3 = QLabel('ЧАТ · числа берутся только из инструментов Cartalyze (result_id)')
+        head3 = QLabel(tr('ЧАТ · числа берутся только из инструментов Cartalyze (result_id)'))
         head3.setObjectName('panelhead')
         head3.setWordWrap(True)
         rl.addWidget(head3)
@@ -171,16 +172,16 @@ class AICenter(QWidget):
         self.warn.setWordWrap(True)
         rl.addWidget(self.warn)
         self.input = QLineEdit()
-        self.input.setPlaceholderText('Например: «покажи слои», «качество регистрации», «сравни карты»')
+        self.input.setPlaceholderText(tr('Например: «покажи слои», «качество регистрации», «сравни карты»'))
         self.input.returnPressed.connect(self.send)
-        self.send_btn = QPushButton('Отправить')
+        self.send_btn = QPushButton(tr('Отправить'))
         self.send_btn.setProperty('primary', True)
         self.send_btn.clicked.connect(self.send)
-        self.stop_btn = QPushButton('Стоп')
+        self.stop_btn = QPushButton(tr('Стоп'))
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.stop)
-        self.clear_btn = QPushButton('Очистить')
-        self.clear_btn.setToolTip('Очистить чат и сохранённую в проекте историю диалога')
+        self.clear_btn = QPushButton(tr('Очистить'))
+        self.clear_btn.setToolTip(tr('Очистить чат и сохранённую в проекте историю диалога'))
         self.clear_btn.clicked.connect(self.clear_chat)
         rl.addWidget(self.input)
         rl.addLayout(responsive_row(self.send_btn, self.stop_btn, self.clear_btn))
@@ -211,9 +212,9 @@ class AICenter(QWidget):
         self._load_history()
 
     def _welcome(self) -> None:
-        self._append('system', 'AI Center готов. Режим Offline работает без сети и ключа: он вызывает те же '
+        self._append('system', tr('AI Center готов. Режим Offline работает без сети и ключа: он вызывает те же '
                                'инструменты GIS по ключевым словам. Облачные режимы требуют ключ и согласие '
-                               'на передачу данных.')
+                               'на передачу данных.'))
 
     # ---- именованные профили -------------------------------------------------------------------
     def profiles(self) -> list[dict]:
@@ -234,9 +235,9 @@ class AICenter(QWidget):
     def _fill_profiles(self, select: str = '') -> None:
         self.profile.blockSignals(True)
         self.profile.clear()
-        self.profile.addItem(NO_PROFILE, '')
+        self.profile.addItem(tr(NO_PROFILE), '')
         for p in self.profiles():
-            self.profile.addItem(f'{p["name"]} · {PROVIDER_TITLES.get(p["provider"], p["provider"]).split(" — ")[0]}',
+            self.profile.addItem(f'{p["name"]} · {tr(PROVIDER_TITLES.get(p["provider"], p["provider"])).split(" — ")[0]}',
                                  p['name'])
         self.profile.setCurrentIndex(max(0, self.profile.findData(select)))
         self.profile.blockSignals(False)
@@ -314,21 +315,21 @@ class AICenter(QWidget):
             self._fill_profiles('')
 
     def _create_profile_clicked(self) -> None:
-        name, ok = QInputDialog.getText(self, 'Новый профиль', 'Название профиля (текущие провайдер, адрес и модель):')
+        name, ok = QInputDialog.getText(self, tr('Новый профиль'), tr('Название профиля (текущие провайдер, адрес и модель):'))
         if ok and not self.create_profile(name):
-            QMessageBox.warning(self, 'Профиль', 'Название пустое или уже занято.')
+            QMessageBox.warning(self, tr('Профиль'), tr('Название пустое или уже занято.'))
 
     def _rename_profile_clicked(self) -> None:
         old = self.current_profile_name()
         if not old:
             return
-        new, ok = QInputDialog.getText(self, 'Переименовать профиль', 'Новое название:', text=old)
+        new, ok = QInputDialog.getText(self, tr('Переименовать профиль'), tr('Новое название:'), text=old)
         if ok and new.strip() != old and not self.rename_profile(old, new):
-            QMessageBox.warning(self, 'Профиль', 'Название пустое или уже занято.')
+            QMessageBox.warning(self, tr('Профиль'), tr('Название пустое или уже занято.'))
 
     def _delete_profile_clicked(self) -> None:
         name = self.current_profile_name()
-        if name and QMessageBox.question(self, 'Профиль', f'Удалить профиль «{name}»? Ключи не затрагиваются.') \
+        if name and QMessageBox.question(self, tr('Профиль'), tr('Удалить профиль «{name}»? Ключи не затрагиваются.', name=name)) \
                 == QMessageBox.StandardButton.Yes:
             self.delete_profile(name)
 
@@ -358,7 +359,7 @@ class AICenter(QWidget):
         self.consent.setChecked(bool(self.settings.value(f'ai/{p}/consent', False, type=bool)))
         self._refresh_key_status()
         self.session = None
-        self.conn.setText('Соединение не проверялось')
+        self.conn.setText(tr('Соединение не проверялось'))
         needs_key = p not in ('offline', 'mock', 'ollama')
         self.b_key.setEnabled(needs_key)
         self.persist_key.setEnabled(needs_key)
@@ -371,29 +372,29 @@ class AICenter(QWidget):
             prov = self._provider()
             self.caps.setText(caps_text(prov.capabilities()))
         except Exception as exc:  # noqa: BLE001
-            self.caps.setText(f'Профиль: {exc}')
+            self.caps.setText(tr('Профиль: {exc}', exc=exc))
 
     def _refresh_key_status(self) -> None:
         p = self.provider_key()
         if p in ('offline', 'mock', 'ollama'):
-            self.key_status.setText('не требуется' if p != 'ollama' else 'не требуется (локальный сервер)')
+            self.key_status.setText(tr('не требуется') if p != 'ollama' else tr('не требуется (локальный сервер)'))
             return
         if p in self._session_keys:
-            self.key_status.setText('задан на сеанс (в памяти, не сохраняется)')
+            self.key_status.setText(tr('задан на сеанс (в памяти, не сохраняется)'))
             return
         from ..ai.providers import resolve_key
         from ..assistant import keystore
         try:
             if resolve_key(self._profile()):
                 src = keystore.key_source(p)
-                src = {'environment': 'найден (переменная окружения)', 'keyring': 'найден (системное хранилище)',
-                       'session': 'задан на сеанс (в памяти, не сохраняется)'}.get(
-                    src, 'найден (переменная окружения или системное хранилище)')
+                src = {'environment': tr('найден (переменная окружения)'), 'keyring': tr('найден (системное хранилище)'),
+                       'session': tr('задан на сеанс (в памяти, не сохраняется)')}.get(
+                    src, tr('найден (переменная окружения или системное хранилище)'))
             else:
-                src = 'не задан — облачный режим недоступен, пока не введён ключ. Проверка с реальным ключом ' \
-                      'не выполнялась'
+                src = tr('не задан — облачный режим недоступен, пока не введён ключ. Проверка с реальным ключом ' \
+                      'не выполнялась')
         except Exception as exc:  # noqa: BLE001
-            src = f'не определён: {exc}'
+            src = tr('не определён: {exc}', exc=exc)
         self.key_status.setText(src)
 
     def set_api_key(self, key: str, persist: bool | None = None) -> str:
@@ -415,23 +416,24 @@ class AICenter(QWidget):
         self.session = None
         self._refresh_key_status()
         if persist and where != 'keyring':
-            self.key_status.setText('Системное хранилище недоступно: ключ задан только на сеанс (в памяти)')
-        self.log.emit('info', f'AI Center: ключ {p} задан ({"системное хранилище" if where == "keyring" else "сеанс"})')
+            self.key_status.setText(tr('Системное хранилище недоступно: ключ задан только на сеанс (в памяти)'))
+        self.log.emit('info', tr('AI Center: ключ {provider} задан ({place})', provider=p,
+                                   place=tr('системное хранилище') if where == 'keyring' else tr('сеанс')))
         return where
 
     def ask_key(self) -> None:
         p = self.provider_key()
         if p in ('offline', 'mock'):
             return
-        where = ('в системном хранилище' if self.persist_key.isChecked()
-                 else 'только в памяти до закрытия программы')
-        key, ok = QInputDialog.getText(self, 'Ключ API', f'Ключ {p} (будет храниться {where}):',
+        where = (tr('в системном хранилище') if self.persist_key.isChecked()
+                 else tr('только в памяти до закрытия программы'))
+        key, ok = QInputDialog.getText(self, tr('Ключ API'), tr('Ключ {provider} (будет храниться {place}):', provider=p, place=where),
                                        QLineEdit.EchoMode.Password)
         if ok and key.strip():
             try:
                 self.set_api_key(key)
             except Exception as exc:  # noqa: BLE001 — ошибка хранилища показывается без текста ключа
-                QMessageBox.warning(self, 'Ключ API', f'Ключ не сохранён: {type(exc).__name__}')
+                QMessageBox.warning(self, tr('Ключ API'), tr('Ключ не сохранён: {error}', error=type(exc).__name__))
 
     def _consent_changed(self, on: bool) -> None:
         self.settings.setValue(f'ai/{self.provider_key()}/consent', bool(on))
@@ -462,7 +464,7 @@ class AICenter(QWidget):
         self.thread = TaskThread(lambda token, _p: func(token), self)
         self.thread.succeeded.connect(done)
         self.thread.failed.connect(lambda m: self._finish(f'{label}: {m}', error=True))
-        self.thread.cancelled.connect(lambda: self._finish(f'{label}: отменено'))
+        self.thread.cancelled.connect(lambda: self._finish(tr('{label}: отменено', label=label)))
         self.send_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
         self.thread.start()
@@ -471,7 +473,7 @@ class AICenter(QWidget):
         self.send_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
         if self._stream_start is not None and not self._turn_done:
-            self._end_stream(self._stream_text + ('\n[ответ прерван]' if self._stream_text else ''), [])
+            self._end_stream(self._stream_text + (tr('\n[ответ прерван]') if self._stream_text else ''), [])
         if text:
             self.conn.setText(text)
             if error and not self._error_shown:
@@ -482,20 +484,20 @@ class AICenter(QWidget):
         self._save_profile()
 
         def done(models):
-            self._finish(f'Моделей: {len(models)}')
+            self._finish(tr('Моделей: {n}', n=len(models)))
             cur = self.model.currentText()
             self.model.clear()
             self.model.addItems(models or ([cur] if cur else []))
             if not models:
-                self.conn.setText('Провайдер не вернул список: укажите модель вручную')
-        self._run(lambda _t: self._provider().list_models(), done, 'Список моделей')
+                self.conn.setText(tr('Провайдер не вернул список: укажите модель вручную'))
+        self._run(lambda _t: self._provider().list_models(), done, tr('Список моделей'))
 
     def check_connection(self) -> None:
         self._save_profile()
 
         def done(info):
-            self._finish('Соединение: ' + json.dumps(info, ensure_ascii=False, default=str)[:300])
-        self._run(lambda _t: self._provider().validate_connection(), done, 'Проверка соединения')
+            self._finish(tr('Соединение: {info}', info=json.dumps(info, ensure_ascii=False, default=str)[:300]))
+        self._run(lambda _t: self._provider().validate_connection(), done, tr('Проверка соединения'))
 
     # ---- история -------------------------------------------------------------------------------
     def set_project(self, project: Project) -> None:
@@ -515,12 +517,12 @@ class AICenter(QWidget):
         try:
             self._history = list(agent_mod.load_history(self.project) or [])
         except Exception as exc:  # noqa: BLE001 — повреждённая история не ломает AI Center
-            self._append('error', f'История диалога не загружена: {exc}')
+            self._append('error', tr('История диалога не загружена: {exc}', exc=exc))
             return
         shown = [m for m in self._history if isinstance(m, dict) and m.get('role') in ('user', 'assistant')
                  and (m.get('content') or m.get('text'))]
         if shown:
-            self._append('system', f'Восстановлена история диалога проекта: {len(shown)} сообщений.')
+            self._append('system', tr('Восстановлена история диалога проекта: {n} сообщений.', n=len(shown)))
             for m in shown:
                 self._append(m['role'], m.get('content') or m.get('text'))
 
@@ -533,7 +535,7 @@ class AICenter(QWidget):
             if hasattr(self.session, 'history_to_list'):
                 self._history = self.session.history_to_list()
         except Exception as exc:  # noqa: BLE001
-            self.log.emit('warn', f'AI Center: история не сохранена ({exc})')
+            self.log.emit('warn', tr('AI Center: история не сохранена ({exc})', exc=exc))
 
     def clear_chat(self) -> None:
         """Очистить чат, карточки и историю диалога (в сеансе и в проекте)."""
@@ -556,7 +558,7 @@ class AICenter(QWidget):
                 extra.pop('ai_history', None)
                 self.project.dirty = True
             self.project_changed.emit()
-        self._append('system', 'Чат очищен.')
+        self._append('system', tr('Чат очищен.'))
 
     # ---- чат -----------------------------------------------------------------------------------
     def _session(self):
@@ -581,10 +583,10 @@ class AICenter(QWidget):
         try:
             sess = self._session()
         except Exception as exc:  # noqa: BLE001 — неверный профиль показывается, а не роняет окно
-            self._append('error', f'Профиль: {exc}')
+            self._append('error', tr('Профиль: {exc}', exc=exc))
             return
         if sess.provider.is_external and not sess.consent_external:
-            self.warn.setText('Без согласия внешнему API уходит только текст запроса и сводка без координат и путей.')
+            self.warn.setText(tr('Без согласия внешнему API уходит только текст запроса и сводка без координат и путей.'))
         self.input.clear()
         self._append('user', text)
         self.warn.setText('')
@@ -614,8 +616,8 @@ class AICenter(QWidget):
             self._finish('')
             self._save_history()
             self.project_changed.emit()
-        self._run(work, done, 'Запрос')
-        self.log.emit('info', f'AI Center: запрос ({self.provider_key()})')
+        self._run(work, done, tr('Запрос'))
+        self.log.emit('info', tr('AI Center: запрос ({provider})', provider=self.provider_key()))
 
     def stop(self) -> None:
         if self.thread is not None:
@@ -644,8 +646,9 @@ class AICenter(QWidget):
         elif kind == 'warning':
             self.warn.setText(str(data.get('text', ''))[:400])
         elif kind == 'confirm_result':
-            self.cards.addItem(('✓ подтверждено: ' if data.get('approved') else '✗ отклонено: ')
-                               + str(data.get('message', ''))[:120])
+            message = str(data.get('message', ''))[:120]
+            self.cards.addItem(tr('✓ подтверждено: {message}', message=message) if data.get('approved')
+                               else tr('✗ отклонено: {message}', message=message))
         elif kind == 'error':
             self._error_shown = True
             self._append('error', f'{data.get("kind")}: {data.get("text")}')
@@ -653,14 +656,14 @@ class AICenter(QWidget):
     # ---- отображение ---------------------------------------------------------------------------
     @staticmethod
     def _who_html(who: str) -> tuple[str, str]:
-        names = {'user': 'Вы', 'assistant': 'Помощник', 'system': 'Cartalyze', 'error': 'Ошибка'}
+        names = {'user': tr('Вы'), 'assistant': tr('Помощник'), 'system': 'Cartalyze', 'error': tr('Ошибка')}
         color = {'error': '#db6268', 'system': '#929ca9'}.get(who, '')
         return names.get(who, who), (f' style="color:{color}"' if color else '')
 
     def _message_html(self, who: str, text: str, result_ids=None, tools=None) -> str:
         name, style = self._who_html(who)
         body = html.escape(str(text)).replace('\n', '<br>')
-        src = f'<br><small>Источники чисел: {", ".join(map(html.escape, map(str, result_ids)))}</small>' \
+        src = '<br><small>' + tr('Источники чисел: {ids}', ids=', '.join(map(html.escape, map(str, result_ids)))) + '</small>' \
             if result_ids else ''
         return f'<p{style}><b>{name}:</b> {body}{src}</p>' + (self._tools_table(tools) if tools else '')
 
@@ -668,11 +671,11 @@ class AICenter(QWidget):
     def _tools_table(rows: list[dict]) -> str:
         cells = ''.join(
             f'<tr><td>{html.escape(str(r.get("tool") or ""))}</td>'
-            f'<td>{"готово" if r.get("ok") else "ошибка"}</td>'
+            f'<td>{tr("готово") if r.get("ok") else tr("ошибка")}</td>'
             f'<td>{html.escape(str(r.get("result_id") or "—"))}</td>'
             f'<td>{html.escape(str(r.get("error") or ""))[:160]}</td></tr>' for r in rows)
         return ('<table border="1" cellspacing="0" cellpadding="3">'
-                '<tr><th>Инструмент</th><th>Статус</th><th>result_id</th><th>Ошибка</th></tr>'
+                f'<tr><th>{tr("Инструмент")}</th><th>{tr("Статус")}</th><th>result_id</th><th>{tr("Ошибка")}</th></tr>'
                 f'{cells}</table>')
 
     def _structured_rows(self, result_ids, data: dict | None) -> list[dict]:

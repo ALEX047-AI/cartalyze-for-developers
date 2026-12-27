@@ -25,10 +25,11 @@ from pathlib import Path
 import numpy as np
 
 from .geo import GeoError, GeoRef, georef_from_gcps, parse_crs
+from .i18n import N_, tr
 
 MODELS = ('affine', 'projective', 'poly2')
-MODEL_NAMES = {'affine': 'аффинное', 'projective': 'проективное', 'poly2': 'полином 2-й степени',
-               'auto': 'авто'}
+MODEL_NAMES = {'affine': N_('аффинное'), 'projective': N_('проективное'), 'poly2': N_('полином 2-й степени'),
+               'auto': N_('авто')}
 MIN_POINTS = {'affine': 3, 'projective': 4, 'poly2': 6}
 # Сколько точек нужно, чтобы модель участвовала в автоматическом выборе: не меньше трёх избыточных точек
 # сверх минимума модели (иначе проверка «без одной точки» почти целиком экстраполяция).
@@ -48,7 +49,7 @@ def _dlt(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
         rows.append([0, 0, 0, x, y, 1, -v * x, -v * y, -v])
     _, sv, vt = np.linalg.svd(np.asarray(rows, float))
     if len(sv) < 8 or sv[7] < 1e-9 * sv[0]:
-        raise GeoError('Опорные точки вырождены (три на одной прямой): проективная модель не определена')
+        raise GeoError(tr('Опорные точки вырождены (три на одной прямой): проективная модель не определена'))
     return vt[-1].reshape(3, 3)
 
 
@@ -69,14 +70,14 @@ class PointTransform:
     @classmethod
     def fit(cls, pixel_pts, world_pts, model: str, offset: float = 0.5) -> PointTransform:
         if model not in MODELS:
-            raise GeoError(f'Неизвестная модель привязки: {model}')
+            raise GeoError(tr('Неизвестная модель привязки: {model}', model=model))
         p = np.asarray(pixel_pts, float) + offset
         q = np.asarray(world_pts, float)
         if p.shape != q.shape or p.ndim != 2 or p.shape[1] != 2:
-            raise GeoError('Число пиксельных и мировых точек должно совпадать')
+            raise GeoError(tr('Число пиксельных и мировых точек должно совпадать'))
         if len(p) < MIN_POINTS[model]:
-            raise GeoError(f'Для модели «{MODEL_NAMES[model]}» нужно не менее {MIN_POINTS[model]} точек '
-                           f'(задано {len(p)})')
+            raise GeoError(tr('Для модели «{model}» нужно не менее {need} точек (задано {n})',
+                              model=tr(MODEL_NAMES[model]), need=MIN_POINTS[model], n=len(p)))
         pc, qc = p.mean(0), q.mean(0)
         ps = float(np.abs(p - pc).max()) or 1.0
         qs = float(np.abs(q - qc).max()) or 1.0
@@ -86,7 +87,7 @@ class PointTransform:
         else:
             a = _poly_terms(pn, 1 if model == 'affine' else 2)
             if np.linalg.matrix_rank(a, tol=1e-9) < a.shape[1]:
-                raise GeoError('Опорные точки вырождены (коллинеарны или слишком близки): модель не определена')
+                raise GeoError(tr('Опорные точки вырождены (коллинеарны или слишком близки): модель не определена'))
             coef, *_ = np.linalg.lstsq(a, qn, rcond=None)
         return cls(model, pc, ps, qc, qs, coef, offset)
 
@@ -160,7 +161,7 @@ def solve(pixel_pts, world_pts, crs, model: str = 'affine') -> dict:
     q = np.asarray(world_pts, float)
     geographic = crs is not None and parse_crs(crs).is_geographic
     if len(p) < 3:
-        raise GeoError(f'Для привязки нужно не менее 3 опорных точек (задано {len(p)})')
+        raise GeoError(tr('Для привязки нужно не менее 3 опорных точек (задано {n})', n=len(p)))
     scores = None
     if model == 'auto':
         model, scores = choose_model(p, q, q[:, 1] if geographic else None)
@@ -183,11 +184,12 @@ def solve(pixel_pts, world_pts, crs, model: str = 'affine') -> dict:
                          'loo_rmse': _rms(loo_m) if loo_m else None}
     sx, sy = geo.pixel_size
     if not (0.1 < sx / sy < 10):
-        out.setdefault('warnings', []).append('Размер пикселя по осям различается более чем в 10 раз: проверьте точки')
+        out.setdefault('warnings', []).append(tr('Размер пикселя по осям различается более чем в 10 раз: '
+                                                 'проверьте точки'))
     if out['loo'] is not None and len(p) < AUTO_POINTS[model] + (2 if model == 'affine' else 0):
         out.setdefault('warnings', []).append(
-            'Точек мало: каждая точка оценивается экстраполяцией по остальным, поэтому ошибка «без точки» '
-            'завышена. Добавьте точки внутри листа, например узлы сетки градусов.')
+            tr('Точек мало: каждая точка оценивается экстраполяцией по остальным, поэтому ошибка «без точки» '
+               'завышена. Добавьте точки внутри листа, например узлы сетки градусов.'))
     return out
 
 
@@ -204,7 +206,7 @@ def write_geotiff(src_path: str | Path, out_path: str | Path, georef: GeoRef) ->
     from .io_raster import load_raster, save_geotiff
     src, out = Path(src_path), Path(out_path)
     if src.resolve() == out.resolve():
-        raise ValueError('Результат нельзя записать поверх исходного файла')
+        raise ValueError(tr('Результат нельзя записать поверх исходного файла'))
     r = load_raster(src)
     save_geotiff(out, np.asarray(r.array), georef)
     _check_written(out, georef)
@@ -216,7 +218,7 @@ def _check_written(out: Path, georef: GeoRef) -> None:
     back = load_raster(out)
     if back.geo is None or not np.allclose(back.geo.transform, georef.transform, rtol=0, atol=1e-6) or \
             (georef.crs and str(back.geo.crs) != str(georef.crs)):
-        raise OSError('Проверка чтения GeoTIFF: привязка не совпала')
+        raise OSError(tr('Проверка чтения GeoTIFF: привязка не совпала'))
 
 
 def _inverse(t: PointTransform, width: int, height: int):
@@ -249,7 +251,7 @@ def warp_geotiff(src_path: str | Path, out_path: str | Path, sol: dict, chunk: i
     from .io_raster import load_raster, save_geotiff
     src, out = Path(src_path), Path(out_path)
     if src.resolve() == out.resolve():
-        raise ValueError('Результат нельзя записать поверх исходного файла')
+        raise ValueError(tr('Результат нельзя записать поверх исходного файла'))
     t: PointTransform = sol['transform']
     crs = sol['georef'].crs
     arr = np.ascontiguousarray(np.asarray(load_raster(src).array))
@@ -263,10 +265,11 @@ def warp_geotiff(src_path: str | Path, out_path: str | Path, sol: dict, chunk: i
     ow = int(np.ceil((we[:, 0].max() - west) / px))
     oh = int(np.ceil((north - we[:, 1].min()) / px))
     if ow * oh > 4 * w * h + 1_000_000:
-        raise GeoError('Пересчёт даёт растр намного больше исходного: проверьте точки и модель')
+        raise GeoError(tr('Пересчёт даёт растр намного больше исходного: проверьте точки и модель'))
     inv, inv_err = _inverse(t, w, h)
     if inv_err > 0.25:
-        raise GeoError(f'Обратное преобразование неточно ({inv_err:.2f} пикс): модель слишком искривлена')
+        raise GeoError(tr('Обратное преобразование неточно ({inv_err:.2f} пикс): модель слишком искривлена',
+                          inv_err=inv_err))
     geo = GeoRef((px, 0.0, west, 0.0, -px, north), crs)
     # Обратное отображение считается на грубой сетке (шаг STEP пикселей) и интерполируется билинейно: модели
     # гладкие, ошибка интерполяции проверяется по контрольным точкам и не превышает 0,05 пикс.
@@ -284,7 +287,7 @@ def warp_geotiff(src_path: str | Path, out_path: str | Path, sol: dict, chunk: i
                                         (chk[:, 1] / step).astype(np.float32)[None, :], cv2.INTER_LINEAR)[0]
                               for m in (cmx, cmy)])
     if np.abs(approx - exact).max() > 0.05:
-        raise GeoError('Интерполяция обратного преобразования неточна: модель слишком искривлена')
+        raise GeoError(tr('Интерполяция обратного преобразования неточна: модель слишком искривлена'))
     res = np.zeros((oh, ow) + arr.shape[2:], arr.dtype)
     fc = (np.arange(ow, dtype=np.float32) / step)
     for y0 in range(0, oh, chunk):
@@ -321,7 +324,7 @@ def graticule_nodes(pixel_pts, lonlat_pts, step_deg: float) -> list[dict]:
     """
     ll = np.asarray(lonlat_pts, float)
     if step_deg <= 0:
-        raise GeoError('Шаг сетки должен быть положительным')
+        raise GeoError(tr('Шаг сетки должен быть положительным'))
     t = _lonlat_model(pixel_pts, ll)
     lon0, lon1 = ll[:, 0].min(), ll[:, 0].max()
     lat0, lat1 = ll[:, 1].min(), ll[:, 1].max()
@@ -329,7 +332,7 @@ def graticule_nodes(pixel_pts, lonlat_pts, step_deg: float) -> list[dict]:
     lons = np.arange(np.ceil(lon0 / step_deg - eps), np.floor(lon1 / step_deg + eps) + 1) * step_deg
     lats = np.arange(np.ceil(lat0 / step_deg - eps), np.floor(lat1 / step_deg + eps) + 1) * step_deg
     if len(lons) * len(lats) > 400:
-        raise GeoError('Слишком много узлов: увеличьте шаг сетки')
+        raise GeoError(tr('Слишком много узлов: увеличьте шаг сетки'))
     tol = step_deg * 1e-3
     out = []
     for la in lats[::-1]:

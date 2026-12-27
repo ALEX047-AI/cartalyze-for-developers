@@ -1,0 +1,17 @@
+{
+ "Не удалось распознать CRS GeoJSON: {member!r}": "Could not recognize the GeoJSON CRS: {member!r}",
+ "Некорректный JSON: {exc}": "Invalid JSON: {exc}",
+ "Документ не является GeoJSON (нет поля type)": "The document is not GeoJSON (no type field)",
+ "FeatureCollection без списка features": "FeatureCollection without a features list",
+ "объект #{i}": "feature #{i}",
+ "{label}: геометрия отсутствует (null)": "{label}: geometry is missing (null)",
+ "{label}: координаты содержат NaN/Inf": "{label}: coordinates contain NaN/Inf",
+ "{label}: невозможно построить геометрию ({exc})": "{label}: cannot build the geometry ({exc})",
+ "{label}: пустая геометрия": "{label}: empty geometry",
+ "{label}: невалидная геометрия — {reason}": "{label}: invalid geometry: {reason}",
+ "{label}: properties должны быть объектом": "{label}: properties must be an object",
+ "Найдено проблем в геометрии: {n}. ": "Geometry problems found: {n}. ",
+ "Файл не найден: {name}": "File not found: {name}",
+ "Файл {name} слишком велик ({size:.0f} МиБ; предел {limit} МиБ)": "File {name} is too large ({size:.0f} MiB; the limit is {limit} MiB)",
+ "Не удалось прочитать {name}: {exc}": "Could not read {name}: {exc}"
+}

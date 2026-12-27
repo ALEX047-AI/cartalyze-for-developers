@@ -18,9 +18,10 @@ from shapely.geometry import Point, box
 from shapely.geometry.base import BaseGeometry
 
 from .geo import _geod_for, _unit_factor, parse_crs
+from .i18n import N_, tr
 from .io_vector import Feature, FeatureSet
 
-UNITS_CONDITIONAL = 'усл. ед.'
+UNITS_CONDITIONAL = N_('усл. ед.')
 _OPS = ('==', '!=', '<', '<=', '>', '>=', 'contains', 'in')
 
 
@@ -37,7 +38,7 @@ def _match(value, op: str, target) -> bool:
         return value is not None and str(target).lower() in str(value).lower()
     if op == 'in':
         if not isinstance(target, (list, tuple, set)):
-            raise VectorOpError("Для оператора 'in' значение должно быть списком")
+            raise VectorOpError(tr("Для оператора 'in' значение должно быть списком"))
         return value in target
     if op == '==':
         return value == target
@@ -56,13 +57,13 @@ def _match(value, op: str, target) -> bool:
 def filter_by_attribute(fs: FeatureSet, expr: dict) -> FeatureSet:
     """expr = {'field': имя, 'op': один из ==,!=,<,<=,>,>=,contains,in, 'value': значение}."""
     if not isinstance(expr, dict) or not {'field', 'op', 'value'} <= set(expr):
-        raise VectorOpError("Выражение фильтра: {'field', 'op', 'value'}")
+        raise VectorOpError(tr("Выражение фильтра: {'field', 'op', 'value'}"))
     op = expr['op']
     if op not in _OPS:
-        raise VectorOpError(f'Оператор фильтра: {_OPS}')
+        raise VectorOpError(tr('Оператор фильтра: {ops}', ops=_OPS))
     name = expr['field']
     if fs.features and name not in fs.attribute_names():
-        raise VectorOpError(f'Атрибут не найден: {name}')
+        raise VectorOpError(tr('Атрибут не найден: {name}', name=name))
     return _copy(fs, [f for f in fs.features if _match(f.properties.get(name), op, expr['value'])])
 
 
@@ -76,12 +77,12 @@ class SpatialIndex:
     def query_bbox(self, bbox: tuple[float, float, float, float]) -> list[int]:
         minx, miny, maxx, maxy = bbox
         if not (minx <= maxx and miny <= maxy):
-            raise VectorOpError('Некорректный прямоугольник (min > max)')
+            raise VectorOpError(tr('Некорректный прямоугольник (min > max)'))
         return sorted(int(i) for i in self.tree.query(box(minx, miny, maxx, maxy), predicate='intersects'))
 
     def query_point(self, x: float, y: float, tolerance: float = 0.0) -> list[int]:
         if tolerance < 0 or not math.isfinite(tolerance):
-            raise VectorOpError('Допуск должен быть неотрицательным числом')
+            raise VectorOpError(tr('Допуск должен быть неотрицательным числом'))
         g = Point(x, y)
         if tolerance > 0:
             return sorted(int(i) for i in self.tree.query(g, predicate='dwithin', distance=tolerance))
@@ -106,7 +107,7 @@ def select_by_point(fs: FeatureSet, x: float, y: float, tolerance: float = 0.0) 
 def intersect(fs: FeatureSet, geometry: BaseGeometry) -> FeatureSet:
     """Пересечение каждого объекта с геометрией (в той же CRS); пустые результаты отбрасываются."""
     if geometry is None or geometry.is_empty or not geometry.is_valid:
-        raise VectorOpError('Геометрия пересечения пуста или невалидна')
+        raise VectorOpError(tr('Геометрия пересечения пуста или невалидна'))
     idx = SpatialIndex(fs).tree.query(geometry, predicate='intersects')
     out = []
     for i in sorted(int(j) for j in idx):
@@ -128,12 +129,12 @@ def _aeqd_for(geom: BaseGeometry, crs: CRS) -> tuple[Transformer, Transformer]:
 def buffer(fs: FeatureSet, distance_m: float, resolution: int = 16) -> tuple[FeatureSet, list[str]]:
     """Буфер на расстояние в метрах. Без CRS — в условных единицах с предупреждением."""
     if not math.isfinite(distance_m):
-        raise VectorOpError('Расстояние буфера должно быть конечным числом')
+        raise VectorOpError(tr('Расстояние буфера должно быть конечным числом'))
     warnings: list[str] = []
     out: list[Feature] = []
     if fs.crs is None:
-        warnings.append(f'CRS неизвестна: буфер построен в условных единицах ({distance_m} {UNITS_CONDITIONAL}), '
-                        'а не в метрах')
+        warnings.append(tr('CRS неизвестна: буфер построен в условных единицах ({distance_m} {units}), а не в '
+                           'метрах', distance_m=distance_m, units=tr(UNITS_CONDITIONAL)))
         out = [Feature(f.geometry.buffer(distance_m, resolution), dict(f.properties), f.id) for f in fs.features]
         return _copy(fs, out, warnings), warnings
     crs = parse_crs(fs.crs)
@@ -142,19 +143,19 @@ def buffer(fs: FeatureSet, distance_m: float, resolution: int = 16) -> tuple[Fea
             fwd, inv = _aeqd_for(f.geometry, crs)
             local = shapely.transform(f.geometry, fwd.transform, interleaved=False).buffer(distance_m, resolution)
             out.append(Feature(shapely.transform(local, inv.transform, interleaved=False), dict(f.properties), f.id))
-        warnings.append('Буфер построен в локальной равнопромежуточной проекции (AEQD) каждого объекта')
+        warnings.append(tr('Буфер построен в локальной равнопромежуточной проекции (AEQD) каждого объекта'))
     else:
         factor = _unit_factor(crs)
         d = distance_m / factor
         out = [Feature(f.geometry.buffer(d, resolution), dict(f.properties), f.id) for f in fs.features]
-        warnings.append('Буфер построен в плоской проекции CRS; искажения проекции не компенсируются')
+        warnings.append(tr('Буфер построен в плоской проекции CRS; искажения проекции не компенсируются'))
     return _copy(fs, out, warnings), warnings
 
 
 def attribute_table(fs: FeatureSet) -> tuple[list[str], list[list]]:
     """Таблица атрибутов: колонки (id, геометрия, атрибуты...) и строки."""
     names = fs.attribute_names()
-    columns = ['id', 'геометрия', *names]
+    columns = ['id', tr('геометрия'), *names]
     rows = [[f.id if f.id is not None else i, f.geometry.geom_type, *[f.properties.get(n) for n in names]]
             for i, f in enumerate(fs.features)]
     return columns, rows
@@ -172,18 +173,18 @@ class Measurement:
 def measure(geometry: BaseGeometry, crs: str | None) -> Measurement:
     """Длина (периметр для полигонов) и площадь. Географическая CRS — геодезически на эллипсоиде."""
     if geometry is None or geometry.is_empty:
-        raise VectorOpError('Пустая геометрия')
+        raise VectorOpError(tr('Пустая геометрия'))
     if not geometry.is_valid:
-        raise VectorOpError('Невалидная геометрия')
+        raise VectorOpError(tr('Невалидная геометрия'))
     if crs is None:
-        return Measurement(float(geometry.length), float(geometry.area), UNITS_CONDITIONAL,
-                           f'{UNITS_CONDITIONAL}²', 'плоско, без CRS')
+        return Measurement(float(geometry.length), float(geometry.area), tr(UNITS_CONDITIONAL),
+                           f'{tr(UNITS_CONDITIONAL)}²', tr('плоско, без CRS'))
     c = parse_crs(crs)
     if c.is_geographic:
         geod = _geod_for(c)
         if geometry.geom_type in ('Polygon', 'MultiPolygon'):
             area, perim = geod.geometry_area_perimeter(geometry)
-            return Measurement(float(perim), float(abs(area)), 'м', 'м²', 'геодезически')
-        return Measurement(float(geod.geometry_length(geometry)), 0.0, 'м', 'м²', 'геодезически')
+            return Measurement(float(perim), float(abs(area)), tr('м'), tr('м²'), tr('геодезически'))
+        return Measurement(float(geod.geometry_length(geometry)), 0.0, tr('м'), tr('м²'), tr('геодезически'))
     f = _unit_factor(c)
-    return Measurement(float(geometry.length * f), float(geometry.area * f * f), 'м', 'м²', 'плоско в проекции CRS')
+    return Measurement(float(geometry.length * f), float(geometry.area * f * f), tr('м'), tr('м²'), tr('плоско в проекции CRS'))

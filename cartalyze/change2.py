@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from .i18n import tr
+
 MEDIAN_K = 5
 UNCERTAINTY_BAND = 0.2
 OPEN_K = 3
@@ -236,15 +238,15 @@ def validate(reference, registered, valid, threshold, radius, min_area) -> tuple
     a, b = np.asarray(reference), np.asarray(registered)
     v = np.asarray(valid, dtype=bool)
     if a.dtype != np.uint8 or b.dtype != np.uint8 or a.shape != b.shape or not a.size or a.ndim not in (2, 3):
-        raise ValueError('Ожидаются непустые uint8-изображения одинакового размера')
+        raise ValueError(tr('Ожидаются непустые uint8-изображения одинакового размера'))
     if v.shape != a.shape[:2]:
-        raise ValueError('Маска валидности не совпадает по размеру с изображениями')
+        raise ValueError(tr('Маска валидности не совпадает по размеру с изображениями'))
     if not np.isfinite(threshold) or not 0 <= threshold <= 255:
-        raise ValueError('Порог должен быть от 0 до 255')
+        raise ValueError(tr('Порог должен быть от 0 до 255'))
     if not isinstance(radius, (int, np.integer)) or not 0 <= radius <= 5:
-        raise ValueError('Радиус должен быть целым 0..5')
+        raise ValueError(tr('Радиус должен быть целым 0..5'))
     if not isinstance(min_area, (int, np.integer)) or min_area < 1:
-        raise ValueError('min_area должно быть целым ≥ 1')
+        raise ValueError(tr('min_area должно быть целым ≥ 1'))
     return a, b, v
 
 

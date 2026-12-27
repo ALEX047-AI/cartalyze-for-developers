@@ -1,0 +1,5 @@
+{
+ "Ожидаются RGB-изображения HxWx3": "Expected RGB images HxWx3",
+ "Неверные независимые контрольные точки": "Invalid independent check points",
+ "Требуется окружение QGIS с PyQGIS и GDAL.": "A QGIS environment with PyQGIS and GDAL is required."
+}

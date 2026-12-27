@@ -15,6 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import N_, tr
+
 SEED = 2026
 W, H = 640, 448
 PIXEL_M = 5.0
@@ -101,12 +103,12 @@ def epoch_objects_geojson(epoch: str) -> dict:
             'crs': {'type': 'name', 'properties': {'name': 'urn:ogc:def:crs:EPSG::32637'}}, 'features': feats}
 
 
-LICENSE_TEXT = """Демонстрационные данные Cartalyze 2.0 — СИНТЕТИЧЕСКИЕ.
+LICENSE_TEXT = N_("""Демонстрационные данные Cartalyze 2.0 — СИНТЕТИЧЕСКИЕ.
 Сгенерированы модулем cartalyze/demo_project.py (seed {seed}); не являются реальными картами,
 не отражают реальную местность. Привязка EPSG:32637 условная. Свободны для любого использования
 в составе демонстрации Cartalyze. Метрики, полученные на этих данных, — синтетическая проверка,
 а не валидация на реальных картах.
-"""
+""")
 
 
 def build_demo_project(folder: str | Path, overwrite: bool = False):
@@ -151,19 +153,19 @@ def build_demo_project(folder: str | Path, overwrite: bool = False):
     for c in m50:
         change |= m50[c] ^ m00[c]
     save_png(truth / 'change_1950_2000.png', (change * 255).astype(np.uint8))
-    (out / 'LICENSE_DATA.txt').write_text(LICENSE_TEXT.format(seed=SEED), 'utf-8')
+    (out / 'LICENSE_DATA.txt').write_text(tr(LICENSE_TEXT, seed=SEED), 'utf-8')
     (truth / 'events.json').write_text(json.dumps(EVENTS, ensure_ascii=False, indent=1), 'utf-8')
 
-    proj = Project('Демонстрация Cartalyze 2.0 (синтетические данные)')
-    a = proj.add_layer(data / 'map_1950.tif', 'Карта 1950 (синт.)', 'reference')
+    proj = Project(tr('Демонстрация Cartalyze 2.0 (синтетические данные)'))
+    a = proj.add_layer(data / 'map_1950.tif', tr('Карта 1950 (синт.)'), 'reference')
     proj.set_date(a.id, '1950')
-    b = proj.add_layer(data / 'map_1975_scan.png', 'Скан 1975 (синт., без привязки)', 'other')
+    b = proj.add_layer(data / 'map_1975_scan.png', tr('Скан 1975 (синт., без привязки)'), 'other')
     proj.set_date(b.id, '1975')
-    c = proj.add_layer(data / 'map_2000.tif', 'Карта 2000 (синт.)', 'moving')
+    c = proj.add_layer(data / 'map_2000.tif', tr('Карта 2000 (синт.)'), 'moving')
     proj.set_date(c.id, '2000')
-    proj.add_layer(data / 'dem_synthetic.tif', 'Модель высот (синт.)', 'dem')
+    proj.add_layer(data / 'dem_synthetic.tif', tr('Модель высот (синт.)'), 'dem')
     for e in epochs:
-        v = proj.add_layer(data / f'objects_{e}.geojson', f'Объекты {e} (вектор, синт.)', 'other')
+        v = proj.add_layer(data / f'objects_{e}.geojson', tr('Объекты {e} (вектор, синт.)', e=e), 'other')
         proj.set_date(v.id, e)
     pts = [[20.0, 20.0], [620.0, 20.0], [20.0, 430.0], [620.0, 430.0], [320.0, 200.0]]
     # Карты 1950 и 2000 привязаны одинаково; смещения ±0.3–0.5 пикс имитируют погрешность ручного указания
@@ -172,8 +174,8 @@ def build_demo_project(folder: str | Path, overwrite: bool = False):
     tgt = [[x + dx, y + dy] for (x, y), (dx, dy) in zip(pts, click, strict=True)]
     proj.set_points(pts[:4], tgt[:4], [pts[4]], [tgt[4]])
     proj.set_epochs(a.id, c.id)
-    proj.add_annotation('roi', (60, 50, 160, 120), 'Квартал B1')
-    proj.add_annotation('note', (470, 300, 0, 0), 'Озеро L1: площадь уменьшается')
+    proj.add_annotation('roi', (60, 50, 160, 120), tr('Квартал B1'))
+    proj.add_annotation('note', (470, 300, 0, 0), tr('Озеро L1: площадь уменьшается'))
     proj.extra['demo'] = {'synthetic': True, 'seed': SEED, 'events': EVENTS, 'pixel_m': PIXEL_M,
                           'license': 'LICENSE_DATA.txt'}
     proj.extra['epochs'] = [{'id': f'E{e}', 'layer_id': lid, 'date': e, 'source': 'synthetic'}

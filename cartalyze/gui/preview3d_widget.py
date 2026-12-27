@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget
 
+from ..i18n import tr
 from ..preview3d import CAMERA_PRESETS, Camera, PreviewError, dem_summary, prepare_heights, preset_camera, render
 from .layouts import ResponsiveRow
 
@@ -24,10 +25,10 @@ class Preview3DWidget(QWidget):
         self._image: QImage | None = None
         self._buffer: np.ndarray | None = None
         self._last = None
-        self._message = 'Нет данных: назначьте слою роль «Эталон»'
+        self._message = tr('Нет данных: назначьте слою роль «Эталон»')
         self.setMinimumSize(320, 240)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-        self.show_mask = QCheckBox('Маска различий')
+        self.show_mask = QCheckBox(tr('Маска различий'))
         self.show_mask.setChecked(True)
         self.show_mask.toggled.connect(self.redraw)
         self.tilt = QSlider(Qt.Orientation.Horizontal)
@@ -38,31 +39,31 @@ class Preview3DWidget(QWidget):
         self.vscale.setRange(0, 100)
         self.vscale.setValue(10)
         self.vscale.valueChanged.connect(self._vscale_changed)
-        self.reset_btn = QPushButton('Сбросить вид')
+        self.reset_btn = QPushButton(tr('Сбросить вид'))
         self.reset_btn.clicked.connect(self.reset_view)
         self.preset_buttons: dict[str, QPushButton] = {}
         presets = ResponsiveRow()                  # при нехватке ширины — перенос, а не обрезка подписей
         for key, (title, _cam) in CAMERA_PRESETS.items():
-            b = QPushButton(title)
+            b = QPushButton(tr(title))
             b.clicked.connect(lambda _c=False, k=key: self.apply_preset(k))
             self.preset_buttons[key] = b
             presets.addWidget(b)
-        self.snapshot_btn = QPushButton('Снимок…')
-        self.snapshot_btn.setToolTip('Сохранить текущий вид в PNG')
+        self.snapshot_btn = QPushButton(tr('Снимок…'))
+        self.snapshot_btn.setToolTip(tr('Сохранить текущий вид в PNG'))
         self.snapshot_btn.clicked.connect(self._snapshot_clicked)
         presets.addWidget(self.snapshot_btn)
         for b in [*self.preset_buttons.values(), self.snapshot_btn]:
             b.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-        self.dem_info = QLabel('Плоский режим: нет данных высот')
+        self.dem_info = QLabel(tr('Плоский режим: нет данных высот'))
         self.dem_info.setObjectName('muted')
         self.dem_info.setWordWrap(True)
-        self.dem: dict = {'flat': True, 'text': 'Плоский режим: нет данных высот'}
+        self.dem: dict = {'flat': True, 'text': tr('Плоский режим: нет данных высот')}
         self.note = QLabel('')
         self.note.setObjectName('muted')
         self.note.setWordWrap(True)
         bar = ResponsiveRow()
         bar.addWidget(self.show_mask)
-        for cap, slider in (('Наклон', self.tilt), ('Вертикальный масштаб', self.vscale)):
+        for cap, slider in ((tr('Наклон'), self.tilt), (tr('Вертикальный масштаб'), self.vscale)):
             pair = QWidget()                           # подпись и ползунок переносятся вместе
             pl = QHBoxLayout(pair)
             pl.setContentsMargins(0, 0, 0, 0)
@@ -90,18 +91,18 @@ class Preview3DWidget(QWidget):
         self.heights = None
         notes = []
         if texture is None:
-            self._message = 'Нет данных: назначьте слою роль «Эталон»'
+            self._message = tr('Нет данных: назначьте слою роль «Эталон»')
         elif dem is not None:
             try:
                 self.heights = prepare_heights(dem, texture.shape[:2])
-                notes.append('DEM приведён к размеру карты; точность 3D не проверялась, масштаб высот условный.')
+                notes.append(tr('DEM приведён к размеру карты; точность 3D не проверялась, масштаб высот условный.'))
             except PreviewError as exc:
-                notes.append(f'DEM не использован: {exc}')
+                notes.append(tr('DEM не использован: {exc}', exc=exc))
         else:
-            notes.append('DEM не назначен: показана плоская карта (рельеф не выдумывается).')
+            notes.append(tr('DEM не назначен: показана плоская карта (рельеф не выдумывается).'))
         self.dem = dem_summary(dem if self.heights is not None else None, dem_source, dem_units)
         if dem is not None and self.heights is None:
-            self.dem['text'] = 'Плоский режим: данные высот не пригодны (см. пояснение ниже)'
+            self.dem['text'] = tr('Плоский режим: данные высот не пригодны (см. пояснение ниже)')
         self.dem_info.setText(self.dem['text'])
         self.vscale.setEnabled(self.heights is not None)
         self.note.setText(' '.join(notes))
@@ -118,7 +119,7 @@ class Preview3DWidget(QWidget):
     def snapshot(self, size: tuple[int, int] | None = None) -> np.ndarray:
         """Кадр текущего вида (RGB uint8) — того же содержания, что на экране."""
         if self.texture is None:
-            raise PreviewError('Нет данных для снимка: назначьте слою роль «Эталон»')
+            raise PreviewError(tr('Нет данных для снимка: назначьте слою роль «Эталон»'))
         size = size or (max(self.width(), 320), max(self.height() - self._top, 240))
         mask = self.mask if self.show_mask.isChecked() else None
         return render(self.texture, size, self.camera, mask, self.heights)
@@ -135,24 +136,24 @@ class Preview3DWidget(QWidget):
         Image.fromarray(frame).save(p, format='PNG')
         with Image.open(p) as im:
             if im.size != (frame.shape[1], frame.shape[0]):
-                raise OSError('Снимок записан некорректно')
-        self.status.emit(f'Снимок 3D сохранён: {p}')
+                raise OSError(tr('Снимок записан некорректно'))
+        self.status.emit(tr('Снимок 3D сохранён: {p}', p=p))
         return p
 
     def _snapshot_clicked(self) -> None:
         from PySide6.QtWidgets import QFileDialog, QMessageBox
         if self.texture is None:
-            QMessageBox.information(self, '3D', 'Нет данных для снимка: назначьте слою роль «Эталон».')
+            QMessageBox.information(self, '3D', tr('Нет данных для снимка: назначьте слою роль «Эталон».'))
             return
-        path, _ = QFileDialog.getSaveFileName(self, 'Снимок 3D', 'cartalyze_3d.png', 'PNG (*.png)')
+        path, _ = QFileDialog.getSaveFileName(self, tr('Снимок 3D'), 'cartalyze_3d.png', 'PNG (*.png)')
         if not path:
             return
         try:
             out = self.save_snapshot(path)
         except (OSError, PreviewError) as exc:
-            QMessageBox.warning(self, '3D', f'Снимок не сохранён: {exc}')
+            QMessageBox.warning(self, '3D', tr('Снимок не сохранён: {exc}', exc=exc))
             return
-        self.note.setText(f'Снимок сохранён: {out}')
+        self.note.setText(tr('Снимок сохранён: {out}', out=out))
 
     def _vscale_changed(self, value: int) -> None:
         self.camera = replace(self.camera, vertical_scale=value / 10)
@@ -206,9 +207,9 @@ class Preview3DWidget(QWidget):
             return
         p.drawImage(0, self._top, frame)
         p.setPen(QColor('#e3e7ed'))
-        legend = ['Красный: различия пикселей (не подтверждённые изменения)'] if self.mask is not None and \
+        legend = [tr('Красный: различия пикселей (не подтверждённые изменения)')] if self.mask is not None and \
             self.show_mask.isChecked() else []
-        legend.append('Вращение: левая кнопка; перемещение: правая; масштаб: колесо; сброс: двойной щелчок')
+        legend.append(tr('Вращение: левая кнопка; перемещение: правая; масштаб: колесо; сброс: двойной щелчок'))
         for i, text in enumerate(legend):
             p.drawText(10, self._top + 18 + 16 * i, text)
 

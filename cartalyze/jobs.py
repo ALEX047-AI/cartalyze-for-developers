@@ -12,6 +12,7 @@ import threading
 import time
 
 from .events import publish
+from .i18n import tr
 from .tasks import CancelToken
 
 STATUSES = ('running', 'succeeded', 'failed', 'cancelled')
@@ -58,7 +59,7 @@ class JobHandle:
     def finish(self, ok: bool = True, message: str = '', status: str | None = None) -> None:
         """Завершить задание. ``status`` явно: 'succeeded'|'failed'|'cancelled' (иначе по ``ok``)."""
         if status is not None and status not in STATUSES[1:]:
-            raise ValueError(f'Статус завершения: {STATUSES[1:]}')
+            raise ValueError(tr('Статус завершения: {statuses}', statuses=STATUSES[1:]))
         with self._reg._lock:
             if self.done:
                 return
@@ -105,7 +106,7 @@ class JobRegistry:
         with self._lock:
             jid = str(job_id) if job_id else f'job{next(self._ids):05d}'
             if jid in self._jobs and not self._jobs[jid].done:
-                raise ValueError(f'Задание уже выполняется: {jid}')
+                raise ValueError(tr('Задание уже выполняется: {jid}', jid=jid))
             h = JobHandle(self, jid, str(name)[:200], str(kind)[:60], cancel_token)
             self._jobs.pop(jid, None)
             self._jobs[jid] = h          # порядок словаря — порядок запуска

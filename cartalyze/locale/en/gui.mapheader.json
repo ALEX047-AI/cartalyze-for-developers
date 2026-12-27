@@ -1,0 +1,9 @@
+{
+ "Синхронно": "Sync",
+ "Синхронный масштаб и центр двух карт": "Synchronized zoom and center of the two maps",
+ "Уменьшить · −": "Zoom out · −",
+ "Масштаб экрана при 96 dpi; вычисляется только при известной геопривязке": "Screen scale at 96 dpi; calculated only when georeferencing is known",
+ "Увеличить · +": "Zoom in · +",
+ "Весь экстент · Home": "Full extent · Home",
+ "Масштаб {scale}": "Scale {scale}"
+}

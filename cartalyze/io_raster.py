@@ -9,6 +9,7 @@ import tifffile
 from PIL import Image
 
 from .geo import GeoError, GeoRef, parse_crs
+from .i18n import tr
 
 RASTER_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.tif', '.tiff'}
 MAX_PIXELS_DEFAULT = 120_000_000  # ~ 360 МБ для RGB uint8; больше — отказ с понятной ошибкой
@@ -89,18 +90,18 @@ def _georef_from_tags(tags, width: int, height: int) -> tuple[GeoRef | None, lis
         # координаты относятся к центру пикселя — перейти к углу (как GDAL); иначе сдвиг на полпикселя
         a, b, c, d, e, f = transform
         transform = (a, b, c - 0.5 * a - 0.5 * b, d, e, f - 0.5 * d - 0.5 * e)
-        notes.append('PixelIsPoint: привязка смещена на полпикселя к углу пикселя')
+        notes.append(tr('PixelIsPoint: привязка смещена на полпикселя к углу пикселя'))
     if epsg == 32767:
-        notes.append('CRS задана пользовательскими параметрами GeoTIFF (код 32767) и не распознана; '
-                     'привязка сохранена без CRS — задайте систему координат слоя вручную')
+        notes.append(tr('CRS задана пользовательскими параметрами GeoTIFF (код 32767) и не распознана; привязка '
+                        'сохранена без CRS — задайте систему координат слоя вручную'))
         epsg = None
     try:
         crs = f'EPSG:{epsg}' if epsg else None
         if crs is None and not any('32767' in n for n in notes):
-            notes.append('GeoTIFF содержит привязку, но CRS не распознана (поддерживается EPSG)')
+            notes.append(tr('GeoTIFF содержит привязку, но CRS не распознана (поддерживается EPSG)'))
         return GeoRef(transform, crs), notes
     except GeoError as exc:
-        notes.append(f'Привязка проигнорирована: {exc}')
+        notes.append(tr('Привязка проигнорирована: {exc}', exc=exc))
         return None, notes
 
 
@@ -119,32 +120,33 @@ def raster_info(path: str | Path) -> dict:
 def load_raster(path: str | Path, max_pixels: int = MAX_PIXELS_DEFAULT) -> RasterData:
     p = Path(path)
     if not p.is_file():
-        raise RasterError(f'Файл не найден: {p.name}')
+        raise RasterError(tr('Файл не найден: {name}', name=p.name))
     ext = p.suffix.lower()
     if ext not in RASTER_EXTENSIONS:
-        raise RasterError(f'Неподдерживаемый формат растра: {ext or "(без расширения)"}')
+        raise RasterError(tr('Неподдерживаемый формат растра: {ext}', ext=ext or tr('(без расширения)')))
     if p.stat().st_size == 0:
-        raise RasterError(f'Файл пуст: {p.name}')
+        raise RasterError(tr('Файл пуст: {name}', name=p.name))
     try:
         info = raster_info(p)
     except Exception as exc:
-        raise RasterError(f'Файл повреждён или не является изображением: {p.name} ({exc})') from exc
+        raise RasterError(tr('Файл повреждён или не является изображением: {name} ({exc})', name=p.name, exc=exc)) from exc
     if info['width'] * info['height'] > max_pixels:
         raise RasterError(
-            f'Растр {info["width"]}x{info["height"]} превышает лимит {max_pixels} пикселей; '
-            'уменьшите размер или увеличьте лимит в настройках')
+            tr('Растр {width}x{height} превышает лимит {max_pixels} пикселей; уменьшите размер или увеличьте '
+               'лимит в настройках', width=info["width"], height=info["height"], max_pixels=max_pixels))
     if info['width'] < 2 or info['height'] < 2:
-        raise RasterError('Размер растра должен быть не менее 2x2 пикселей')
+        raise RasterError(tr('Размер растра должен быть не менее 2x2 пикселей'))
     try:
         if ext in {'.tif', '.tiff'}:
             return _load_tiff(p)
         with Image.open(p) as im:
             im.load()
             if im.mode in ('P', 'PA', '1', 'LA', 'RGBA', 'CMYK', 'I;16', 'I', 'F'):
-                notes = [f'Режим {im.mode} приведён к RGB/L']
+                notes = [tr('Режим {mode} приведён к RGB/L', mode=im.mode)]
                 if im.mode in ('I;16', 'I', 'F'):
                     arr = np.asarray(im)
-                    return RasterData(arr, source=str(p), notes=['16/32-битный растр сохранён без изменения глубины'])
+                    return RasterData(arr, source=str(p), notes=[tr('16/32-битный растр сохранён без изменения '
+                                                                    'глубины')])
                 im = im.convert('RGB' if im.mode != '1' else 'L')
             else:
                 notes = []
@@ -152,15 +154,15 @@ def load_raster(path: str | Path, max_pixels: int = MAX_PIXELS_DEFAULT) -> Raste
             if world_file_path(p).is_file():
                 try:
                     geo = read_world_file(world_file_path(p))
-                    notes.append('Привязка прочитана из world-файла' +
-                                 ('' if geo.crs else ' (CRS не задана: нет .prj или он не распознан)'))
+                    notes.append(tr('Привязка прочитана из world-файла') +
+                                 ('' if geo.crs else tr(' (CRS не задана: нет .prj или он не распознан)')))
                 except (GeoError, RasterError) as exc:
-                    notes.append(f'World-файл проигнорирован: {exc}')
+                    notes.append(tr('World-файл проигнорирован: {exc}', exc=exc))
             return RasterData(np.asarray(im).copy(), geo, source=str(p), notes=notes)
     except RasterError:
         raise
     except Exception as exc:
-        raise RasterError(f'Не удалось прочитать {p.name}: {exc}') from exc
+        raise RasterError(tr('Не удалось прочитать {name}: {exc}', name=p.name, exc=exc)) from exc
 
 
 def _cv2_tiff_fallback(p: Path, exc: Exception) -> np.ndarray:
@@ -177,7 +179,7 @@ def _cv2_tiff_fallback(p: Path, exc: Exception) -> np.ndarray:
         if prev is not None:
             cv2.utils.logging.setLogLevel(prev)
     if a is None:
-        raise RasterError(f'Не удалось декодировать TIFF {p.name}: {exc}') from exc
+        raise RasterError(tr('Не удалось декодировать TIFF {name}: {exc}', name=p.name, exc=exc)) from exc
     if a.ndim == 3 and a.shape[2] == 3:
         a = cv2.cvtColor(a, cv2.COLOR_BGR2RGB)
     elif a.ndim == 3 and a.shape[2] == 4:
@@ -193,7 +195,7 @@ def _load_tiff(p: Path) -> RasterData:
             arr = page.asarray()
         except Exception as exc:          # noqa: BLE001 — сжатие, которому нужен imagecodecs (JPEG, predictor 3 …)
             arr = _cv2_tiff_fallback(p, exc)
-            notes.append('Пиксели прочитаны через libtiff (OpenCV): ' + str(page.compression.name if hasattr(
+            notes.append(tr('Пиксели прочитаны через libtiff (OpenCV): ') + str(page.compression.name if hasattr(
                 page.compression, 'name') else page.compression))
         extra = page.tags[338].value if 338 in page.tags else ()   # ExtraSamples
         extra = tuple(extra) if isinstance(extra, (tuple, list)) else (extra,)
@@ -202,7 +204,7 @@ def _load_tiff(p: Path) -> RasterData:
             try:
                 nodata = float(str(page.tags[_TAG_NODATA].value).strip('\x00 '))
             except ValueError:
-                notes.append('Значение NoData не распознано')
+                notes.append(tr('Значение NoData не распознано'))
     if arr.ndim == 3 and arr.shape[0] in (1, 3, 4) and arr.shape[0] < arr.shape[2]:
         arr = np.moveaxis(arr, 0, -1)
     if arr.ndim == 3 and arr.shape[2] == 1:
@@ -210,9 +212,9 @@ def _load_tiff(p: Path) -> RasterData:
     if arr.ndim == 3 and arr.shape[2] == 4:
         if extra and int(extra[-1]) in (1, 2):               # ассоциированная/неассоциированная альфа
             arr = arr[:, :, :3]
-            notes.append('Альфа-канал отброшен')
+            notes.append(tr('Альфа-канал отброшен'))
         else:                                                # UNSPECIFIED (напр. NIR Sentinel-2) — данные
-            notes.append('4-й канал сохранён (ExtraSamples не альфа); для отображения используются каналы 1–3')
+            notes.append(tr('4-й канал сохранён (ExtraSamples не альфа); для отображения используются каналы 1–3'))
     if arr.ndim == 3 and arr.shape[2] == 2:
         arr = arr[:, :, 0]
     return RasterData(np.ascontiguousarray(arr), geo, nodata, str(p), notes)
@@ -227,14 +229,14 @@ def to_rgb_u8(data: RasterData | np.ndarray) -> np.ndarray:
         a = a.astype(np.float64)
         finite = np.isfinite(a)
         if not finite.any():
-            raise RasterError('Растр не содержит конечных значений')
+            raise RasterError(tr('Растр не содержит конечных значений'))
         lo, hi = float(a[finite].min()), float(a[finite].max())
         a = np.zeros_like(a) if hi <= lo else np.clip((np.nan_to_num(a, nan=lo) - lo) / (hi - lo) * 255, 0, 255)
         a = a.astype(np.uint8)
     if a.ndim == 2:
         a = np.stack([a] * 3, axis=-1)
     if a.ndim != 3 or a.shape[2] != 3:
-        raise RasterError('Не удалось привести растр к RGB')
+        raise RasterError(tr('Не удалось привести растр к RGB'))
     return np.ascontiguousarray(a)
 
 
@@ -262,7 +264,7 @@ def save_geotiff(path: str | Path, array: np.ndarray, geo: GeoRef | None = None,
             crs = parse_crs(geo.crs)
             epsg = crs.to_epsg()
             if epsg is None:
-                raise RasterError('Для записи GeoTIFF нужна CRS с кодом EPSG')
+                raise RasterError(tr('Для записи GeoTIFF нужна CRS с кодом EPSG'))
             model = 2 if crs.is_geographic else 1
             code = 2048 if crs.is_geographic else 3072
             keys = [1, 1, 0, 3, 1024, 0, 1, model, 1025, 0, 1, 1, code, 0, 1, epsg]
@@ -293,14 +295,14 @@ def write_world_file(image_path: str | Path, georef: GeoRef, write_prj: bool = T
     При ``write_prj`` и заданной CRS рядом пишется .prj (WKT ESRI). Возвращает путь world-файла.
     """
     if georef is None:
-        raise RasterError('Нет привязки для записи world-файла')
+        raise RasterError(tr('Нет привязки для записи world-файла'))
     a, b, c, d, e, f = (float(v) for v in georef.transform)
     lines = [a, d, b, e, c + 0.5 * a + 0.5 * b, f + 0.5 * d + 0.5 * e]
     out = world_file_path(image_path)
     out.write_text(''.join(f'{v:.12f}\n' for v in lines), encoding='ascii')
     back = read_world_file(out, georef.crs)
     if not np.allclose(back.transform, georef.transform, rtol=1e-9, atol=1e-6):
-        raise RasterError('Проверка world-файла: значения не совпадают после чтения')
+        raise RasterError(tr('Проверка world-файла: значения не совпадают после чтения'))
     if write_prj and georef.crs:
         crs = parse_crs(georef.crs)
         try:
@@ -318,9 +320,9 @@ def read_world_file(path: str | Path, crs: str | None = None) -> GeoRef:
     try:
         vals = [float(x) for x in p.read_text(encoding='ascii', errors='replace').split()]
     except ValueError as exc:
-        raise RasterError(f'World-файл повреждён: {p.name}') from exc
+        raise RasterError(tr('World-файл повреждён: {name}', name=p.name)) from exc
     if len(vals) != 6:
-        raise RasterError(f'World-файл должен содержать 6 чисел: {p.name}')
+        raise RasterError(tr('World-файл должен содержать 6 чисел: {name}', name=p.name))
     a, d, b, e, cx, cy = vals
     if crs is None:
         prj = p.with_suffix('.prj')

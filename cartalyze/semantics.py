@@ -24,6 +24,8 @@ from collections.abc import Iterable
 import cv2
 import numpy as np
 
+from .i18n import N_, tr
+
 CLASSES = ('building', 'road', 'water', 'forest')
 METHOD_CLASSIC = 'heuristic-color'
 METHOD_PIPELINE = 'cv-pipeline'
@@ -33,8 +35,8 @@ METHOD = DEFAULT_METHOD
 _METHOD_ALIASES = {'classic': METHOD_CLASSIC, METHOD_CLASSIC: METHOD_CLASSIC,
                    'pipeline': METHOD_PIPELINE, METHOD_PIPELINE: METHOD_PIPELINE}
 METHODS = {
-    METHOD_PIPELINE: 'Конвейер CV: цветовые слои Lab, морфология, форма объектов и классификатор (случайный лес)',
-    METHOD_CLASSIC: 'Эвристика по цвету: фиксированные пороги HSV (одна палитра)',
+    METHOD_PIPELINE: N_('Конвейер CV: цветовые слои Lab, морфология, форма объектов и классификатор (случайный лес)'),
+    METHOD_CLASSIC: N_('Эвристика по цвету: фиксированные пороги HSV (одна палитра)'),
 }
 
 
@@ -45,17 +47,17 @@ def resolve_method(method: str | None) -> str:
     try:
         return _METHOD_ALIASES[str(method).strip().lower()]
     except KeyError:
-        raise ValueError(f'Неизвестный метод распознавания: {method}; доступны classic, pipeline') from None
-ATTRIBUTE_FIELDS = ('class', 'type', 'landuse', 'building', 'highway', 'natural', 'waterway', 'категория')
+        raise ValueError(tr('Неизвестный метод распознавания: {method}; доступны classic, pipeline', method=method)) from None
+ATTRIBUTE_FIELDS = ('class', 'type', 'landuse', 'building', 'highway', 'natural', 'waterway', 'категория')  # i18n: skip
 
 # Нормализация значений атрибутов (OSM-подобные теги и русские названия) к классам Cartalyze.
 _VALUE_MAP = {
-    'building': 'building', 'house': 'building', 'yes': None, 'здание': 'building', 'дом': 'building',
+    'building': 'building', 'house': 'building', 'yes': None, 'здание': 'building', 'дом': 'building',  # i18n: skip
     'road': 'road', 'highway': 'road', 'primary': 'road', 'secondary': 'road', 'tertiary': 'road',
-    'residential': 'road', 'track': 'road', 'дорога': 'road', 'улица': 'road',
+    'residential': 'road', 'track': 'road', 'дорога': 'road', 'улица': 'road',  # i18n: skip
     'water': 'water', 'river': 'water', 'lake': 'water', 'riverbank': 'water', 'stream': 'water',
-    'вода': 'water', 'река': 'water', 'озеро': 'water',
-    'forest': 'forest', 'wood': 'forest', 'лес': 'forest',
+    'вода': 'water', 'река': 'water', 'озеро': 'water',  # i18n: skip
+    'forest': 'forest', 'wood': 'forest', 'лес': 'forest',  # i18n: skip
 }
 
 
@@ -88,7 +90,7 @@ def classes_from_attributes(fs, field_candidates: Iterable[str] = ATTRIBUTE_FIEL
         item = {'index': idx, 'id': feat.id if feat.id is not None else idx, 'class': cls,
                 'field': used, 'method': 'attribute'}
         if cls is None:
-            item['reason'] = 'нет распознаваемого атрибута класса'
+            item['reason'] = tr('нет распознаваемого атрибута класса')
         out.append(item)
     return out
 
@@ -136,15 +138,15 @@ def detect_objects(rgb: np.ndarray, classes: list[str] | None = None, min_pixels
     """
     img = np.asarray(rgb)
     if img.ndim != 3 or img.shape[2] != 3 or img.dtype != np.uint8 or not img.size:
-        raise ValueError('Ожидается RGB uint8 HxWx3')
+        raise ValueError(tr('Ожидается RGB uint8 HxWx3'))
     wanted = list(classes) if classes else list(CLASSES)
     bad = [c for c in wanted if c not in CLASSES]
     if bad:
-        raise ValueError(f'Неизвестные классы: {bad}; доступны {CLASSES}')
+        raise ValueError(tr('Неизвестные классы: {bad}; доступны {classes}', bad=bad, classes=CLASSES))
     if valid is not None:
         valid = np.asarray(valid, dtype=bool)
         if valid.shape != img.shape[:2]:
-            raise ValueError('Маска valid не совпадает по размеру с изображением')
+            raise ValueError(tr('Маска valid не совпадает по размеру с изображением'))
     meth = resolve_method(method)
     if meth == METHOD_PIPELINE:
         from .cv_classify import detect as _cv_detect
@@ -225,8 +227,8 @@ def evaluate_detection(pred: list[dict], truth_mask_by_class: dict[str, np.ndarr
     pixel: TP/FP/FN по пикселям, precision/recall/F1/IoU. object: эталонные объекты — связные компоненты
     маски класса; каждое предсказание сопоставляется не более чем с одним эталоном (жадно по IoU, IoU ≥ iou_match).
     """
-    report: dict = {'protocol': {'pixel': 'TP/FP/FN по пикселям', 'object': f'жадное 1:1, IoU>={iou_match}',
-                                 'mAP': 'не вычисляется: нет протокола ранжирования/усреднения'},
+    report: dict = {'protocol': {'pixel': tr('TP/FP/FN по пикселям'), 'object': tr('жадное 1:1, IoU>={v}', v=iou_match),
+                                 'mAP': tr('не вычисляется: нет протокола ранжирования/усреднения')},
                     'classes': {}}
     for cls, truth in truth_mask_by_class.items():
         truth = np.asarray(truth, dtype=bool)
@@ -320,15 +322,15 @@ def make_labeled_synthetic(seed: int = 7, size: int = 256, noise: float = 4.0, d
         for later in order[i + 1:]:
             truth[c] &= ~truth[later]
     return {'image': img, 'truth': {c: m.astype(bool) for c, m in truth.items()}, 'synthetic': True,
-            'seed': seed, 'noise': noise, 'distractors': distractors, 'note': 'синтетика: проверка протокола, не реальная валидация'}
+            'seed': seed, 'noise': noise, 'distractors': distractors, 'note': tr('синтетика: проверка протокола, не реальная валидация')}
 
 
 # ---- подписи, эталонная разметка и классы областей изменений ------------------------------------
-CLASS_TITLES_RU = {'building': 'Здания', 'road': 'Дороги', 'water': 'Вода', 'forest': 'Лес'}
+CLASS_TITLES_RU = {'building': N_('Здания'), 'road': N_('Дороги'), 'water': N_('Вода'), 'forest': N_('Лес')}
 METHOD_DESCRIPTIONS = {
-    METHOD_PIPELINE: ('Конвейер компьютерного зрения (cv-pipeline): цветовые слои, морфология, форма объектов и '
+    METHOD_PIPELINE: N_('Конвейер компьютерного зрения (cv-pipeline): цветовые слои, морфология, форма объектов и '
                       'классификатор, обученный на синтетических картах; результат требует проверки.'),
-    METHOD_CLASSIC: ('Эвристика по цвету (heuristic-color), не обученная модель: рассчитана на одну палитру '
+    METHOD_CLASSIC: N_('Эвристика по цвету (heuristic-color), не обученная модель: рассчитана на одну палитру '
                      '(серые здания, оранжевые дороги), результат требует проверки.'),
 }
 METHOD_DESCRIPTION = METHOD_DESCRIPTIONS[DEFAULT_METHOD]

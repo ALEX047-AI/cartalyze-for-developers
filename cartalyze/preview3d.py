@@ -14,6 +14,7 @@ import cv2
 import numpy as np
 
 from .export import overlay_image
+from .i18n import N_, tr
 
 MAX_GRID = 128
 BACKGROUND = (21, 24, 29)
@@ -43,16 +44,16 @@ DEFAULT_CAMERA = Camera()
 
 # Предустановки камеры (vertical_scale сохраняется от текущего вида)
 CAMERA_PRESETS: dict[str, tuple[str, Camera]] = {
-    'perspective': ('Перспектива', DEFAULT_CAMERA),
-    'top': ('Сверху', Camera(yaw=0.0, pitch=90.0, distance=2.2)),
-    'low': ('Низкий угол', Camera(yaw=-35.0, pitch=16.0, distance=1.7)),
+    'perspective': (N_('Перспектива'), DEFAULT_CAMERA),
+    'top': (N_('Сверху'), Camera(yaw=0.0, pitch=90.0, distance=2.2)),
+    'low': (N_('Низкий угол'), Camera(yaw=-35.0, pitch=16.0, distance=1.7)),
 }
 
 
 def preset_camera(name: str, current: Camera | None = None) -> Camera:
     """Камера предустановки name; масштаб высот берётся из current (если задан)."""
     if name not in CAMERA_PRESETS:
-        raise PreviewError(f'Предустановка камеры: {tuple(CAMERA_PRESETS)}')
+        raise PreviewError(tr('Предустановка камеры: {presets}', presets=tuple(CAMERA_PRESETS)))
     cam = CAMERA_PRESETS[name][1]
     return replace(cam, vertical_scale=current.vertical_scale) if current is not None else cam
 
@@ -60,17 +61,19 @@ def preset_camera(name: str, current: Camera | None = None) -> Camera:
 def dem_summary(dem: np.ndarray | None, source: str | None = None, units: str | None = None) -> dict:
     """Сведения о DEM для показа: источник, размер, мин/макс высоты, единицы; без DEM — плоский режим."""
     if dem is None:
-        return {'flat': True, 'text': 'Плоский режим: нет данных высот'}
+        return {'flat': True, 'text': tr('Плоский режим: нет данных высот')}
     d = np.asarray(dem, dtype=np.float64)
     finite = np.isfinite(d)
     if d.ndim != 2 or not finite.any():
-        return {'flat': True, 'text': 'Плоский режим: DEM не содержит пригодных высот'}
+        return {'flat': True, 'text': tr('Плоский режим: DEM не содержит пригодных высот')}
     lo, hi = float(d[finite].min()), float(d[finite].max())
-    out = {'flat': False, 'source': source or 'не указан', 'width': int(d.shape[1]), 'height': int(d.shape[0]),
-           'min': lo, 'max': hi, 'units': units or 'не указаны в источнике',
+    out = {'flat': False, 'source': source or tr('не указан'), 'width': int(d.shape[1]), 'height': int(d.shape[0]),
+           'min': lo, 'max': hi, 'units': units or tr('не указаны в источнике'),
            'nodata_fraction': float(1 - finite.mean())}
-    out['text'] = (f'DEM: {out["source"]}; {out["width"]}×{out["height"]} ячеек; высоты {lo:.6g}…{hi:.6g} '
-                   f'({out["units"]})' + (f'; без значения {out["nodata_fraction"]:.1%}' if out['nodata_fraction'] else ''))
+    out['text'] = (tr('DEM: {source}; {width}×{height} ячеек; высоты {lo:.6g}…{hi:.6g} ({units})',
+                      source=out["source"], width=out["width"], height=out["height"], lo=lo, hi=hi, units=out["units"])
+                   + (tr('; без значения {nodata_fraction:.1%}',
+                         nodata_fraction=out["nodata_fraction"]) if out['nodata_fraction'] else ''))
     return out
 
 
@@ -98,12 +101,12 @@ def prepare_heights(dem: np.ndarray, shape: tuple[int, int], nodata: float | Non
     """Привести DEM к размеру карты и нормировать в [0, 1]; NaN/NoData -> минимум."""
     d = np.asarray(dem, dtype=np.float64)
     if d.ndim != 2 or not d.size:
-        raise PreviewError('DEM должен быть одноканальным растром')
+        raise PreviewError(tr('DEM должен быть одноканальным растром'))
     if nodata is not None and not np.isnan(nodata):
         d = np.where(d == nodata, np.nan, d)            # NoData (−9999 и т.п.) не участвует в нормировке
     finite = np.isfinite(d)
     if not finite.any():
-        raise PreviewError('DEM не содержит конечных значений')
+        raise PreviewError(tr('DEM не содержит конечных значений'))
     lo, hi = float(d[finite].min()), float(d[finite].max())
     d = np.where(finite, d, lo)
     if d.shape != shape:
@@ -116,17 +119,17 @@ def render(texture: np.ndarray, size: tuple[int, int] = (800, 560), camera: Came
     """Нарисовать сцену. `heights` — нормированные [0,1] той же формы, что и texture (или None)."""
     tex = np.asarray(texture)
     if tex.dtype != np.uint8 or tex.ndim != 3 or tex.shape[2] != 3 or min(tex.shape[:2]) < 2:
-        raise PreviewError('Ожидается RGB uint8 текстура не меньше 2x2')
+        raise PreviewError(tr('Ожидается RGB uint8 текстура не меньше 2x2'))
     w, h = size
     if w < 16 or h < 16:
-        raise PreviewError('Слишком малый размер кадра')
+        raise PreviewError(tr('Слишком малый размер кадра'))
     cam = camera.clamped()
     if mask is not None:
         if mask.shape != tex.shape[:2]:
-            raise PreviewError('Маска и карта должны быть одного размера')
+            raise PreviewError(tr('Маска и карта должны быть одного размера'))
         tex = overlay_image(tex, np.asarray(mask, dtype=bool))
     if heights is not None and heights.shape != tex.shape[:2]:
-        raise PreviewError('Высоты и карта должны быть одного размера')
+        raise PreviewError(tr('Высоты и карта должны быть одного размера'))
     H, W = tex.shape[:2]
     aspect = W / H
     canvas = np.full((h, w, 3), BACKGROUND, np.uint8)

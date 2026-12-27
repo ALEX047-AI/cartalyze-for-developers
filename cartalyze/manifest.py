@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from .contracts import environment_info, new_id, now_iso
+from .i18n import tr
 
 FORMAT = 'cartalyze-experiment'
 VERSION = 1
@@ -103,7 +104,7 @@ def create_manifest(name: str, reference: str | Path, moving: str | Path, base: 
     methods = list(methods or all_methods)
     bad = [m for m in methods if m not in all_methods]
     if bad:
-        raise ManifestError(f'Неизвестные методы: {bad}')
+        raise ManifestError(tr('Неизвестные методы: {bad}', bad=bad))
     if repeats < 1 or repeats > 100:
         raise ManifestError('repeats: 1..100')
     if data_kind not in ('synthetic', 'real'):
@@ -114,7 +115,7 @@ def create_manifest(name: str, reference: str | Path, moving: str | Path, base: 
             continue
         p = Path(p).resolve()
         if not p.is_file():
-            raise ManifestError(f'Вход не найден: {p.name}')
+            raise ManifestError(tr('Вход не найден: {name}', name=p.name))
         try:
             rel = p.relative_to(base).as_posix()
         except ValueError:
@@ -146,13 +147,13 @@ def load_manifest(path: str | Path) -> dict:
     try:
         m = json.loads(p.read_text(encoding='utf-8'))
     except (OSError, ValueError) as exc:
-        raise ManifestError(f'Manifest не читается: {exc}') from exc
+        raise ManifestError(tr('Manifest не читается: {exc}', exc=exc)) from exc
     if m.get('format') != FORMAT:
-        raise ManifestError('Файл не является manifest эксперимента Cartalyze')
+        raise ManifestError(tr('Файл не является manifest эксперимента Cartalyze'))
     if not m.get('frozen_sha256'):
-        raise ManifestError('Manifest не зафиксирован')
+        raise ManifestError(tr('Manifest не зафиксирован'))
     if _content_hash(m) != m['frozen_sha256']:
-        raise ManifestError('Manifest изменён после фиксации (параметры или допуски); запуск запрещён')
+        raise ManifestError(tr('Manifest изменён после фиксации (параметры или допуски); запуск запрещён'))
     return m
 
 
@@ -165,7 +166,7 @@ def update_tolerances(path: str | Path, tolerances: dict) -> Path:
     p = Path(path)
     m = load_manifest(p)
     if _runs_dir(p).is_dir() and any(_runs_dir(p).iterdir()):
-        raise ManifestError('Допуски нельзя менять после запуска эксперимента')
+        raise ManifestError(tr('Допуски нельзя менять после запуска эксперимента'))
     m['tolerances'] = {**m['tolerances'], **tolerances}
     return save_manifest(m, p)
 
@@ -174,7 +175,7 @@ def _read_mask(path: Path) -> np.ndarray:
     import cv2
     arr = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
     if arr is None:
-        raise ManifestError(f'Маска не читается: {path.name}')
+        raise ManifestError(tr('Маска не читается: {name}', name=path.name))
     return arr > 127
 
 
@@ -197,9 +198,9 @@ def run_manifest(path: str | Path, cancel=None, progress=None) -> dict:
         f = Path(rec['path'])
         f = f if f.is_absolute() else base / f
         if not f.is_file():
-            raise ManifestError(f'Вход {key} отсутствует: {f.name}')
+            raise ManifestError(tr('Вход {key} отсутствует: {name}', key=key, name=f.name))
         if _sha256(f) != rec['sha256']:
-            raise ManifestError(f'Хеш входа {key} не совпадает с manifest')
+            raise ManifestError(tr('Хеш входа {key} не совпадает с manifest', key=key))
         files[key] = f
     from .io_raster import load_raster, to_rgb_u8
     ref_data, mov_data = load_raster(files['reference']), load_raster(files['moving'])
@@ -247,8 +248,8 @@ def run_manifest(path: str | Path, cancel=None, progress=None) -> dict:
     result = {'manifest_id': m['id'], 'manifest_sha256': m['frozen_sha256'], 'run_id': run_id,
               'finished': now_iso(), 'environment': hardware_info(), 'data_kind': m['data_kind'],
               'has_truth': truth is not None, 'rows': rows,
-              'note': ('Точность не выводится: эталон отсутствует' if truth is None else
-                       'Метрики по эталонной маске внутри области перекрытия (и области domain, если задана)')}
+              'note': (tr('Точность не выводится: эталон отсутствует') if truth is None else
+                       tr('Метрики по эталонной маске внутри области перекрытия (и области domain, если задана)'))}
     (out / 'results.json').write_text(json.dumps(result, ensure_ascii=False, indent=2, default=float),
                                       encoding='utf-8')
     _write_csv(out / 'results.csv', rows)
@@ -274,12 +275,17 @@ def _fmt(v) -> str:
 
 
 def report_markdown(m: dict, result: dict) -> str:
-    lines = [f'# Эксперимент «{m["name"]}»', '',
-             f'- manifest: `{m["id"]}`, SHA-256 `{m["frozen_sha256"]}` (зафиксирован {m.get("frozen_at")})',
-             f'- запуск: `{result["run_id"]}`, данные: **{"синтетика" if m["data_kind"] == "synthetic" else "реальные"}**',
-             f'- seed {m["seed"]}, повторов {m["repeats"]}, методы: {", ".join(m["methods"])}',
-             f'- допуски (до запуска): `{json.dumps(m["tolerances"], ensure_ascii=False)}`',
-             f'- среда: Python {result["environment"].get("python")}, {result["environment"].get("platform")}',
+    lines = [tr('# Эксперимент «{name}»', name=m["name"]), '',
+             tr('- manifest: `{id}`, SHA-256 `{frozen_sha256}` (зафиксирован {when})',
+                id=m["id"], frozen_sha256=m["frozen_sha256"], when=m.get("frozen_at")),
+             tr('- запуск: `{run_id}`, данные: **{kind}**',
+                run_id=result["run_id"], kind=tr('синтетика') if m["data_kind"] == "synthetic" else tr('реальные')),
+             tr('- seed {seed}, повторов {repeats}, методы: {methods}',
+                seed=m["seed"], repeats=m["repeats"], methods=", ".join(m["methods"])),
+             tr('- допуски (до запуска): `{tolerances}`',
+                tolerances=json.dumps(m["tolerances"], ensure_ascii=False)),
+             tr('- среда: Python {python}, {platform}',
+                python=result["environment"].get("python"), platform=result["environment"].get("platform")),
              f'- {result["note"]}', '']
     cols = ['method', 'repeat', 'changed_pixels', 'coverage', 'fit_rmse_px', 'holdout_rmse_px', 'wall_seconds']
     if result['has_truth']:
@@ -288,7 +294,8 @@ def report_markdown(m: dict, result: dict) -> str:
     lines.append('|' + '---|' * len(cols))
     for r in result['rows']:
         lines.append('| ' + ' | '.join(_fmt(r.get(c)) for c in cols) + ' |')
-    lines += ['', 'Пиковый RSS — пик процесса, а не отдельного метода. Различия пикселей не равны изменениям территории.']
+    lines += ['', tr('Пиковый RSS — пик процесса, а не отдельного метода. Различия пикселей не равны изменениям '
+                     'территории.')]
     return '\n'.join(lines) + '\n'
 
 
@@ -300,7 +307,7 @@ def compare_results(previous: dict, current: dict, tolerances: dict) -> dict:
         key = (r['method'], r['repeat'])
         p = prev.get(key)
         if p is None:
-            checks.append({'method': key[0], 'repeat': key[1], 'ok': False, 'reason': 'нет в предыдущем запуске'})
+            checks.append({'method': key[0], 'repeat': key[1], 'ok': False, 'reason': tr('нет в предыдущем запуске')})
             ok = False
             continue
         c = {'method': key[0], 'repeat': key[1], 'same_mask_hash': p['changes_sha256'] == r['changes_sha256']}
@@ -326,13 +333,13 @@ def replay(path: str | Path, previous_run: str | Path | None = None) -> dict:
     runs = sorted(d for d in _runs_dir(p).iterdir() if (d / 'results.json').is_file()) if _runs_dir(p).is_dir() else []
     if previous_run is None:
         if not runs:
-            raise ManifestError('Нет сохранённого запуска для сравнения')
+            raise ManifestError(tr('Нет сохранённого запуска для сравнения'))
         prev_dir = runs[0]
     else:
         prev_dir = Path(previous_run)
     previous = json.loads((prev_dir / 'results.json').read_text(encoding='utf-8'))
     if previous.get('manifest_sha256') != m['frozen_sha256']:
-        raise ManifestError('Сохранённый запуск относится к другому manifest')
+        raise ManifestError(tr('Сохранённый запуск относится к другому manifest'))
     current = run_manifest(p)
     cmp = compare_results(previous, current, m['tolerances'])
     out = {'manifest_id': m['id'], 'previous_run': previous['run_id'], 'replay_run': current['run_id'],

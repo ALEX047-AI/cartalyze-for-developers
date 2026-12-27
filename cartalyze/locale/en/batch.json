@@ -1,0 +1,10 @@
+{
+ "max_parallel должен быть >= 1": "max_parallel must be >= 1",
+ "Бюджет памяти должен быть положительным": "The memory budget must be positive",
+ "Пакет": "Batch",
+ "Тип элемента: map | pair | experiment": "Item type: map | pair | experiment",
+ "Элемент не найден: {item_id}": "Item not found: {item_id}",
+ "Чтение": "Reading",
+ "Не удалось закодировать маску": "Could not encode the mask",
+ "Пакет пар": "Pair batch"
+}

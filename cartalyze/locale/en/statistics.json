@@ -1,0 +1,22 @@
+{
+ "ROI-полигон: GeoJSON Polygon в пикселях": "ROI polygon: GeoJSON Polygon in pixels",
+ "Маска должна быть двумерной": "The mask must be two-dimensional",
+ "valid не совпадает по размеру с маской": "valid does not match the mask size",
+ "nodata_mask не совпадает по размеру с маской": "nodata_mask does not match the mask size",
+ "Пустая ROI: нет валидных пикселей (ROI вне растра, NoData или неперекрытие)": "Empty ROI: no valid pixels (ROI outside the raster, NoData, or no overlap)",
+ "Нет проекционной CRS: площади в пикселях, плотность на 10⁶ px (условные единицы)": "No projected CRS: areas are in pixels, density is per 10⁶ px (arbitrary units)",
+ "1 <= k <= числа точек": "1 <= k <= number of points",
+ "м²": "m²",
+ "га": "ha",
+ "км²": "km²",
+ "м": "m",
+ "км": "km",
+ "пикс.": "px",
+ "Для расстояния нужны минимум две точки": "A distance needs at least two points",
+ "геодезическое (WGS84)": "geodesic (WGS84)",
+ "пиксели (нет привязки)": "pixels (not georeferenced)",
+ "Для площади нужны минимум три точки": "An area needs at least three points",
+ "Точки азимута совпадают": "The azimuth points coincide",
+ "геодезический (WGS84), от истинного севера": "geodesic (WGS84), from true north",
+ "пиксели: 0° — вверх изображения (условно)": "pixels: 0° is toward the top of the image (by convention)"
+}

@@ -1,0 +1,19 @@
+{
+ "Конвейер CV: цветовые слои Lab, морфология, форма объектов и классификатор (случайный лес)": "CV pipeline: Lab color layers, morphology, object shape, and a classifier (random forest)",
+ "Эвристика по цвету: фиксированные пороги HSV (одна палитра)": "Color heuristic: fixed HSV thresholds (a single palette)",
+ "Неизвестный метод распознавания: {method}; доступны classic, pipeline": "Unknown recognition method: {method}; available: classic, pipeline",
+ "нет распознаваемого атрибута класса": "no recognizable class attribute",
+ "Ожидается RGB uint8 HxWx3": "Expected RGB uint8 HxWx3",
+ "Неизвестные классы: {bad}; доступны {classes}": "Unknown classes: {bad}; available: {classes}",
+ "Маска valid не совпадает по размеру с изображением": "The valid mask size does not match the image",
+ "TP/FP/FN по пикселям": "TP/FP/FN by pixels",
+ "жадное 1:1, IoU>={v}": "greedy 1:1, IoU>={v}",
+ "не вычисляется: нет протокола ранжирования/усреднения": "not computed: no ranking/averaging protocol",
+ "синтетика: проверка протокола, не реальная валидация": "synthetic data: a protocol check, not a real validation",
+ "Вода": "Water",
+ "Дороги": "Roads",
+ "Здания": "Buildings",
+ "Лес": "Forest",
+ "Конвейер компьютерного зрения (cv-pipeline): цветовые слои, морфология, форма объектов и классификатор, обученный на синтетических картах; результат требует проверки.": "Computer vision pipeline (cv-pipeline): color layers, morphology, object shape, and a classifier trained on synthetic maps; the result needs to be checked.",
+ "Эвристика по цвету (heuristic-color), не обученная модель: рассчитана на одну палитру (серые здания, оранжевые дороги), результат требует проверки.": "Color heuristic (heuristic-color), not a trained model: designed for a single palette (gray buildings, orange roads); the result needs to be checked."
+}

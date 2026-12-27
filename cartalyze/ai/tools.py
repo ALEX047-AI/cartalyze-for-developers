@@ -22,6 +22,7 @@ from ..analysis import METHODS
 from ..assistant.schema import ValidationError, validate
 from ..contracts import AnalysisJob, JobRunner, JobState
 from ..geo import GeoError
+from ..i18n import N_, tr
 from ..io_raster import RasterData, to_rgb_u8
 from ..project import Project, ProjectError
 from ..tasks import Cancelled, CancelToken
@@ -49,7 +50,7 @@ class ToolContext:
         if self.root is not None:
             return Path(self.root).resolve()
         if self.project.path is None:
-            raise ToolError('Проект не сохранён: каталог проекта не определён')
+            raise ToolError(tr('Проект не сохранён: каталог проекта не определён'))
         return self.project.path.parent.resolve()
 
 
@@ -61,12 +62,14 @@ class Tool:
     func: Callable[[ToolContext, dict, CancelToken], dict]
     access: str = 'read'
     result_type: str = 'object'
-    errors: str = 'ToolError -> {"ok": false, "error": текст}; исключения не выходят за реестр'
+    errors: str = 'ToolError -> {"ok": false, "error": текст}; исключения не выходят за реестр'  # i18n: skip
 
     def spec(self) -> dict:
         return {'type': 'function', 'function': {
-            'name': self.name, 'description': f'{self.description} [доступ: {self.access}; результат: '
-                                              f'{self.result_type}]', 'parameters': self.parameters}}
+            'name': self.name, 'description': tr('{desc} [доступ: {access}; результат: {result}]',
+                                                 desc=tr(self.description), access=self.access,
+                                                 result=self.result_type),
+            'parameters': self.parameters}}
 
 
 def _obj(props: dict | None = None, required: list[str] | None = None) -> dict:
@@ -82,25 +85,25 @@ def safe_path(ctx: ToolContext, name: str) -> Path:
     parts = raw.replace('\\', '/').split('/')
     if (not raw or p.is_absolute() or p.drive or raw.startswith(('/', '\\')) or '..' in p.parts or '..' in parts
             or ':' in raw):
-        raise ToolError('Путь вне каталога проекта запрещён')
+        raise ToolError(tr('Путь вне каталога проекта запрещён'))
     root = ctx.project_root()
     target = (root / p).resolve()
     if target != root and root not in target.parents:
-        raise ToolError('Путь вне каталога проекта запрещён')
+        raise ToolError(tr('Путь вне каталога проекта запрещён'))
     return target
 
 
 def _raster(ctx: ToolContext, layer_id: str) -> RasterData:
     data = ctx.project.get_data(layer_id)
     if not isinstance(data, RasterData):
-        raise ToolError('Слой не является растром')
+        raise ToolError(tr('Слой не является растром'))
     return data
 
 
 def _ref_mov(ctx):
     ref, mov = ctx.project.layer_by_role('reference'), ctx.project.layer_by_role('moving')
     if ref is None or mov is None:
-        raise ToolError('Назначьте слои с ролями reference и moving')
+        raise ToolError(tr('Назначьте слои с ролями reference и moving'))
     return ref, mov
 
 
@@ -143,7 +146,7 @@ def _t_inspect_crs(ctx, a, _c):
     if isinstance(data, RasterData):
         if data.geo is None:
             return {'georeferenced': False, 'crs': None,
-                    'note': 'Растр без привязки: работа в пиксельном режиме, CRS не назначается автоматически'}
+                    'note': tr('Растр без привязки: работа в пиксельном режиме, CRS не назначается автоматически')}
         return {'georeferenced': True, 'crs': data.geo.crs, 'bounds': list(data.geo.bounds(data.width, data.height)),
                 'pixel_size': list(data.geo.pixel_size)}
     return {'georeferenced': bool(data.crs), 'crs': data.crs, 'bounds': list(data.bounds() or [])}
@@ -155,7 +158,7 @@ def _t_registration_quality(ctx, _a, _c):
     src, dst = reg.get('source', []), reg.get('target', [])
     out: dict = {'fit_points': len(src), 'holdout_points': len(reg.get('validation_source', [])), 'warnings': []}
     if len(src) < 3:
-        out['warnings'].append('Для affine нужно не менее 3 пар точек')
+        out['warnings'].append(tr('Для affine нужно не менее 3 пар точек'))
         return out
     try:
         r = estimate_affine(src, dst)
@@ -167,9 +170,9 @@ def _t_registration_quality(ctx, _a, _c):
         pred = transform_points(vs, r.matrix)
         out['holdout_rmse_px'] = float(np.sqrt(np.mean(np.sum((pred - np.asarray(vt, float)) ** 2, axis=1))))
     else:
-        out['warnings'].append('Нет независимых контрольных точек: RMSE подгонки не оценивает точность')
+        out['warnings'].append(tr('Нет независимых контрольных точек: RMSE подгонки не оценивает точность'))
     if len(src) == 3:
-        out['warnings'].append('Ровно 3 точки: RMSE подгонки всегда ≈0 и ничего не говорит о качестве')
+        out['warnings'].append(tr('Ровно 3 точки: RMSE подгонки всегда ≈0 и ничего не говорит о качестве'))
     return out
 
 
@@ -185,7 +188,7 @@ def _t_run_registration(ctx, a, cancel):
         raise ToolError(str(exc)) from exc
     return {'method': auto.method, 'matches': auto.matches, 'inliers': int(auto.inliers.sum()),
             'inlier_rmse_px': auto.inlier_rmse_px, 'matrix': auto.matrix.tolist(),
-            'note': 'RMSE по inlier-точкам — подгонка, не независимая оценка'}
+            'note': tr('RMSE по inlier-точкам — подгонка, не независимая оценка')}
 
 
 def _t_run_comparison(ctx, a, cancel):
@@ -200,7 +203,7 @@ def _t_run_comparison(ctx, a, cancel):
     kw: dict = {}
     if params.registration == 'manual':
         if len(reg['source']) < 3:
-            raise ToolError('Для ручной регистрации нужно не менее 3 пар точек')
+            raise ToolError(tr('Для ручной регистрации нужно не менее 3 пар точек'))
         kw = dict(source_points=reg['source'], target_points=reg['target'])
     if reg.get('validation_source'):
         kw['validation'] = (reg['validation_source'], reg['validation_target'])
@@ -224,7 +227,7 @@ def _t_detect_objects(ctx, a, cancel):
     lid = a.get('layer_id')
     layer = ctx.project.layer(lid) if lid else ctx.project.layer_by_role('reference')
     if layer is None:
-        raise ToolError('Укажите layer_id или назначьте слой reference')
+        raise ToolError(tr('Укажите layer_id или назначьте слой reference'))
     cancel.check()
     from ..semantics import METHOD_DESCRIPTIONS, resolve_method
     method = resolve_method(a.get('method'))
@@ -235,19 +238,19 @@ def _t_detect_objects(ctx, a, cancel):
         counts[str(o.get('class'))] = counts.get(str(o.get('class')), 0) + 1
     return {'layer_id': layer.id, 'count': len(objs), 'by_class': counts,
             'objects': [{k: v for k, v in o.items() if k not in ('mask', 'contour', 'geometry')} for o in objs[:30]],
-            'method': method, 'method_note': METHOD_DESCRIPTIONS[method] + ' Проверьте результат вручную.'}
+            'method': method, 'method_note': tr(METHOD_DESCRIPTIONS[method]) + tr(' Проверьте результат вручную.')}
 
 
 def _t_roi_statistics(ctx, a, cancel):
     from ..statistics import roi_statistics
     res = ctx.project.last_result
     if res is None:
-        raise ToolError('Анализ ещё не выполнен')
+        raise ToolError(tr('Анализ ещё не выполнен'))
     roi = None
     if 'roi_id' in a:
         ann = next((x for x in ctx.project.annotations if x.get('id') == a['roi_id'] and x.get('kind') == 'roi'), None)
         if ann is None:
-            raise ToolError(f'ROI не найдена: {a["roi_id"]}')
+            raise ToolError(tr('ROI не найдена: {id}', id=a['roi_id']))
         roi = ann['rect']
     cancel.check()
     try:
@@ -262,7 +265,7 @@ def _t_track_objects(ctx, a, cancel):
     epochs = _t_list_epochs(ctx, {}, cancel)['epochs']
     epochs = [e for e in epochs if e['kind'] == 'raster']
     if len(epochs) < 2:
-        raise ToolError('Для трекинга нужны не менее двух растровых эпох с датами')
+        raise ToolError(tr('Для трекинга нужны не менее двух растровых эпох с датами'))
     seq = []
     for e in epochs:
         cancel.check()
@@ -288,8 +291,8 @@ def _t_run_experiment(ctx, a, cancel):
         r = run_experiment(a['key'], repeats=a.get('repeats', 1), cancel=cancel)
     except ValueError as exc:
         raise ToolError(str(exc)) from exc
-    return {'experiment': r.spec.title, 'columns': r.columns, 'rows': r.rows[:20], 'summary': r.summary,
-            'note': 'Синтетические данные с известным эталоном'}
+    return {'experiment': tr(r.spec.title), 'columns': [tr(c) for c in r.columns], 'rows': r.rows[:20], 'summary': r.summary,
+            'note': tr('Синтетические данные с известным эталоном')}
 
 
 # --------------------------------------------------------------------------- modify
@@ -305,11 +308,11 @@ def _t_export_report(ctx, a, _c):
     from ..export import export_result
     res = ctx.project.last_result
     if res is None:
-        raise ToolError('Анализ ещё не выполнен')
+        raise ToolError(tr('Анализ ещё не выполнен'))
     ref, _ = _ref_mov(ctx)
     out = safe_path(ctx, a['filename'])
     if out.exists() and not a.get('overwrite', False):
-        raise ToolError('Файл уже существует; перезапись не подтверждена (overwrite=false)')
+        raise ToolError(tr('Файл уже существует; перезапись не подтверждена (overwrite=false)'))
     info = export_result(res, to_rgb_u8(_raster(ctx, ref.id)), 'html', out)
     return {'file': out.relative_to(ctx.project_root()).as_posix(), 'bytes': info.get('bytes')}
 
@@ -320,39 +323,39 @@ REPORT_NAME = {'type': 'string', 'pattern': r'[\w\-. /\\]{1,120}\.html', 'maxLen
 def build_tools() -> dict[str, Tool]:
     from ..research import EXPERIMENTS
     tools = [
-        Tool('project_info', 'Сведения о проекте, версия и доступность движков.', _obj(), _t_project_info),
-        Tool('list_layers', 'Список слоёв проекта (id, имя, тип, роль, дата).', _obj(), _t_list_layers),
-        Tool('list_epochs', 'Эпохи: слои с датами по порядку, выбранная пара A/B.', _obj(), _t_list_epochs),
-        Tool('inspect_crs', 'CRS и границы слоя; без привязки — пиксельный режим.',
+        Tool('project_info', N_('Сведения о проекте, версия и доступность движков.'), _obj(), _t_project_info),
+        Tool('list_layers', N_('Список слоёв проекта (id, имя, тип, роль, дата).'), _obj(), _t_list_layers),
+        Tool('list_epochs', N_('Эпохи: слои с датами по порядку, выбранная пара A/B.'), _obj(), _t_list_epochs),
+        Tool('inspect_crs', N_('CRS и границы слоя; без привязки — пиксельный режим.'),
              _obj({'layer_id': LAYER_ID}, ['layer_id']), _t_inspect_crs),
-        Tool('registration_quality', 'Качество регистрации по опорным точкам: RMSE подгонки и holdout.',
+        Tool('registration_quality', N_('Качество регистрации по опорным точкам: RMSE подгонки и holdout.'),
              _obj(), _t_registration_quality),
-        Tool('run_registration', 'Автоматическая регистрация ORB/SIFT (оценка преобразования).',
+        Tool('run_registration', N_('Автоматическая регистрация ORB/SIFT (оценка преобразования).'),
              _obj({'mode': {'type': 'string', 'enum': ['orb', 'sift']}}, ['mode']), _t_run_registration, 'compute'),
-        Tool('run_comparison', 'Регистрация и сравнение слоёв reference/moving; запуск сохраняется в истории.',
+        Tool('run_comparison', N_('Регистрация и сравнение слоёв reference/moving; запуск сохраняется в истории.'),
              _obj({'registration': {'type': 'string', 'enum': ['manual', 'orb', 'sift']},
                    'method': {'type': 'string', 'enum': list(METHODS)},
                    'threshold': {'type': 'number', 'minimum': 0, 'maximum': 255},
                    'photometric': {'type': 'string', 'enum': ['none', 'robust', 'histogram']}}),
              _t_run_comparison, 'compute'),
-        Tool('detect_objects', 'Распознавание объектов (здания, дороги, вода, лес) на растре.',
+        Tool('detect_objects', N_('Распознавание объектов (здания, дороги, вода, лес) на растре.'),
              _obj({'layer_id': LAYER_ID,
                    'classes': {'type': 'array'},
                    'min_pixels': {'type': 'integer', 'minimum': 1, 'maximum': 1_000_000},
                    'method': {'type': 'string', 'enum': ['pipeline', 'classic']}}),
              _t_detect_objects, 'compute', 'array'),
-        Tool('roi_statistics', 'Статистика маски изменений последнего анализа в ROI или по всей области.',
+        Tool('roi_statistics', N_('Статистика маски изменений последнего анализа в ROI или по всей области.'),
              _obj({'roi_id': {'type': 'integer', 'minimum': 1, 'maximum': 1_000_000}}), _t_roi_statistics, 'compute'),
-        Tool('track_objects', 'Сопоставление объектов между эпохами: появление, исчезновение, split/merge.',
+        Tool('track_objects', N_('Сопоставление объектов между эпохами: появление, исчезновение, split/merge.'),
              _obj({'iou_threshold': {'type': 'number', 'minimum': 0.01, 'maximum': 1.0}}), _t_track_objects, 'compute'),
-        Tool('run_experiment', 'Запуск встроенного исследовательского эксперимента (синтетика с эталоном).',
+        Tool('run_experiment', N_('Запуск встроенного исследовательского эксперимента (синтетика с эталоном).'),
              _obj({'key': {'type': 'string', 'enum': sorted(EXPERIMENTS)},
                    'repeats': {'type': 'integer', 'minimum': 1, 'maximum': 5}}, ['key']), _t_run_experiment, 'compute'),
-        Tool('create_annotation', 'Создать аннотацию: roi (x, y, w, h) или note (x, y, 0, 0) в пикселях эталона.',
+        Tool('create_annotation', N_('Создать аннотацию: roi (x, y, w, h) или note (x, y, 0, 0) в пикселях эталона.'),
              _obj({'kind': {'type': 'string', 'enum': ['roi', 'note']},
                    'rect': {'type': 'array'}, 'text': {'type': 'string', 'maxLength': 200}}, ['kind', 'rect']),
              _t_create_annotation, 'modify'),
-        Tool('export_report', 'Сохранить HTML-отчёт последнего анализа в каталог проекта.',
+        Tool('export_report', N_('Сохранить HTML-отчёт последнего анализа в каталог проекта.'),
              _obj({'filename': REPORT_NAME, 'overwrite': {'type': 'boolean'}}, ['filename']),
              _t_export_report, 'modify', 'file'),
     ]
@@ -379,7 +382,7 @@ class ToolRegistry:
         tool = self.tools.get(name)
         if tool is None:
             return {'ok': False, 'rejected': True,
-                    'error': f'Неизвестный инструмент: {str(name)[:60]!r}. Операция не поддерживается.'}
+                    'error': tr('Неизвестный инструмент: {name!r}. Операция не поддерживается.', name=str(name)[:60])}
         try:
             args = json.loads(arguments) if isinstance(arguments, str) else arguments
             if args is None:
@@ -388,23 +391,23 @@ class ToolRegistry:
             if name == 'create_annotation':
                 r = args['rect']
                 if len(r) != 4 or not all(isinstance(v, int | float) and not isinstance(v, bool) for v in r):
-                    raise ValidationError('args.rect: ожидается [x, y, w, h]')
+                    raise ValidationError(tr('args.rect: ожидается [x, y, w, h]'))
             if name == 'detect_objects' and 'classes' in args:
                 if not all(isinstance(c, str) and len(c) <= 40 for c in args['classes']) or len(args['classes']) > 20:
-                    raise ValidationError('args.classes: список строк')
+                    raise ValidationError(tr('args.classes: список строк'))
         except (ValueError, ValidationError) as exc:
-            return {'ok': False, 'rejected': True, 'error': f'Недопустимые аргументы: {exc}'}
+            return {'ok': False, 'rejected': True, 'error': tr('Недопустимые аргументы: {exc}', exc=exc)}
         if tool.access == 'modify':
             if request_id and request_id in ctx.executed:
                 return {**ctx.executed[request_id], 'replayed': True,
-                        'note': 'Изменяющая команда с этим request_id уже выполнена; повтор не производится'}
+                        'note': tr('Изменяющая команда с этим request_id уже выполнена; повтор не производится')}
             if name == 'export_report':
                 try:
                     safe_path(ctx, args['filename'])
                 except ToolError as exc:
                     return {'ok': False, 'rejected': True, 'error': str(exc)}
             if not ctx.confirm(f'{tool.name}: {json.dumps(args, ensure_ascii=False)}'):
-                return {'ok': False, 'error': 'Действие не подтверждено пользователем'}
+                return {'ok': False, 'error': tr('Действие не подтверждено пользователем')}
         out = self._execute(ctx, tool, args)
         if tool.access == 'modify' and request_id and out.get('ok'):
             ctx.executed[request_id] = out
@@ -417,16 +420,16 @@ class ToolRegistry:
 
         def body(j, token, progress):
             if outer is not None and outer.cancelled:
-                raise Cancelled('Операция отменена')
+                raise Cancelled(tr('Операция отменена'))
             return tool.func(ctx, args, _Linked(token, outer))
 
         ctx.runner.submit(job, body, wait=True)
         if job.state == JobState.CANCELLED:
-            return {'ok': False, 'error': 'Операция отменена', 'job_id': job.id}
+            return {'ok': False, 'error': tr('Операция отменена'), 'job_id': job.id}
         if job.state == JobState.FAILED:
             msg = job.error.split(': ', 1)[-1] if job.error.split(':', 1)[0] in (
                 'ToolError', 'ProjectError', 'GeoError', 'ValueError', 'ExportError', 'ModuleNotFoundError') \
-                else 'Внутренняя ошибка инструмента'
+                else tr('Внутренняя ошибка инструмента')
             return {'ok': False, 'error': msg, 'job_id': job.id}
         data = ctx.runner.results[job.result_id]
         try:
@@ -453,7 +456,7 @@ class _Linked(CancelToken):
 
     def check(self) -> None:
         if self.cancelled:
-            raise Cancelled('Операция отменена')
+            raise Cancelled(tr('Операция отменена'))
 
 
 __all__ = ['ACCESS_LEVELS', 'REQUIRED_TOOLS', 'Tool', 'ToolContext', 'ToolError', 'ToolRegistry', 'safe_path',

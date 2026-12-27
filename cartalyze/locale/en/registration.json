@@ -1,0 +1,7 @@
+{
+ "Требуются не менее трёх соответствующих пар точек Nx2": "At least three corresponding Nx2 point pairs are required",
+ "Координаты должны быть конечными числами": "Coordinates must be finite numbers",
+ "Опорные точки вырождены или коллинеарны": "Control points are degenerate or collinear",
+ "Преобразование вырождено": "The transformation is degenerate",
+ "Ожидаются точки Nx2 и affine-матрица 2x3": "Nx2 points and a 2x3 affine matrix are expected"
+}

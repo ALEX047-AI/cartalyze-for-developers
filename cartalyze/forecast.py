@@ -15,6 +15,8 @@ import datetime as _dt
 
 import numpy as np
 
+from .i18n import tr
+
 
 class ForecastRefusal(ValueError):
     """Прогноз не построен; ``reason`` объясняет почему."""
@@ -33,7 +35,7 @@ def _to_years(d) -> float:
         from .project import parse_date
         dd = parse_date(str(d))
         if dd is None:
-            raise ForecastRefusal(f'Нераспознанная дата: {d!r}')
+            raise ForecastRefusal(tr('Нераспознанная дата: {d!r}', d=d))
     start = _dt.date(dd.year, 1, 1)
     days = (_dt.date(dd.year + 1, 1, 1) - start).days
     return dd.year + (dd - start).days / days
@@ -50,27 +52,27 @@ def _fit(kind: str, x: np.ndarray, y: np.ndarray):
 def forecast_series(dates, values, horizon: int = 1, min_points: int = 4, holdout: int | None = None) -> dict:
     """Прогноз на ``horizon`` шагов вперёд (шаг — медианный интервал между эпохами)."""
     if horizon < 1:
-        raise ForecastRefusal('Горизонт прогноза должен быть ≥ 1')
+        raise ForecastRefusal(tr('Горизонт прогноза должен быть ≥ 1'))
     if len(dates) != len(values):
-        raise ForecastRefusal('Число дат и значений не совпадает')
+        raise ForecastRefusal(tr('Число дат и значений не совпадает'))
     x = np.array([_to_years(d) for d in dates], float)
     y = np.asarray(values, float)
     if not (np.isfinite(x).all() and np.isfinite(y).all()):
-        raise ForecastRefusal('Ряд содержит нечисловые значения')
+        raise ForecastRefusal(tr('Ряд содержит нечисловые значения'))
     n = len(x)
     if n < min_points:
-        raise ForecastRefusal(f'Недостаточно эпох: {n} < {min_points}. Прогноз не строится, '
-                              'нужен ряд большей длины для проверки на будущем holdout')
+        raise ForecastRefusal(tr('Недостаточно эпох: {n} < {min_points}. Прогноз не строится, нужен ряд большей длины для '
+                              'проверки на будущем holdout', n=n, min_points=min_points))
     order = np.argsort(x, kind='stable')
     x, y = x[order], y[order]
     if len(np.unique(x)) != n:
-        raise ForecastRefusal('Повторяющиеся даты: уточните даты эпох')
+        raise ForecastRefusal(tr('Повторяющиеся даты: уточните даты эпох'))
     h = holdout if holdout is not None else max(1, n // 4)
     if h < 1 or n - h < 3:
-        raise ForecastRefusal(f'Для обучения нужно ≥3 точек до holdout (n={n}, holdout={h})')
+        raise ForecastRefusal(tr('Для обучения нужно ≥3 точек до holdout (n={n}, holdout={h})', n=n, h=h))
     xtr, ytr, xte, yte = x[:-h], y[:-h], x[-h:], y[-h:]
     if not xtr.max() < xte.min():  # хронологическое разделение без утечки
-        raise ForecastRefusal("Нарушен хронологический порядок разбиения")
+        raise ForecastRefusal(tr("Нарушен хронологический порядок разбиения"))
     models = {}
     for kind in ('naive', 'linear'):
         f = _fit(kind, xtr, ytr)
@@ -89,8 +91,8 @@ def forecast_series(dates, values, horizon: int = 1, min_points: int = 4, holdou
             'forecast': [{'t': float(t), 'value': float(v), 'low': float(v - half), 'high': float(v + half)}
                          for t, v in zip(future_x, pred)],
             'step_years': step,
-            'warnings': ['Экспериментальный режим: интервал — грубая оценка по ошибкам holdout',
-                         'Корреляция во времени не доказывает причинность']}
+            'warnings': [tr('Экспериментальный режим: интервал — грубая оценка по ошибкам holdout'),
+                         tr('Корреляция во времени не доказывает причинность')]}
 
 
 MAX_STORED_FORECASTS = 50
@@ -107,22 +109,22 @@ def save_forecast(project, forecast_result: dict, label: str = '', metric: str =
     import uuid
     if not isinstance(forecast_result, dict) or not isinstance(forecast_result.get('forecast'), list) \
             or not forecast_result['forecast']:
-        raise ValueError('Ожидается результат forecast_series с непустым списком forecast')
+        raise ValueError(tr('Ожидается результат forecast_series с непустым списком forecast'))
     points = []
     for pt in forecast_result['forecast']:
         try:
             t, v, lo, hi = (float(pt[k]) for k in ('t', 'value', 'low', 'high'))
         except (KeyError, TypeError, ValueError) as exc:
-            raise ValueError('Точка прогноза должна содержать t, value, low, high') from exc
+            raise ValueError(tr('Точка прогноза должна содержать t, value, low, high')) from exc
         if not all(np.isfinite([t, v, lo, hi])) or not lo <= v <= hi:
-            raise ValueError('Интервал прогноза некорректен: нужно low ≤ value ≤ high')
+            raise ValueError(tr('Интервал прогноза некорректен: нужно low ≤ value ≤ high'))
         points.append({'t': t, 'value': v, 'low': lo, 'high': hi})
     rec = {'id': 'fc-' + uuid.uuid4().hex[:10], 'saved': time.strftime('%Y-%m-%dT%H:%M:%S'),
            'label': str(label)[:200], 'metric': str(metric)[:120],
            'mode': forecast_result.get('mode', 'experimental'), 'model': forecast_result.get('model'),
            'forecast': points,
-           'interval': {'method': '±1.96·σ ошибок holdout', 'calibrated': False,
-                        'note': 'грубая оценка неопределённости при малых выборках'},
+           'interval': {'method': tr('±1.96·σ ошибок holdout'), 'calibrated': False,
+                        'note': tr('грубая оценка неопределённости при малых выборках')},
            'models': copy.deepcopy(forecast_result.get('models', {})),
            'split': copy.deepcopy(forecast_result.get('split', {})),
            'step_years': forecast_result.get('step_years'),

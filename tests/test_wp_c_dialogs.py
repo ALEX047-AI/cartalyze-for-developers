@@ -119,7 +119,11 @@ class SettingsDialogTests(unittest.TestCase):
         joined = ' '.join(texts)
         self.assertNotIn('RC.4', joined)
         self.assertNotIn('BLOCKED', joined)
-        self.assertIn('только русский', joined)
+        self.assertIn('Язык меняется сразу', joined)
+        self.assertEqual([dlg._language.itemData(i) for i in range(dlg._language.count())], ['ru', 'en'])
+        dlg._language.setCurrentIndex(dlg._language.findData('en'))
+        self.assertTrue(dlg.save())
+        self.assertEqual(cz.get('language'), 'en')
 
     def test_invalid_crs_blocks_save(self):
         from cartalyze.gui.dialogs import SettingsDialog

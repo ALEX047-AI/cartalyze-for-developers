@@ -20,6 +20,7 @@ from dataclasses import fields
 from pathlib import Path
 
 from .analysis import AnalysisParams
+from .i18n import N_, tr
 from .project import PROJECT_SUFFIX, Layer, Project, ProjectError, _publish, _sha256
 
 AUTOSAVE_SUFFIX = '.autosave'
@@ -110,16 +111,16 @@ class UndoStack:
         return value
 
     def add_layer(self, project: Project, path, name: str | None = None, role: str = 'other') -> Layer:
-        return self.apply(project, 'Добавление слоя', project.add_layer, path, name, role)
+        return self.apply(project, N_('Добавление слоя'), project.add_layer, path, name, role)
 
     def remove_layer(self, project: Project, layer_id: str) -> None:
-        return self.apply(project, 'Удаление слоя', project.remove_layer, layer_id)
+        return self.apply(project, N_('Удаление слоя'), project.remove_layer, layer_id)
 
     def set_params(self, project: Project, params: AnalysisParams) -> None:
-        return self.apply(project, 'Параметры анализа', project.set_params, params)
+        return self.apply(project, N_('Параметры анализа'), project.set_params, params)
 
     def set_epochs(self, project: Project, a: str | None, b: str | None) -> None:
-        return self.apply(project, 'Эпохи', project.set_epochs, a, b)
+        return self.apply(project, N_('Эпохи'), project.set_epochs, a, b)
 
     def push(self, label: str, state: dict) -> None:
         """Положить готовый снимок состояния ДО изменения (для GUI, где сигнал приходит после правки)."""
@@ -134,26 +135,26 @@ class UndoStack:
         return bool(self._redo)
 
     def undo_label(self) -> str:
-        return self._undo[-1][0] if self._undo else ''
+        return tr(self._undo[-1][0]) if self._undo else ''
 
     def redo_label(self) -> str:
-        return self._redo[-1][0] if self._redo else ''
+        return tr(self._redo[-1][0]) if self._redo else ''
 
     def undo(self, project: Project) -> str:
         if not self._undo:
-            raise ProjectError('Нечего отменять')
+            raise ProjectError(tr('Нечего отменять'))
         label, state = self._undo.pop()
         self._redo.append((label, _snapshot(project)))
         _restore(project, state)
-        return label
+        return tr(label)
 
     def redo(self, project: Project) -> str:
         if not self._redo:
-            raise ProjectError('Нечего повторять')
+            raise ProjectError(tr('Нечего повторять'))
         label, state = self._redo.pop()
         self._undo.append((label, _snapshot(project)))
         _restore(project, state)
-        return label
+        return tr(label)
 
     def clear(self) -> None:
         self._undo.clear()
@@ -237,7 +238,7 @@ def load_recovered(project_path: str | Path, source: str = 'auto') -> Project:
     """
     p = Path(project_path).expanduser().resolve()
     if source not in ('auto', 'autosave', 'backup'):
-        raise ProjectError("Источник восстановления: 'auto', 'autosave' или 'backup'")
+        raise ProjectError(tr("Источник восстановления: 'auto', 'autosave' или 'backup'"))
     cand = recovery_candidates(p)
     order = {'auto': ['project', 'autosave', 'backup'], 'autosave': ['autosave'], 'backup': ['backup']}[source]
     if source == 'auto' and cand['project_ok'] and cand['autosave'] and _newer(Path(cand['autosave']), p):
@@ -267,7 +268,7 @@ def load_recovered(project_path: str | Path, source: str = 'auto') -> Project:
             return proj
         except ProjectError as exc:
             errors.append(f'{kind}: {exc}')
-    raise ProjectError('Восстановить проект не удалось: ' + ('; '.join(errors) or 'нет копий'))
+    raise ProjectError(tr('Восстановить проект не удалось: ') + ('; '.join(errors) or tr('нет копий')))
 
 
 def _newer(a: Path, b: Path) -> bool:
@@ -360,7 +361,7 @@ def recover(entry: dict) -> Project:
     (пользователь выбирает «Сохранить как»). Файл автосохранения не удаляется до явного сохранения."""
     a = Path(entry['autosave_path'])
     if not a.is_file():
-        raise ProjectError(f'Автосохранение не найдено: {a.name}')
+        raise ProjectError(tr('Автосохранение не найдено: {name}', name=a.name))
     if entry.get('untitled') or not entry.get('project_path'):
         proj = Project.load(a)                 # относительные пути — от каталога автосохранения
         proj.path = None
@@ -383,15 +384,15 @@ def discard_recoverable(entry: dict) -> None:
 def export_archive(project: Project, archive: str | Path, overwrite: bool = False) -> Path:
     """Собрать переносимый архив .czpkg: проект, копии исходных файлов, сохранённые результаты."""
     if project.path is None:
-        raise ProjectError('Сначала сохраните проект')
+        raise ProjectError(tr('Сначала сохраните проект'))
     archive = Path(archive).expanduser().resolve()
     if archive.suffix.lower() != ARCHIVE_SUFFIX:
         archive = archive.with_suffix(ARCHIVE_SUFFIX)
     if archive.exists() and not overwrite:
-        raise ProjectError(f'Файл уже существует: {archive.name}')
+        raise ProjectError(tr('Файл уже существует: {name}', name=archive.name))
     missing = project.missing_files()
     if missing:
-        raise ProjectError('Отсутствуют файлы слоёв: ' + ', '.join(x.name for x in missing))
+        raise ProjectError(tr('Отсутствуют файлы слоёв: ') + ', '.join(x.name for x in missing))
     with tempfile.TemporaryDirectory(prefix='czpkg-') as td:
         work = Path(td) / 'project'
         clone = Project.load(project.path)
@@ -426,40 +427,40 @@ def import_archive(archive: str | Path, dest_dir: str | Path) -> Project:
     archive = Path(archive).expanduser().resolve()
     dest = Path(dest_dir).expanduser().resolve()
     if not archive.is_file():
-        raise ProjectError(f'Архив не найден: {archive.name}')
+        raise ProjectError(tr('Архив не найден: {name}', name=archive.name))
     try:
         zf = zipfile.ZipFile(archive)
     except zipfile.BadZipFile as exc:
-        raise ProjectError(f'Архив повреждён: {exc}') from exc
+        raise ProjectError(tr('Архив повреждён: {exc}', exc=exc)) from exc
     with zf as z:
         infos = z.infolist()
         if len(infos) > MAX_ARCHIVE_MEMBERS:
-            raise ProjectError('Слишком много файлов в архиве')
+            raise ProjectError(tr('Слишком много файлов в архиве'))
         if sum(i.file_size for i in infos) > MAX_ARCHIVE_BYTES:
-            raise ProjectError('Архив превышает допустимый размер')
+            raise ProjectError(tr('Архив превышает допустимый размер'))
         dest.mkdir(parents=True, exist_ok=True)
         if any(dest.iterdir()):
-            raise ProjectError('Каталог назначения не пуст')
+            raise ProjectError(tr('Каталог назначения не пуст'))
         for i in infos:
             name = i.filename
             if stat.S_ISLNK(i.external_attr >> 16):
-                raise ProjectError(f'Архив содержит ссылку: {name}')
+                raise ProjectError(tr('Архив содержит ссылку: {name}', name=name))
             target = (dest / name).resolve()
             if name.startswith(('/', '\\')) or ':' in name or dest not in target.parents and target != dest:
-                raise ProjectError(f'Недопустимый путь в архиве: {name}')
+                raise ProjectError(tr('Недопустимый путь в архиве: {name}', name=name))
         try:
             z.extractall(dest)
         except (zipfile.BadZipFile, OSError) as exc:
-            raise ProjectError(f'Архив повреждён: {exc}') from exc
+            raise ProjectError(tr('Архив повреждён: {exc}', exc=exc)) from exc
     man_path = dest / 'archive_manifest.json'
     try:
         manifest = json.loads(man_path.read_text(encoding='utf-8'))
     except (OSError, ValueError) as exc:
-        raise ProjectError('В архиве нет корректного archive_manifest.json') from exc
+        raise ProjectError(tr('В архиве нет корректного archive_manifest.json')) from exc
     bad = [n for n, h in manifest.get('files', {}).items()
            if not (dest / n).is_file() or _sha256(dest / n) != h]
     if bad:
-        raise ProjectError('Контрольные суммы не совпадают: ' + ', '.join(bad[:5]))
+        raise ProjectError(tr('Контрольные суммы не совпадают: ') + ', '.join(bad[:5]))
     return Project.load(dest / manifest['project'])
 
 
@@ -492,6 +493,7 @@ def relink_checked(project: Project, layer_id: str, new_path: str | Path, allow_
     expected = layer.sha256
     actual = _sha256(Path(new_path))
     if expected and actual != expected and not allow_different:
-        raise ProjectError(f'Файл отличается от исходного (SHA-256 не совпадает): {Path(new_path).name}')
+        raise ProjectError(tr('Файл отличается от исходного (SHA-256 не совпадает): {name}',
+                              name=Path(new_path).name))
     project.relink(layer_id, new_path)
     return not expected or actual == expected

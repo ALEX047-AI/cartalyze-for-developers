@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from .i18n import tr
+
 MODES = ('none', 'robust', 'histogram')
 
 
@@ -24,7 +26,7 @@ def _scale(x: np.ndarray) -> float:
 def normalize_to_reference(moving: np.ndarray, reference: np.ndarray, mode: str = 'robust') -> np.ndarray:
     """Вернуть копию `moving` (uint8 HxWx3) с яркостью/контрастом, выровненными по `reference`."""
     if mode not in MODES:
-        raise ValueError(f'Нормализация: {MODES}')
+        raise ValueError(tr('Нормализация: {modes}', modes=MODES))
     if mode == 'none':
         return moving
     out = np.empty_like(moving)

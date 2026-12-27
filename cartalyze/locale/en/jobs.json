@@ -1,0 +1,4 @@
+{
+ "Статус завершения: {statuses}": "Completion status: {statuses}",
+ "Задание уже выполняется: {jid}": "The job is already running: {jid}"
+}

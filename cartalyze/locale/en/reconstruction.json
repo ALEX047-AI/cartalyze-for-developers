@@ -1,0 +1,16 @@
+{
+ "Реконструкции": "Reconstructions",
+ "Год реконструкции — целое число": "The reconstruction year must be an integer",
+ "Для реконструкции нужны не менее двух датированных векторных слоёв (эпох) с объектами одной системы координат": "Reconstruction needs at least two dated vector layers (epochs) with objects in the same coordinate system",
+ "Даты эпох совпадают: уточните даты слоёв": "The epoch dates coincide: refine the layer dates",
+ "Основание — синтетические демонстрационные данные": "Based on synthetic demonstration data",
+ "Наблюдение: объекты эпохи {date} без изменений (год совпадает с датой эпохи). Доверие 1.0 означает «наблюдено в источнике», а не безошибочность оцифровки.": "Observation: objects of the {date} epoch without changes (the year matches the epoch date). Confidence 1.0 means “observed in the source”, not that the digitizing is error-free.",
+ "позже последней": "after the last",
+ "раньше первой": "before the first",
+ "ЭКСТРАПОЛЯЦИЯ: год {year} {side} эпохи ({date}, удаление {d:.1f} лет). Принято допущение о неизменности состава объектов ближайшей эпохи; доверие низкое: {max_conf}·exp(−d/τ), τ = {tau:.1f} лет (медианный интервал эпох). Это не прогноз и не наблюдение.": "EXTRAPOLATION: year {year} is {side} epoch ({date}, {d:.1f} years away). The set of objects is assumed to be unchanged from the nearest epoch; confidence is low: {max_conf}·exp(−d/τ), τ = {tau:.1f} years (median interval between epochs). This is neither a forecast nor an observation.",
+ "Год вне диапазона эпох: результат — экстраполяция с низким доверием": "The year is outside the epoch range: the result is a low-confidence extrapolation",
+ "Интерполяция между эпохами {date_a} и {date_b} по трекам объектов (tracking.track_objects). Объекты обеих эпох — существуют (доверие 0.95/0.9), геометрия взята из ближайшей эпохи (не интерполирована). Появившиеся/исчезнувшие — доверие линейно убывает с удалением от эпохи наблюдения ((t−A)/T и (B−t)/T, равномерное время события). Разделения/слияния — состояние ближайшей эпохи с доверием max(t−A, B−t)/T. Эвристика, не калиброванная вероятность.": "Interpolation between the {date_a} and {date_b} epochs using object tracks (tracking.track_objects). Objects present in both epochs exist (confidence 0.95/0.9); geometry is taken from the nearest epoch (not interpolated). Appeared/disappeared: confidence decreases linearly with distance from the epoch of observation ((t−A)/T and (B−t)/T, uniform event time). Splits/merges: the state of the nearest epoch with confidence max(t−A, B−t)/T. A heuristic, not a calibrated probability.",
+ "Неоднозначных сопоставлений: {n_amb}; их доверие снижено": "Ambiguous matches: {n_amb}; their confidence is reduced",
+ "реконструкция": "reconstruction",
+ "экстраполяция": "extrapolation"
+}

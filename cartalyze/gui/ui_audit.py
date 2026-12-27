@@ -472,9 +472,9 @@ def run_audit(sizes, themes, shots_dir: str | None = None, quick: bool = True, d
 
 def run_scale_subprocess(scale: float, sizes, themes, json_path: Path, shots_dir: Path | None = None,
                          quick: bool = True, dialogs: bool = True, backend: str | None = None,
-                         pages: list[str] | None = None, timeout: float = 1800) -> dict:
+                         pages: list[str] | None = None, timeout: float = 1800, lang: str = 'ru') -> dict:
     cmd = [sys.executable, '-m', 'cartalyze.gui.ui_audit', '--scale', f'{scale:g}', '--json', str(json_path),
-           '--size', ','.join(f'{w}x{h}' for w, h in sizes), '--theme', ','.join(themes)]
+           '--size', ','.join(f'{w}x{h}' for w, h in sizes), '--theme', ','.join(themes), '--lang', lang]
     if shots_dir is not None:
         cmd += ['--shots', str(shots_dir)]
     if not quick:
@@ -545,14 +545,15 @@ def write_report(data: list[dict], out: Path, method_note: str = '') -> Path:
     return path
 
 
-def run_matrix(out: str | Path, themes=('dark', 'light'), quick: bool = False, backend: str | None = None) -> Path:
+def run_matrix(out: str | Path, themes=('dark', 'light'), quick: bool = False, backend: str | None = None,
+               lang: str = 'ru') -> Path:
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     from concurrent.futures import ThreadPoolExecutor
 
     def one(scale):
         d = run_scale_subprocess(scale, MATRIX_SIZES[scale], themes, out / f'audit_{scale:g}.json', shots_dir=out,
-                                 quick=quick, backend=backend, timeout=3600)
+                                 quick=quick, backend=backend, timeout=3600, lang=lang)
         print(f'масштаб {scale:g}: проблем {sum(len(r["issues"]) for r in d["results"])}', flush=True)
         return d
     with ThreadPoolExecutor(max_workers=len(SCALES)) as ex:      # масштабы — независимые процессы
@@ -572,9 +573,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument('--full', action='store_true', help='с запуском эксперимента и AI Center (дольше)')
     ap.add_argument('--no-dialogs', action='store_true')
     ap.add_argument('--backend', choices=('native', 'offscreen'))
+    ap.add_argument('--lang', default='ru', choices=('ru', 'en'), help='язык интерфейса для проверки')
     a = ap.parse_args(argv)
+    from ..i18n import set_language
+    set_language(a.lang)
     if a.matrix:
-        print(run_matrix(a.matrix, quick=not a.full, backend=a.backend))
+        print(run_matrix(a.matrix, quick=not a.full, backend=a.backend, lang=a.lang))
         return 0
     if a.scale is not None and 'PySide6.QtWidgets' not in sys.modules \
             and os.environ.get('QT_SCALE_FACTOR') != f'{a.scale:g}':

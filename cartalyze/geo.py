@@ -17,6 +17,8 @@ from pyproj import CRS, Geod, Transformer
 from pyproj.exceptions import CRSError
 from shapely.geometry.base import BaseGeometry
 
+from .i18n import tr
+
 
 class GeoError(ValueError):
     """Ошибка геопривязки или геовычислений."""
@@ -24,11 +26,11 @@ class GeoError(ValueError):
 
 def parse_crs(value: str | int | CRS | None) -> CRS:
     if value is None:
-        raise GeoError('CRS не задана')
+        raise GeoError(tr('CRS не задана'))
     try:
         return CRS.from_user_input(value)
     except CRSError as exc:
-        raise GeoError(f'Неизвестная система координат: {value!r}') from exc
+        raise GeoError(tr('Неизвестная система координат: {value!r}', value=value)) from exc
 
 
 @dataclass(frozen=True)
@@ -41,9 +43,9 @@ class GeoRef:
     def __post_init__(self) -> None:
         t = np.asarray(self.transform, dtype=float)
         if t.shape != (6,) or not np.isfinite(t).all():
-            raise GeoError('Некорректное аффинное преобразование привязки')
+            raise GeoError(tr('Некорректное аффинное преобразование привязки'))
         if abs(t[0] * t[4] - t[1] * t[3]) < 1e-18:
-            raise GeoError('Привязка вырождена (нулевой размер пикселя)')
+            raise GeoError(tr('Привязка вырождена (нулевой размер пикселя)'))
         if self.crs is not None:
             parse_crs(self.crs)
 
@@ -51,7 +53,7 @@ class GeoRef:
     def from_bounds(cls, west: float, south: float, east: float, north: float,
                     width: int, height: int, crs: str | None = None) -> GeoRef:
         if width <= 0 or height <= 0 or east <= west or north <= south:
-            raise GeoError('Некорректные границы или размер растра')
+            raise GeoError(tr('Некорректные границы или размер растра'))
         return cls(((east - west) / width, 0.0, west, 0.0, -(north - south) / height, north), crs)
 
     def pixel_to_xy(self, points) -> np.ndarray:
@@ -82,18 +84,18 @@ def _points(points) -> np.ndarray:
     if p.ndim == 1 and p.shape[0] == 2:
         p = p[None, :]
     if p.ndim != 2 or p.shape[1] != 2 or not np.isfinite(p).all():
-        raise GeoError('Ожидаются конечные координаты Nx2')
+        raise GeoError(tr('Ожидаются конечные координаты Nx2'))
     return p
 
 
 def transform_coords(points, src_crs, dst_crs) -> np.ndarray:
     """Преобразовать координаты между CRS (порядок осей x/y = lon/lat, easting/northing)."""
     p = _points(points)
-    tr = Transformer.from_crs(parse_crs(src_crs), parse_crs(dst_crs), always_xy=True)
-    x, y = tr.transform(p[:, 0], p[:, 1])
+    transformer = Transformer.from_crs(parse_crs(src_crs), parse_crs(dst_crs), always_xy=True)
+    x, y = transformer.transform(p[:, 0], p[:, 1])
     out = np.column_stack([x, y])
     if not np.isfinite(out).all():
-        raise GeoError('Точки вне области определения преобразования CRS')
+        raise GeoError(tr('Точки вне области определения преобразования CRS'))
     return out
 
 
@@ -110,7 +112,7 @@ def _unit_factor(crs: CRS) -> float:
     try:
         factor = crs.axis_info[0].unit_conversion_factor
     except (IndexError, AttributeError) as exc:
-        raise GeoError('Не удалось определить единицы CRS') from exc
+        raise GeoError(tr('Не удалось определить единицы CRS')) from exc
     return float(factor)
 
 
@@ -120,7 +122,7 @@ def distance_m(p1, p2, crs) -> float:
     a, b = _points(p1)[0], _points(p2)[0]
     if c.is_geographic:
         if abs(a[1]) > 90 or abs(b[1]) > 90:
-            raise GeoError('Широта вне диапазона [-90, 90]')
+            raise GeoError(tr('Широта вне диапазона [-90, 90]'))
         _, _, dist = _geod_for(c).inv(a[0], a[1], b[0], b[1])
         return float(dist)
     return float(np.hypot(*(a - b)) * _unit_factor(c))
@@ -134,9 +136,9 @@ def area_m2(geometry: BaseGeometry, crs) -> float:
     """
     c = parse_crs(crs)
     if geometry.is_empty or geometry.geom_type not in ('Polygon', 'MultiPolygon'):
-        raise GeoError('Площадь определена только для непустых полигонов')
+        raise GeoError(tr('Площадь определена только для непустых полигонов'))
     if not geometry.is_valid:
-        raise GeoError('Невалидная геометрия')
+        raise GeoError(tr('Невалидная геометрия'))
     if c.is_geographic:
         area, _ = _geod_for(c).geometry_area_perimeter(geometry)
         return float(abs(area))
@@ -182,12 +184,12 @@ def reproject_raster(array: np.ndarray, georef: GeoRef, dst_crs, resolution: flo
     (число или (sx, sy)); по умолчанию сохраняется число пикселей исходного растра.
     """
     if georef is None or georef.crs is None:
-        raise GeoError('Для перепроецирования нужна привязка растра с CRS')
+        raise GeoError(tr('Для перепроецирования нужна привязка растра с CRS'))
     if interpolation not in ('nearest', 'bilinear'):
-        raise GeoError("Интерполяция: 'nearest' или 'bilinear'")
+        raise GeoError(tr("Интерполяция: 'nearest' или 'bilinear'"))
     a = np.asarray(array)
     if a.ndim not in (2, 3) or a.shape[0] < 1 or a.shape[1] < 1:
-        raise GeoError('Ожидается растр HxW или HxWxC')
+        raise GeoError(tr('Ожидается растр HxW или HxWxC'))
     src_crs, dst = parse_crs(georef.crs), parse_crs(dst_crs)
     h, w = a.shape[:2]
     fwd = Transformer.from_crs(src_crs, dst, always_xy=True)
@@ -196,7 +198,7 @@ def reproject_raster(array: np.ndarray, georef: GeoRef, dst_crs, resolution: flo
     ex, ey = np.asarray(ex, float), np.asarray(ey, float)
     ok = np.isfinite(ex) & np.isfinite(ey)
     if ok.sum() < 3:
-        raise GeoError('Растр вне области определения целевой CRS')
+        raise GeoError(tr('Растр вне области определения целевой CRS'))
     west, east, south, north = ex[ok].min(), ex[ok].max(), ey[ok].min(), ey[ok].max()
     if resolution is None:
         res_x = res_y = float(np.sqrt((east - west) * (north - south) / (w * h)))
@@ -204,11 +206,12 @@ def reproject_raster(array: np.ndarray, georef: GeoRef, dst_crs, resolution: flo
         r = np.atleast_1d(np.asarray(resolution, float))
         res_x, res_y = (float(r[0]), float(r[0])) if r.size == 1 else (float(r[0]), float(r[1]))
     if not (np.isfinite(res_x) and np.isfinite(res_y)) or res_x <= 0 or res_y <= 0:
-        raise GeoError('Разрешение должно быть положительным числом')
+        raise GeoError(tr('Разрешение должно быть положительным числом'))
     ow = max(1, int(np.ceil((east - west) / res_x - 1e-9)))
     oh = max(1, int(np.ceil((north - south) / res_y - 1e-9)))
     if ow * oh > MAX_REPROJECT_PIXELS:
-        raise GeoError(f'Результат перепроецирования слишком велик ({ow}x{oh}); увеличьте разрешение')
+        raise GeoError(tr('Результат перепроецирования слишком велик ({ow}x{oh}); увеличьте разрешение',
+                          ow=ow, oh=oh))
     epsg = dst.to_epsg()
     out_geo = GeoRef((res_x, 0.0, float(west), 0.0, -res_y, float(north)), f'EPSG:{epsg}' if epsg else dst.to_wkt())
     inv = Transformer.from_crs(dst, src_crs, always_xy=True)
@@ -234,7 +237,7 @@ def reproject_raster(array: np.ndarray, georef: GeoRef, dst_crs, resolution: flo
     if nodata is None:
         nodata = float('nan') if np.issubdtype(a.dtype, np.floating) else 0
     elif not np.issubdtype(a.dtype, np.floating) and not np.isfinite(nodata):
-        raise GeoError('NoData NaN/Inf недопустим для целочисленного растра')
+        raise GeoError(tr('NoData NaN/Inf недопустим для целочисленного растра'))
     flag = cv2.INTER_NEAREST if interpolation == 'nearest' else cv2.INTER_LINEAR
     work = a.astype(np.uint8) if a.dtype == bool else a
     if work.dtype.type in _REMAP_DTYPES:
@@ -263,12 +266,12 @@ def georef_from_gcps(pixel_pts, world_pts, crs) -> tuple[GeoRef, float]:
     """
     p, q = _points(pixel_pts), _points(world_pts)
     if p.shape != q.shape:
-        raise GeoError('Число пиксельных и мировых точек должно совпадать')
+        raise GeoError(tr('Число пиксельных и мировых точек должно совпадать'))
     if len(p) < 3:
-        raise GeoError(f'Для привязки нужно не менее 3 опорных точек (задано {len(p)})')
+        raise GeoError(tr('Для привязки нужно не менее 3 опорных точек (задано {n})', n=len(p)))
     design = np.column_stack([p + 0.5, np.ones(len(p))])     # угловая система пикселей
     if np.linalg.matrix_rank(design) < 3:
-        raise GeoError('Опорные точки коллинеарны: привязка не определена')
+        raise GeoError(tr('Опорные точки коллинеарны: привязка не определена'))
     coef, *_ = np.linalg.lstsq(design, q, rcond=None)
     (a, d), (b, e), (c, f) = coef
     georef = GeoRef((float(a), float(b), float(c), float(d), float(e), float(f)),
@@ -287,10 +290,10 @@ def alignment_matrix(moving_geo: GeoRef, reference_geo: GeoRef, moving_size: tup
     модель ('affine' | 'homography'). Нужны CRS у обеих карт либо у обеих их отсутствие (общая система).
     """
     if (moving_geo.crs is None) != (reference_geo.crs is None):
-        raise GeoError('Совмещение по координатам: CRS задана только у одной из карт')
+        raise GeoError(tr('Совмещение по координатам: CRS задана только у одной из карт'))
     w, h = int(moving_size[0]), int(moving_size[1])
     if w <= 0 or h <= 0:
-        raise GeoError('Некорректный размер карты')
+        raise GeoError(tr('Некорректный размер карты'))
     same = moving_geo.crs is None or parse_crs(moving_geo.crs) == parse_crs(reference_geo.crs)
     if same:
         def to_h(geo: GeoRef) -> np.ndarray:
@@ -307,5 +310,5 @@ def alignment_matrix(moving_geo: GeoRef, reference_geo: GeoRef, moving_size: tup
     import cv2
     m, _ = cv2.findHomography(src.astype(np.float64), dst.astype(np.float64), 0)
     if m is None or not np.isfinite(m).all():
-        raise GeoError('Не удалось построить преобразование по координатам')
+        raise GeoError(tr('Не удалось построить преобразование по координатам'))
     return m / m[2, 2], 'homography'

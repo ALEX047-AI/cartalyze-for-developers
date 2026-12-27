@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from .i18n import tr
+
 
 def _ratio(num: float, den: float) -> float | None:
     return float(num / den) if den else None
@@ -13,12 +15,12 @@ def mask_metrics(predicted, truth, domain=None) -> dict:
     p = np.asarray(predicted, dtype=bool)
     t = np.asarray(truth, dtype=bool)
     if p.shape != t.shape or p.ndim != 2 or not p.size:
-        raise ValueError('Маски должны быть двумерными и одного размера')
+        raise ValueError(tr('Маски должны быть двумерными и одного размера'))
     d = np.ones_like(p) if domain is None else np.asarray(domain, dtype=bool)
     if d.shape != p.shape:
-        raise ValueError('Область оценки не совпадает по размеру с масками')
+        raise ValueError(tr('Область оценки не совпадает по размеру с масками'))
     if not d.any():
-        raise ValueError('Область оценки пуста')
+        raise ValueError(tr('Область оценки пуста'))
     p, t = p & d, t & d
     tp = int((p & t).sum())
     fp = int((p & ~t).sum())
@@ -34,7 +36,7 @@ def mask_metrics(predicted, truth, domain=None) -> dict:
 def point_rmse(predicted, expected) -> float:
     a, b = np.asarray(predicted, dtype=float), np.asarray(expected, dtype=float)
     if a.shape != b.shape or a.ndim != 2 or a.shape[1] != 2 or not len(a):
-        raise ValueError('Ожидаются непустые массивы точек Nx2 одинаковой формы')
+        raise ValueError(tr('Ожидаются непустые массивы точек Nx2 одинаковой формы'))
     return float(np.sqrt(np.mean(np.sum((a - b) ** 2, axis=1))))
 
 
@@ -47,9 +49,9 @@ def object_metrics(predicted, truth, min_iou: float = 0.3, min_pixels: int = 1) 
     p = np.asarray(predicted, dtype=bool)
     t = np.asarray(truth, dtype=bool)
     if p.shape != t.shape or p.ndim != 2 or not p.size:
-        raise ValueError('Маски должны быть двумерными и одного размера')
+        raise ValueError(tr('Маски должны быть двумерными и одного размера'))
     if not 0 < min_iou <= 1:
-        raise ValueError('min_iou должен быть в (0, 1]')
+        raise ValueError(tr('min_iou должен быть в (0, 1]'))
 
     def comps(m):
         n, lab = cv2.connectedComponents(m.astype(np.uint8), connectivity=8)

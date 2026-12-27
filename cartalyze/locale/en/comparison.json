@@ -1,0 +1,6 @@
+{
+ "Размеры изображений или overlap_mask несовместимы": "Image sizes or overlap_mask are incompatible",
+ "Изображения должны содержать числовые значения": "Images must contain numeric values",
+ "Порог должен быть неотрицательным конечным числом": "The threshold must be a non-negative finite number",
+ "Изображения содержат NaN или Inf": "The images contain NaN or Inf"
+}

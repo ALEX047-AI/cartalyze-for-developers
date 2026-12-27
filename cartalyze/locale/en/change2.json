@@ -1,0 +1,7 @@
+{
+ "Ожидаются непустые uint8-изображения одинакового размера": "Expected non-empty uint8 images of the same size",
+ "Маска валидности не совпадает по размеру с изображениями": "The validity mask size does not match the images",
+ "Порог должен быть от 0 до 255": "The threshold must be from 0 to 255",
+ "Радиус должен быть целым 0..5": "The radius must be an integer 0..5",
+ "min_area должно быть целым ≥ 1": "min_area must be an integer ≥ 1"
+}

@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 
 from .contracts import AnalysisJob, JobRunner, JobState, new_id, now_iso
+from .i18n import tr
 from .tasks import Cancelled, CancelToken
 
 ItemFunc = Callable[[CancelToken, Callable[[float, str], None]], Any]
@@ -75,13 +76,13 @@ class _MemoryBudget:
 
 
 class Batch:
-    def __init__(self, name: str = 'Пакет', max_parallel: int = 2, memory_budget: int = 2 * 2**30) -> None:
+    def __init__(self, name: str | None = None, max_parallel: int = 2, memory_budget: int = 2 * 2**30) -> None:
         if max_parallel < 1:
-            raise BatchError('max_parallel должен быть >= 1')
+            raise BatchError(tr('max_parallel должен быть >= 1'))
         if memory_budget <= 0:
-            raise BatchError('Бюджет памяти должен быть положительным')
+            raise BatchError(tr('Бюджет памяти должен быть положительным'))
         self.id = new_id('batch-')
-        self.name = name
+        self.name = tr('Пакет') if name is None else name
         self.items: list[BatchItem] = []
         self.runner = JobRunner(max_parallel)
         self.budget = _MemoryBudget(memory_budget)
@@ -90,7 +91,7 @@ class Batch:
 
     def add(self, name: str, func: ItemFunc, kind: str = 'map', memory_bytes: int = 0) -> BatchItem:
         if kind not in ('map', 'pair', 'experiment'):
-            raise BatchError('Тип элемента: map | pair | experiment')
+            raise BatchError(tr('Тип элемента: map | pair | experiment'))
         item = BatchItem(name, kind, func, max(0, int(memory_bytes)))
         self.items.append(item)
         return item
@@ -99,7 +100,7 @@ class Batch:
         for it in self.items:
             if it.id == item_id:
                 return it
-        raise BatchError(f'Элемент не найден: {item_id}')
+        raise BatchError(tr('Элемент не найден: {item_id}', item_id=item_id))
 
     def _submit(self, item: BatchItem) -> None:
         item.attempts += 1
@@ -187,7 +188,7 @@ def pair_func(pair: dict, params, out: Path):
     out = Path(out)
 
     def func(cancel: CancelToken, progress):
-        progress(0.02, 'Чтение')
+        progress(0.02, tr('Чтение'))
         from .analysis import nodata_kwargs
         from .io_raster import load_raster, to_rgb_u8
         rd, md = load_raster(pair['reference']), load_raster(pair['moving'])
@@ -200,7 +201,7 @@ def pair_func(pair: dict, params, out: Path):
         folder.mkdir(parents=True, exist_ok=True)
         ok, buf = cv2.imencode('.png', res.changes.astype(np.uint8) * 255)
         if not ok:
-            raise RuntimeError('Не удалось закодировать маску')
+            raise RuntimeError(tr('Не удалось закодировать маску'))
         (folder / 'changes.png').write_bytes(buf.tobytes())
         meta = {'statistics': {k: v for k, v in res.statistics.items() if k != 'diagnostics'},
                 'fit_rmse_px': res.fit_rmse_px, 'warnings': res.warnings,
@@ -222,7 +223,7 @@ def run_pair_batch(pairs: list[dict], params, out_dir: str | Path, max_parallel:
     from .analysis import estimate_memory_bytes
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    batch = Batch('Пакет пар', max_parallel=max_parallel, memory_budget=memory_budget)
+    batch = Batch(tr('Пакет пар'), max_parallel=max_parallel, memory_budget=memory_budget)
 
     for pair in pairs:
         mem = 0

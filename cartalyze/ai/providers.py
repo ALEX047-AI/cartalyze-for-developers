@@ -30,6 +30,7 @@ from urllib.parse import quote, urlparse
 
 from ..assistant import keystore
 from ..contracts import ProviderProfile
+from ..i18n import N_, tr
 from ..tasks import Cancelled, CancelToken
 
 MODES = ('cloud', 'local', 'custom', 'offline', 'mock')
@@ -51,14 +52,14 @@ class AIError(RuntimeError):
 
 
 _STATUS_KIND = {401: 'auth', 403: 'forbidden', 402: 'billing', 404: 'not_found', 429: 'rate_limit'}
-_STATUS_TEXT = {400: 'Некорректный запрос (400)', 401: 'Ключ API отклонён (401)',
-                402: 'Нет оплаченного тарифа/бюджета для ключа (402)',
-                403: 'Доступ к модели или ресурсу запрещён (403)',
-                404: 'Модель или адрес API не найдены (404): проверьте имя модели и адрес',
-                408: 'Сервер прервал запрос по тайм-ауту (408)',
-                429: 'Превышен лимит запросов (429)',
-                503: 'Модель или сервис временно недоступны (503)',
-                529: 'Сервис перегружен (529)'}
+_STATUS_TEXT = {400: N_('Некорректный запрос (400)'), 401: N_('Ключ API отклонён (401)'),
+                402: N_('Нет оплаченного тарифа/бюджета для ключа (402)'),
+                403: N_('Доступ к модели или ресурсу запрещён (403)'),
+                404: N_('Модель или адрес API не найдены (404): проверьте имя модели и адрес'),
+                408: N_('Сервер прервал запрос по тайм-ауту (408)'),
+                429: N_('Превышен лимит запросов (429)'),
+                503: N_('Модель или сервис временно недоступны (503)'),
+                529: N_('Сервис перегружен (529)')}
 RETRYABLE = {'rate_limit', 'server', 'timeout'}
 MAX_DETAIL_CHARS = 200
 _KEY_HINTS = ('API_KEY_INVALID', 'API key not valid', 'invalid_api_key', 'Incorrect API key', 'authentication_error')
@@ -74,20 +75,23 @@ def status_error(code: int, provider: str, detail: str = '', secrets: tuple = ()
                  retry_after: float | None = None) -> AIError:
     """Классифицировать HTTP-статус. ``detail`` — сообщение сервера (очищается от ключей и обрезается)."""
     if 300 <= code < 400:
-        return AIError('redirect', f'{provider}: сервер вернул перенаправление ({code}); '
-                                   'перенаправления отключены, авторизация не пересылается', code)
+        return AIError('redirect', tr('{provider}: сервер вернул перенаправление ({code}); перенаправления отключены, '
+                                      'авторизация не пересылается', provider=provider, code=code), code)
     kind = _STATUS_KIND.get(code, 'server' if code >= 500 else 'http')
     if code == 408:
         kind = 'timeout'
-    text = _STATUS_TEXT.get(code, f'Ошибка сервера (HTTP {code})' if code >= 500 else f'HTTP {code}')
+    if code in _STATUS_TEXT:
+        text = tr(_STATUS_TEXT[code])
+    else:
+        text = tr('Ошибка сервера (HTTP {code})', code=code) if code >= 500 else f'HTTP {code}'
     if code == 400 and any(h.lower() in detail.lower() for h in _KEY_HINTS):
-        kind, text = 'auth', 'Ключ API отклонён (400: ключ недействителен)'     # так отвечает Gemini
+        kind, text = 'auth', tr('Ключ API отклонён (400: ключ недействителен)')     # так отвечает Gemini
     msg = f'{provider}: {text}'
     if kind == 'rate_limit' and retry_after:
-        msg += f'; повторите через {retry_after:g} с'
+        msg += tr('; повторите через {s:g} с', s=retry_after)
     detail = scrub(' '.join(str(detail).split()), secrets)[:MAX_DETAIL_CHARS]
     if detail:
-        msg += f'. Ответ сервера: «{detail}»'
+        msg += tr('. Ответ сервера: «{detail}»', detail=detail)
     return AIError(kind, msg, code, retry_after)
 
 
@@ -212,7 +216,7 @@ def _tracked_create_connection(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, 
                 pass
             if watch is not None and watch.fired:
                 raise
-    raise err if err is not None else OSError('getaddrinfo вернул пустой список')
+    raise err if err is not None else OSError(tr('getaddrinfo вернул пустой список'))
 
 
 class _TrackedHTTPConnection(http.client.HTTPConnection):
@@ -264,11 +268,11 @@ def validate_endpoint(endpoint: str) -> None:
     u = urlparse(endpoint)
     local = u.hostname in ('localhost', '127.0.0.1', '::1')
     if u.scheme not in ('http', 'https') or not u.hostname:
-        raise AIError('config', 'Адрес провайдера должен быть URL http(s)')
+        raise AIError('config', tr('Адрес провайдера должен быть URL http(s)'))
     if u.scheme == 'http' and not local:
-        raise AIError('config', 'Незашифрованный http разрешён только для localhost')
+        raise AIError('config', tr('Незашифрованный http разрешён только для localhost'))
     if u.username or u.password or u.query or u.fragment:
-        raise AIError('config', 'Адрес провайдера не должен содержать учётных данных, query и fragment')
+        raise AIError('config', tr('Адрес провайдера не должен содержать учётных данных, query и fragment'))
 
 
 def is_local_endpoint(endpoint: str) -> bool:
@@ -300,39 +304,39 @@ class _Response:
         try:
             while True:
                 if self._cancelled():
-                    raise Cancelled('Запрос к модели отменён')
+                    raise Cancelled(tr('Запрос к модели отменён'))
                 raw = self.resp.readline()
                 if not raw:
                     if self._cancelled():
-                        raise Cancelled('Запрос к модели отменён')
+                        raise Cancelled(tr('Запрос к модели отменён'))
                     return
                 yield raw.decode('utf-8', errors='replace').rstrip('\r\n')
         except Cancelled:
             raise
         except _HTTP_BROKEN as exc:
             if self._cancelled():
-                raise Cancelled('Запрос к модели отменён') from None
+                raise Cancelled(tr('Запрос к модели отменён')) from None
             if isinstance(exc, TimeoutError | socket.timeout):
-                raise AIError('timeout', f'{self._prefix()}поток ответа остановился: нет данных дольше '
-                                         f'{self.timeout:g} с') from None
-            raise AIError('stream_broken', f'{self._prefix()}поток ответа прерван') from None
+                raise AIError('timeout', self._prefix() + tr('поток ответа остановился: нет данных дольше {s:g} с',
+                                                             s=self.timeout)) from None
+            raise AIError('stream_broken', self._prefix() + tr('поток ответа прерван')) from None
 
     def read_json(self):
         try:
             data = self.resp.read()
         except _HTTP_BROKEN as exc:
             if self._cancelled():
-                raise Cancelled('Запрос к модели отменён') from None
+                raise Cancelled(tr('Запрос к модели отменён')) from None
             if isinstance(exc, TimeoutError | socket.timeout):
-                raise AIError('timeout', f'{self._prefix()}превышено время ожидания ответа '
-                                         f'({self.timeout:g} с)') from None
-            raise AIError('network', f'{self._prefix()}соединение прервано при чтении ответа') from None
+                raise AIError('timeout', self._prefix() + tr('превышено время ожидания ответа ({s:g} с)',
+                                                             s=self.timeout)) from None
+            raise AIError('network', self._prefix() + tr('соединение прервано при чтении ответа')) from None
         if self._cancelled():
-            raise Cancelled('Запрос к модели отменён')
+            raise Cancelled(tr('Запрос к модели отменён'))
         try:
             return json.loads(data.decode('utf-8'))
         except (ValueError, UnicodeDecodeError):
-            raise AIError('bad_json', f'{self._prefix()}сервер вернул некорректный JSON') from None
+            raise AIError('bad_json', self._prefix() + tr('сервер вернул некорректный JSON')) from None
 
     def close(self) -> None:
         self.watch.stop()
@@ -356,7 +360,7 @@ class Provider:
         if profile.endpoint:
             validate_endpoint(profile.endpoint)
         if not 0 < float(profile.timeout) <= 600:
-            raise AIError('config', 'Тайм-аут: от 0 до 600 с')
+            raise AIError('config', tr('Тайм-аут: от 0 до 600 с'))
         self.profile = profile
         self._session_key = api_key       # только память сеанса
         self.calls = 0
@@ -386,7 +390,7 @@ class Provider:
         if key:
             h.update(self._auth_headers(key))
         elif self.needs_key:
-            raise AIError('no_key', f'{self.name}: ключ API не задан. AI-помощник отключён, GIS-функции работают')
+            raise AIError('no_key', tr('{name}: ключ API не задан. AI-помощник отключён, GIS-функции работают', name=self.name))
         return h
 
     def _url(self, path: str) -> str:
@@ -396,15 +400,15 @@ class Provider:
         deadline = time.monotonic() + wait
         while time.monotonic() < deadline:
             if cancel is not None and cancel.cancelled:
-                raise Cancelled('Запрос к модели отменён')
+                raise Cancelled(tr('Запрос к модели отменён'))
             time.sleep(min(0.05, wait))
 
     def _open(self, url: str, payload: dict | None, cancel: CancelToken | None, retry: bool,
               method: str | None = None) -> _Response:
         if cancel is not None and cancel.cancelled:
-            raise Cancelled('Запрос к модели отменён')
+            raise Cancelled(tr('Запрос к модели отменён'))
         if payload is not None and not self.profile.model:
-            raise AIError('config', 'Модель не выбрана: выберите из списка или введите имя вручную')
+            raise AIError('config', tr('Модель не выбрана: выберите из списка или введите имя вручную'))
         headers = self._headers()
         secrets = (self._key() or '',)
         timeout = float(self.profile.timeout)
@@ -427,7 +431,7 @@ class Provider:
             except urllib.error.HTTPError as exc:
                 watch.stop()
                 if cancel is not None and cancel.cancelled:
-                    raise Cancelled('Запрос к модели отменён') from None
+                    raise Cancelled(tr('Запрос к модели отменён')) from None
                 last = status_error(exc.code, self.name, _error_detail(exc), secrets, _retry_after(exc))
                 try:
                     exc.close()
@@ -436,19 +440,19 @@ class Provider:
             except (OSError, http.client.HTTPException, ValueError) as exc:
                 watch.stop()
                 if cancel is not None and cancel.cancelled:
-                    raise Cancelled('Запрос к модели отменён') from None
+                    raise Cancelled(tr('Запрос к модели отменён')) from None
                 reason = exc.reason if isinstance(exc, urllib.error.URLError) else None
                 if isinstance(reason, TimeoutError | socket.timeout):
-                    last = AIError('timeout', f'{self.name}: не удалось подключиться к серверу за {timeout:g} с')
+                    last = AIError('timeout', tr('{name}: не удалось подключиться к серверу за {s:g} с', name=self.name, s=timeout))
                 elif isinstance(exc, TimeoutError | socket.timeout):
-                    last = AIError('timeout', f'{self.name}: сервер не ответил за {timeout:g} с')
+                    last = AIError('timeout', tr('{name}: сервер не ответил за {s:g} с', name=self.name, s=timeout))
                 elif isinstance(exc, urllib.error.URLError):
-                    raise AIError('network', f'{self.name}: сервис недоступен (нет сети или адрес неверен). '
-                                             'Ручные функции Cartalyze работают') from None
+                    raise AIError('network', tr('{name}: сервис недоступен (нет сети или адрес неверен). '
+                                                'Ручные функции Cartalyze работают', name=self.name)) from None
                 elif isinstance(exc, http.client.HTTPException | ValueError):
-                    raise AIError('protocol', f'{self.name}: сервер вернул некорректный HTTP-ответ') from None
+                    raise AIError('protocol', tr('{name}: сервер вернул некорректный HTTP-ответ', name=self.name)) from None
                 else:
-                    raise AIError('network', f'{self.name}: соединение разорвано или не установлено') from None
+                    raise AIError('network', tr('{name}: соединение разорвано или не установлено', name=self.name)) from None
             else:
                 return _Response(resp, cancel, watch, timeout, self.name)
             finally:
@@ -469,7 +473,7 @@ class Provider:
 
     # --- интерфейс
     def list_models(self) -> list[str]:
-        raise AIError('unsupported', f'{self.name}: список моделей не поддерживается')
+        raise AIError('unsupported', tr('{name}: список моделей не поддерживается', name=self.name))
 
     def validate_connection(self) -> dict:
         """Проверка без платного запроса генерации: список моделей и наличие выбранной."""
@@ -478,7 +482,7 @@ class Provider:
         except AIError as exc:
             if exc.kind == 'unsupported':
                 return {'reachable': None, 'model': self.profile.model, 'model_listed': None,
-                        'note': 'Провайдер не даёт список моделей; модель задаётся вручную'}
+                        'note': tr('Провайдер не даёт список моделей; модель задаётся вручную')}
             raise
         return {'reachable': True, 'model': self.profile.model, 'model_listed': self.profile.model in models,
                 'models': models[:200]}
@@ -515,7 +519,7 @@ def _parse_sse(lines: Iterator[str]) -> Iterator[tuple[str, str]]:
 
 def _as_dict(obj, provider: str) -> dict:
     if not isinstance(obj, dict):
-        raise AIError('bad_json', f'{provider}: неожиданный формат ответа (ожидался объект JSON)')
+        raise AIError('bad_json', tr('{provider}: неожиданный формат ответа (ожидался объект JSON)', provider=provider))
     return obj
 
 
@@ -535,7 +539,7 @@ def _loads(text: str):
     try:
         return json.loads(text)
     except ValueError:
-        raise AIError('bad_json', 'Фрагмент потока содержит некорректный JSON') from None
+        raise AIError('bad_json', tr('Фрагмент потока содержит некорректный JSON')) from None
 
 
 class OpenAICompatibleProvider(Provider):
@@ -557,16 +561,16 @@ class OpenAICompatibleProvider(Provider):
         try:
             return [str(m['id']) for m in out.get('data', []) if isinstance(m, dict) and 'id' in m]
         except AttributeError:
-            raise AIError('bad_json', 'Неожиданный формат списка моделей') from None
+            raise AIError('bad_json', tr('Неожиданный формат списка моделей')) from None
 
     def chat(self, messages, tools=None, cancel=None) -> dict:
         out = self._json(self._url('/chat/completions'), self._payload(messages, tools), cancel)
         try:
             msg = out['choices'][0]['message']
         except (KeyError, IndexError, TypeError):
-            raise AIError('bad_json', 'Ответ не содержит choices[0].message') from None
+            raise AIError('bad_json', tr('Ответ не содержит choices[0].message')) from None
         if not isinstance(msg, dict):
-            raise AIError('bad_json', 'Ответ не содержит choices[0].message')
+            raise AIError('bad_json', tr('Ответ не содержит choices[0].message'))
         return {'role': 'assistant', 'content': _text_content(msg.get('content')),
                 'tool_calls': _normalize_calls(msg.get('tool_calls') or [])}
 
@@ -580,10 +584,10 @@ class OpenAICompatibleProvider(Provider):
                     break
                 chunk = _loads(data)
                 if isinstance(chunk, dict) and 'error' in chunk:
-                    raise AIError('server', f'{self.name}: ошибка в потоке')
+                    raise AIError('server', tr('{name}: ошибка в потоке', name=self.name))
                 choices = chunk.get('choices') if isinstance(chunk, dict) else None
                 if not isinstance(choices, list):
-                    raise AIError('bad_json', f'{self.name}: неожиданный формат фрагмента потока')
+                    raise AIError('bad_json', tr('{name}: неожиданный формат фрагмента потока', name=self.name))
                 if not choices:                      # служебный фрагмент (usage) без выбора
                     continue
                 delta = choices[0].get('delta') if isinstance(choices[0], dict) else None
@@ -593,7 +597,7 @@ class OpenAICompatibleProvider(Provider):
         finally:
             r.close()
         if not finished:
-            raise AIError('stream_broken', f'{self.name}: поток оборвался до [DONE]')
+            raise AIError('stream_broken', tr('{name}: поток оборвался до [DONE]', name=self.name))
 
 
 def _text_content(content) -> str:
@@ -673,7 +677,7 @@ class OllamaProvider(Provider):
         out = self._json(self._url('/api/chat'), self._payload(messages, tools), cancel)
         msg = out.get('message') if isinstance(out, dict) else None
         if not isinstance(msg, dict):
-            raise AIError('bad_json', 'Ответ Ollama не содержит message')
+            raise AIError('bad_json', tr('Ответ Ollama не содержит message'))
         return {'role': 'assistant', 'content': _text_content(msg.get('content')),
                 'tool_calls': _normalize_calls(msg.get('tool_calls') or [])}
 
@@ -686,9 +690,9 @@ class OllamaProvider(Provider):
                     continue
                 obj = _loads(line)
                 if not isinstance(obj, dict):
-                    raise AIError('bad_json', 'Ollama: неожиданный формат строки потока')
+                    raise AIError('bad_json', tr('Ollama: неожиданный формат строки потока'))
                 if obj.get('error'):
-                    raise AIError('server', 'Ollama: ошибка в потоке')
+                    raise AIError('server', tr('Ollama: ошибка в потоке'))
                 piece = (obj.get('message') or {}).get('content')
                 if piece:
                     yield piece
@@ -698,7 +702,7 @@ class OllamaProvider(Provider):
         finally:
             r.close()
         if not done:
-            raise AIError('stream_broken', 'Ollama: поток оборвался до done=true')
+            raise AIError('stream_broken', tr('Ollama: поток оборвался до done=true'))
 
 
 # --------------------------------------------------------------------------- Anthropic (расширение)
@@ -753,7 +757,7 @@ class AnthropicProvider(Provider):
         out = self._json(self._url('/messages'), self._payload(messages, tools), cancel)
         blocks = out.get('content') if isinstance(out, dict) else None
         if not isinstance(blocks, list):
-            raise AIError('bad_json', 'Ответ Anthropic не содержит content')
+            raise AIError('bad_json', tr('Ответ Anthropic не содержит content'))
         text = ''.join(b.get('text', '') for b in blocks if isinstance(b, dict) and b.get('type') == 'text')
         calls = [{'id': b.get('id') or new_call_id(), 'type': 'function',
                   'function': {'name': b.get('name', ''), 'arguments': json.dumps(b.get('input') or {},
@@ -768,10 +772,10 @@ class AnthropicProvider(Provider):
             for event, data in _parse_sse(r.lines()):
                 obj = _loads(data)
                 if not isinstance(obj, dict):
-                    raise AIError('bad_json', 'Anthropic: неожиданный формат события потока')
+                    raise AIError('bad_json', tr('Anthropic: неожиданный формат события потока'))
                 kind = event or obj.get('type', '')
                 if kind == 'error':
-                    raise AIError('server', 'Anthropic: ошибка в потоке')
+                    raise AIError('server', tr('Anthropic: ошибка в потоке'))
                 if kind == 'content_block_delta' and obj.get('delta', {}).get('type') == 'text_delta':
                     yield obj['delta'].get('text', '')
                 if kind == 'message_stop':
@@ -780,7 +784,7 @@ class AnthropicProvider(Provider):
         finally:
             r.close()
         if not done:
-            raise AIError('stream_broken', 'Anthropic: поток оборвался до message_stop')
+            raise AIError('stream_broken', tr('Anthropic: поток оборвался до message_stop'))
 
 
 # --------------------------------------------------------------------------- Gemini (расширение)
@@ -845,7 +849,7 @@ class GeminiProvider(Provider):
         try:
             return obj['candidates'][0]['content']['parts']
         except (KeyError, IndexError, TypeError):
-            raise AIError('bad_json', 'Ответ Gemini не содержит candidates[0].content.parts') from None
+            raise AIError('bad_json', tr('Ответ Gemini не содержит candidates[0].content.parts')) from None
 
     def chat(self, messages, tools=None, cancel=None) -> dict:
         out = self._json(self._model_url('generateContent'), self._payload(messages, tools), cancel)
@@ -865,10 +869,10 @@ class GeminiProvider(Provider):
             for _e, data in _parse_sse(r.lines()):
                 obj = _loads(data)
                 if isinstance(obj, dict) and obj.get('error'):
-                    raise AIError('server', 'Gemini: ошибка в потоке')
+                    raise AIError('server', tr('Gemini: ошибка в потоке'))
                 cand = (obj.get('candidates') or [None])[0] if isinstance(obj, dict) else None
                 if not isinstance(cand, dict):
-                    raise AIError('bad_json', 'Gemini: фрагмент потока без candidates')
+                    raise AIError('bad_json', tr('Gemini: фрагмент потока без candidates'))
                 parts = (cand.get('content') or {}).get('parts') or []
                 got = True
                 for p in parts:
@@ -879,26 +883,26 @@ class GeminiProvider(Provider):
         finally:
             r.close()
         if not got or not finished:
-            raise AIError('stream_broken', 'Gemini: поток оборвался до finishReason')
+            raise AIError('stream_broken', tr('Gemini: поток оборвался до finishReason'))
 
 
 # --------------------------------------------------------------------------- Offline и Mock
 OFFLINE_RULES: list[tuple[str, str, dict]] = [
-    (r'сравн|изменени|compar', 'run_comparison', {}),
-    (r'эпох', 'list_epochs', {}),
-    (r'сло[йияе]|layers?', 'list_layers', {}),
-    (r'crs|систем[аы] координат|проекци', 'inspect_crs', {}),
-    (r'качеств[оа] регистрац|rmse|контрольн', 'registration_quality', {}),
-    (r'регистрац|совмест', 'run_registration', {'mode': 'orb'}),
-    (r'объект|здани|дорог|вод[аы]|лес', 'detect_objects', {}),
-    (r'статистик|roi|област[ьи] интереса', 'roi_statistics', {}),
-    (r'трек|динамик|отслеж', 'track_objects', {}),
-    (r'эксперимент|исследован', 'run_experiment', {'key': 'refinement', 'repeats': 1}),
-    (r'отч[её]т|report', 'export_report', {'filename': 'report.html'}),
-    (r'проект|сведени|информаци', 'project_info', {}),
+    (r'сравн|изменени|compar|chang', 'run_comparison', {}),  # i18n: skip
+    (r'эпох|epoch', 'list_epochs', {}),  # i18n: skip
+    (r'сло[йияе]|layers?', 'list_layers', {}),  # i18n: skip
+    (r'crs|систем[аы] координат|проекци|coordinate system|projection', 'inspect_crs', {}),  # i18n: skip
+    (r'качеств[оа] регистрац|rmse|контрольн|(registration|alignment) quality|check ?point|control point', 'registration_quality', {}),  # i18n: skip
+    (r'регистрац|совмест|registration|register|align', 'run_registration', {'mode': 'orb'}),  # i18n: skip
+    (r'объект|здани|дорог|вод[аы]|лес|object|building|road|water|forest', 'detect_objects', {}),  # i18n: skip
+    (r'статистик|roi|област[ьи] интереса|statistic|area of interest', 'roi_statistics', {}),  # i18n: skip
+    (r'трек|динамик|отслеж|track|dynamic', 'track_objects', {}),  # i18n: skip
+    (r'эксперимент|исследован|experiment|research', 'run_experiment', {'key': 'refinement', 'repeats': 1}),  # i18n: skip
+    (r'отч[её]т|report', 'export_report', {'filename': 'report.html'}),  # i18n: skip
+    (r'проект|сведени|информаци|project|info', 'project_info', {}),  # i18n: skip
 ]
 
-OFFLINE_HELP = ('Офлайн-режим AI Center работает без языковой модели: распознаются простые команды '
+OFFLINE_HELP = N_('Офлайн-режим AI Center работает без языковой модели: распознаются простые команды '
                 '(«слои», «эпохи», «CRS», «качество регистрации», «регистрация», «сравнить», «объекты», '
                 '«статистика», «трекинг», «эксперимент», «отчёт», «проект») и вызывают те же инструменты GIS. '
                 'Свободный диалог в этом режиме недоступен.')
@@ -924,7 +928,7 @@ def _offline_summary(content: str, limit: int = 1500) -> str:
         if isinstance(v, list):
             names = [str(x.get('name') or x.get('id') or x.get('class') or '') if isinstance(x, dict) else fmt(x)
                      for x in v[:8]]
-            return f'{len(v)} шт.: ' + '; '.join(n for n in names if n) + (' …' if len(v) > 8 else '')
+            return tr('{n} шт.: ', n=len(v)) + '; '.join(n for n in names if n) + (' …' if len(v) > 8 else '')
         if isinstance(v, dict):
             return ', '.join(f'{k}={fmt(x)}' for k, x in list(v.items())[:8])
         return str(v)
@@ -959,9 +963,9 @@ class OfflineProvider(Provider):
             for m in reversed(messages):
                 if m['role'] != 'tool':
                     break
-                results.append(f'{m.get("name", "инструмент")}: {_offline_summary(m.get("content", ""))}')
+                results.append(f'{m.get("name", tr("инструмент"))}: {_offline_summary(m.get("content", ""))}')
             return {'role': 'assistant', 'offline': True, 'tool_calls': [],
-                    'content': 'Офлайн-режим (без LLM). Результат инструмента:\n' + '\n'.join(reversed(results))}
+                    'content': tr('Офлайн-режим (без LLM). Результат инструмента:\n') + '\n'.join(reversed(results))}
         text = (last.get('content') or '').lower()
         allowed = {t['function']['name'] for t in (tools or [])}
         for pattern, tool, args in OFFLINE_RULES:
@@ -969,7 +973,7 @@ class OfflineProvider(Provider):
                 return {'role': 'assistant', 'offline': True, 'content': '',
                         'tool_calls': [{'id': f'offline_{int(time.time() * 1000)}', 'type': 'function',
                                         'function': {'name': tool, 'arguments': json.dumps(args)}}]}
-        return {'role': 'assistant', 'offline': True, 'content': OFFLINE_HELP, 'tool_calls': []}
+        return {'role': 'assistant', 'offline': True, 'content': tr(OFFLINE_HELP), 'tool_calls': []}
 
     def stream(self, messages, cancel=None) -> Iterator[str]:
         yield self.chat(messages, None, cancel)['content']
@@ -994,7 +998,7 @@ class MockProvider(Provider):
         if cancel is not None:
             cancel.check()
         self.received.append(list(messages))
-        step = self.script.pop(0) if self.script else {'content': 'ответ'}
+        step = self.script.pop(0) if self.script else {'content': 'ответ'}  # i18n: skip
         if isinstance(step, Exception):
             raise step
         return {'role': 'assistant', 'mock': True, 'content': ('[MOCK] ' + step['content']) if step.get('content')
@@ -1025,7 +1029,7 @@ EXTENSION_ADAPTERS = ('anthropic', 'gemini')
 
 def default_profile(provider: str, **overrides) -> ProviderProfile:
     if provider not in PRESETS:
-        raise AIError('config', f'Неизвестный провайдер: {provider}')
+        raise AIError('config', tr('Неизвестный провайдер: {provider}', provider=provider))
     pr = PRESETS[provider]
     prof = ProviderProfile(id=provider, provider=provider, endpoint=pr['endpoint'], model=pr['model'],
                            key_ref=provider)
@@ -1035,7 +1039,7 @@ def default_profile(provider: str, **overrides) -> ProviderProfile:
 def create_provider(profile: ProviderProfile, api_key: str | None = None) -> Provider:
     pr = PRESETS.get(profile.provider)
     if pr is None:
-        raise AIError('config', f'Неизвестный провайдер: {profile.provider}')
+        raise AIError('config', tr('Неизвестный провайдер: {provider}', provider=profile.provider))
     cls = pr['cls']
     if cls is OfflineProvider:
         return OfflineProvider(profile)

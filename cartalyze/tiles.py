@@ -22,6 +22,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import N_, tr
+
 KINDS = ('xyz', 'wms', 'wmts')
 MAX_TILE_BYTES = 4 * 2**20
 MAX_TILE_SIDE = 4096
@@ -58,28 +60,28 @@ class TileSource:
 
     def validate(self) -> None:
         if self.kind not in KINDS:
-            raise TileError('invalid', f'Тип источника: {KINDS}')
+            raise TileError('invalid', tr('Тип источника: {kinds}', kinds=KINDS))
         scheme = urllib.parse.urlsplit(self.url_template.replace('{', '').replace('}', '')).scheme
         if scheme not in ('http', 'https'):
-            raise TileError('invalid', 'Разрешены только адреса http/https')
+            raise TileError('invalid', tr('Разрешены только адреса http/https'))
         if not self.attribution.strip():
-            raise TileError('invalid', 'Не указана атрибуция источника')
+            raise TileError('invalid', tr('Не указана атрибуция источника'))
         if not self.license.strip():
-            raise TileError('invalid', 'Не указана лицензия источника')
+            raise TileError('invalid', tr('Не указана лицензия источника'))
         if self.paid or self.restricted:
-            raise TileError('invalid', 'Платные и закрытые источники не загружаются')
+            raise TileError('invalid', tr('Платные и закрытые источники не загружаются'))
         if not 0 <= self.max_zoom <= 24:
-            raise TileError('invalid', 'max_zoom должен быть 0..24')
+            raise TileError('invalid', tr('max_zoom должен быть 0..24'))
         if not 0 < self.rate_limit_per_s <= 50:
-            raise TileError('invalid', 'rate_limit_per_s должен быть в (0, 50]')
+            raise TileError('invalid', tr('rate_limit_per_s должен быть в (0, 50]'))
         if not 0 < self.timeout <= 120:
-            raise TileError('invalid', 'timeout должен быть в (0, 120] с')
+            raise TileError('invalid', tr('timeout должен быть в (0, 120] с'))
         if self.kind == 'xyz' and not all(k in self.url_template for k in ('{z}', '{x}', '{y}')):
-            raise TileError('invalid', 'Шаблон XYZ должен содержать {z}, {x}, {y}')
+            raise TileError('invalid', tr('Шаблон XYZ должен содержать {z}, {x}, {y}'))
         if self.kind in ('wms', 'wmts') and not self.layer:
-            raise TileError('invalid', 'Для WMS/WMTS нужен слой')
+            raise TileError('invalid', tr('Для WMS/WMTS нужен слой'))
         if self.kind == 'wmts' and not self.tile_matrix_set:
-            raise TileError('invalid', 'Для WMTS нужен TileMatrixSet')
+            raise TileError('invalid', tr('Для WMTS нужен TileMatrixSet'))
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -89,11 +91,11 @@ class TileSource:
 PRESETS: dict[str, TileSource] = {
     'osm': TileSource(
         'OpenStreetMap Standard', 'xyz', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-        '© участники OpenStreetMap', 'ODbL 1.0 (данные); тайлы — по Tile Usage Policy OSMF',
+        N_('© участники OpenStreetMap'), N_('ODbL 1.0 (данные); тайлы — по Tile Usage Policy OSMF'),
         max_zoom=19, allowed_cache=True, rate_limit_per_s=1.0,
         usage_policy='https://operations.osmfoundation.org/policies/tiles/',
-        notes='Только интерактивный просмотр малыми объёмами; массовая загрузка запрещена политикой; '
-              'обязателен корректный User-Agent и видимая атрибуция.'),
+        notes=N_('Только интерактивный просмотр малыми объёмами; массовая загрузка запрещена политикой; '
+                 'обязателен корректный User-Agent и видимая атрибуция.')),
 }
 
 
@@ -116,7 +118,7 @@ def tile_to_lonlat(x: float, y: float, z: int) -> tuple[float, float]:
 
 def tiles_for_bbox(west: float, south: float, east: float, north: float, z: int) -> list[tuple[int, int, int]]:
     if not (west < east and south < north):
-        raise TileError('invalid', 'Некорректный bbox')
+        raise TileError('invalid', tr('Некорректный bbox'))
     x0, y0 = lonlat_to_tile(west, north, z)
     x1, y1 = lonlat_to_tile(east, south, z)
     n = 2 ** z
@@ -124,7 +126,8 @@ def tiles_for_bbox(west: float, south: float, east: float, north: float, z: int)
     ys = range(max(0, int(math.floor(y0))), min(n - 1, int(math.floor(y1 - 1e-9))) + 1)
     tiles = [(z, x, y) for y in ys for x in xs]
     if len(tiles) > MAX_TILES_PER_REQUEST:
-        raise TileError('limit', f'Запрошено {len(tiles)} тайлов (лимит {MAX_TILES_PER_REQUEST}); уменьшите масштаб')
+        raise TileError('limit', tr('Запрошено {n} тайлов (лимит {limit}); уменьшите масштаб',
+                                    n=len(tiles), limit=MAX_TILES_PER_REQUEST))
     return tiles
 
 
@@ -140,7 +143,7 @@ def tile_bounds_3857(z: int, x: int, y: int) -> tuple[float, float, float, float
 def build_url(src: TileSource, z: int, x: int, y: int, size: int = 256) -> str:
     src.validate()
     if z > src.max_zoom or z < 0:
-        raise TileError('invalid', f'Масштаб {z} вне 0..{src.max_zoom}')
+        raise TileError('invalid', tr('Масштаб {z} вне 0..{max_zoom}', z=z, max_zoom=src.max_zoom))
     if src.kind == 'xyz':
         return src.url_template.replace('{z}', str(z)).replace('{x}', str(x)).replace('{y}', str(y))
     if src.kind == 'wms':
@@ -152,7 +155,7 @@ def build_url(src: TileSource, z: int, x: int, y: int, size: int = 256) -> str:
         elif src.crs.upper() == 'EPSG:3857':
             bbox = ','.join(repr(v) for v in tile_bounds_3857(z, x, y))
         else:
-            raise TileError('invalid', 'WMS: поддерживаются CRS EPSG:3857 и EPSG:4326')
+            raise TileError('invalid', tr('WMS: поддерживаются CRS EPSG:3857 и EPSG:4326'))
         q = {'SERVICE': 'WMS', 'VERSION': '1.3.0', 'REQUEST': 'GetMap', 'LAYERS': src.layer, 'STYLES': '',
              'CRS': src.crs, 'BBOX': bbox, 'WIDTH': size, 'HEIGHT': size, 'FORMAT': src.image_format}
     else:
@@ -195,14 +198,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def decode_image(data: bytes) -> np.ndarray:
     import cv2
     if len(data) > MAX_TILE_BYTES:
-        raise TileError('limit', 'Тайл больше допустимого размера')
+        raise TileError('limit', tr('Тайл больше допустимого размера'))
     if not (data[:8] == b'\x89PNG\r\n\x1a\n' or data[:3] == b'\xff\xd8\xff'):
-        raise TileError('decode', 'Ответ не является изображением PNG/JPEG')
+        raise TileError('decode', tr('Ответ не является изображением PNG/JPEG'))
     arr = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     if arr is None:
-        raise TileError('decode', 'Не удалось декодировать изображение')
+        raise TileError('decode', tr('Не удалось декодировать изображение'))
     if max(arr.shape[:2]) > MAX_TILE_SIDE:
-        raise TileError('limit', 'Слишком большое изображение тайла')
+        raise TileError('limit', tr('Слишком большое изображение тайла'))
     return arr[:, :, ::-1].copy()     # BGR -> RGB
 
 
@@ -248,12 +251,12 @@ class TileClient:
                     raise TileError('http', f'HTTP {status}')
                 data = resp.read(MAX_TILE_BYTES + 1)
         except urllib.error.HTTPError as exc:
-            raise TileError('http', f'Сервер ответил HTTP {exc.code}') from exc
+            raise TileError('http', tr('Сервер ответил HTTP {code}', code=exc.code)) from exc
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
-            raise TileError('offline', f'Сетевой источник недоступен (нет сети или сервер не отвечает): '
-                                       f'{getattr(exc, "reason", exc)}') from exc
+            raise TileError('offline', tr('Сетевой источник недоступен (нет сети или сервер не отвечает): {reason}',
+                                          reason=getattr(exc, "reason", exc))) from exc
         if len(data) > MAX_TILE_BYTES:
-            raise TileError('limit', 'Тайл больше допустимого размера')
+            raise TileError('limit', tr('Тайл больше допустимого размера'))
         if cp is not None:
             cp.parent.mkdir(parents=True, exist_ok=True)
             tmp = cp.with_suffix('.part')

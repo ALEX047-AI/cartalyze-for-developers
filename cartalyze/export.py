@@ -15,17 +15,18 @@ from shapely.geometry import Polygon
 
 from .analysis import AnalysisResult, change_heatmap
 from .geo import GeoError
+from .i18n import N_, language, tr
 from .io_raster import load_raster, save_geotiff, save_jpeg, save_png
 from .io_vector import Feature, FeatureSet, load_geojson, save_geojson
 
 EXPORT_FORMATS = ('png', 'jpeg', 'geotiff', 'geojson', 'csv', 'json', 'html', 'difference', 'heatmap')
 EXPORT_EXT = {'png': 'png', 'jpeg': 'jpg', 'geotiff': 'tif', 'geojson': 'geojson', 'csv': 'csv',
               'json': 'json', 'html': 'html', 'difference': 'png', 'heatmap': 'png'}
-EXPORT_LABELS = {'png': 'Изображение PNG (наложение различий)', 'jpeg': 'Изображение JPEG',
-                 'geotiff': 'GeoTIFF (маска различий)', 'geojson': 'GeoJSON (контуры различий)',
-                 'csv': 'CSV (таблица областей)', 'json': 'JSON (метаданные)', 'html': 'HTML-отчёт',
-                 'difference': 'Карта модуля различия (PNG со шкалой)',
-                 'heatmap': 'Тепловая карта различий (PNG со шкалой)'}
+EXPORT_LABELS = {'png': N_('Изображение PNG (наложение различий)'), 'jpeg': N_('Изображение JPEG'),
+                 'geotiff': N_('GeoTIFF (маска различий)'), 'geojson': N_('GeoJSON (контуры различий)'),
+                 'csv': N_('CSV (таблица областей)'), 'json': N_('JSON (метаданные)'), 'html': N_('HTML-отчёт'),
+                 'difference': N_('Карта модуля различия (PNG со шкалой)'),
+                 'heatmap': N_('Тепловая карта различий (PNG со шкалой)')}
 HEATMAP_SIGMA_PX = 15.0
 OUTSIDE_RGB = (200, 200, 200)        # вне области сравнения
 LEGEND_H = 64
@@ -54,7 +55,7 @@ def changes_polygons(result: AnalysisResult, min_pixels: int = 1, max_contours: 
     контуров после отбора: при превышении ExportError с рекомендацией (дефект 6 полевых испытаний: 568 тыс. контуров
     не экспортировались за 25 мин). ``cancel`` — CancelToken (проверяется по ходу)."""
     if result.georef is None or result.georef.crs is None:
-        raise GeoError('Эталон не геореферирован: экспорт GeoJSON координат невозможен')
+        raise GeoError(tr('Эталон не геореферирован: экспорт GeoJSON координат невозможен'))
     mask = result.changes.astype(np.uint8)
     contours, hierarchy = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     polygons: list[Polygon] = []
@@ -67,8 +68,9 @@ def changes_polygons(result: AnalysisResult, min_pixels: int = 1, max_contours: 
         keep = np.ones(len(contours), bool)
     n = int(keep.sum())
     if n > max_contours:
-        raise ExportError(f'Слишком много контуров для GeoJSON: {n} (предел {max_contours}). Увеличьте '
-                          'минимальную площадь области, используйте метод robust или экспорт маски GeoTIFF')
+        raise ExportError(tr('Слишком много контуров для GeoJSON: {n} (предел {max_contours}). Увеличьте '
+                             'минимальную площадь области, используйте метод robust или экспорт маски GeoTIFF',
+                             n=n, max_contours=max_contours))
     for i, cnt in enumerate(contours):
         if cancel is not None and i % 2000 == 0:
             cancel.check()
@@ -103,7 +105,7 @@ def export_result(result: AnalysisResult, reference_rgb: np.ndarray, fmt: str, p
     """Записать результат и (по умолчанию) прочитать обратно для проверки."""
     fmt = fmt.lower()
     if fmt not in EXPORT_FORMATS:
-        raise ExportError(f'Формат экспорта: {EXPORT_FORMATS}')
+        raise ExportError(tr('Формат экспорта: {formats}', formats=EXPORT_FORMATS))
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     meta = {**result.metadata, 'statistics': _plain(result.statistics),
@@ -125,21 +127,21 @@ def export_result(result: AnalysisResult, reference_rgb: np.ndarray, fmt: str, p
         if verify:
             back = load_raster(p)
             if not np.array_equal(back.array, mask):
-                raise ExportError('Проверка чтения GeoTIFF: данные не совпадают')
+                raise ExportError(tr('Проверка чтения GeoTIFF: данные не совпадают'))
             if result.georef is not None and (back.geo is None or back.geo.crs != result.georef.crs or
                                                not np.allclose(back.geo.transform, result.georef.transform)):
-                raise ExportError('Проверка чтения GeoTIFF: привязка не совпадает')
+                raise ExportError(tr('Проверка чтения GeoTIFF: привязка не совпадает'))
             check = {'verified': True, 'georeferenced': back.geo is not None}
     elif fmt == 'geojson':
         polys = changes_polygons(result)
-        feats = [Feature(g, {'id': i + 1, 'pixels_note': 'контур области различий'}, i + 1)
+        feats = [Feature(g, {'id': i + 1, 'pixels_note': tr('контур области различий')}, i + 1)
                  for i, g in enumerate(polys)]
         fs = FeatureSet(feats, result.georef.crs)
         save_geojson(p, fs)
         if verify:
             back = load_geojson(p)
             if len(back.features) != len(feats):
-                raise ExportError('Проверка чтения GeoJSON: число объектов не совпадает')
+                raise ExportError(tr('Проверка чтения GeoJSON: число объектов не совпадает'))
             check = {'verified': True, 'features': len(back.features)}
     elif fmt == 'csv':
         with p.open('w', newline='', encoding='utf-8') as f:
@@ -153,14 +155,14 @@ def export_result(result: AnalysisResult, reference_rgb: np.ndarray, fmt: str, p
             with p.open(encoding='utf-8') as f:
                 rows = list(csv.reader(f))
             if len(rows) - 1 != len(result.regions):
-                raise ExportError('Проверка чтения CSV: число строк не совпадает')
+                raise ExportError(tr('Проверка чтения CSV: число строк не совпадает'))
             check = {'verified': True, 'rows': len(rows) - 1}
     elif fmt == 'json':
         payload = {**meta, 'regions': result.regions}
         p.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding='utf-8')
         if verify:
             if json.loads(p.read_text(encoding='utf-8'))['changes_sha256'] != meta['changes_sha256']:
-                raise ExportError('Проверка чтения JSON: контрольная сумма не совпадает')
+                raise ExportError(tr('Проверка чтения JSON: контрольная сумма не совпадает'))
             check = {'verified': True}
     elif fmt in ('difference', 'heatmap'):
         image, info = (difference_image(result, reference_rgb) if fmt == 'difference'
@@ -175,7 +177,7 @@ def export_result(result: AnalysisResult, reference_rgb: np.ndarray, fmt: str, p
         if verify:
             text = p.read_text(encoding='utf-8')
             if meta['changes_sha256'] not in text:
-                raise ExportError('Проверка чтения HTML: метаданные отсутствуют')
+                raise ExportError(tr('Проверка чтения HTML: метаданные отсутствуют'))
             check = {'verified': True}
     return {'path': str(p), 'format': fmt, 'bytes': p.stat().st_size, 'check': check}
 
@@ -200,7 +202,7 @@ def difference_map(result: AnalysisResult, reference_rgb: np.ndarray) -> np.ndar
     ref = np.asarray(reference_rgb, np.uint8)
     reg = np.asarray(result.registered, np.uint8)
     if ref.shape != reg.shape:
-        raise ExportError('Размер эталона не совпадает с результатом: карту различия построить нельзя')
+        raise ExportError(tr('Размер эталона не совпадает с результатом: карту различия построить нельзя'))
     d = cv2.absdiff(ref, reg)
     d = d.max(axis=2) if d.ndim == 3 else d
     d[~domain] = 0
@@ -218,7 +220,7 @@ def difference_image(result: AnalysisResult, reference_rgb: np.ndarray) -> tuple
     rgb = _colorize(d.astype(np.float32) / 255.0, cv2.COLORMAP_INFERNO)
     rgb[~_comparison_domain(result)] = OUTSIDE_RGB
     return rgb, {'kind': 'difference', 'colormap': cv2.COLORMAP_INFERNO, 'vmin': 0.0, 'vmax': 255.0,
-                 'title': 'Модуль различия (уровни 0–255); серое — вне сравнения',
+                 'title': tr('Модуль различия (уровни 0–255); серое — вне сравнения'),
                  'method': result.params.method}
 
 
@@ -237,7 +239,7 @@ def heatmap_image(result: AnalysisResult, reference_rgb: np.ndarray,
     out[~_comparison_domain(result)] = OUTSIDE_RGB
     return out, {'kind': 'heatmap', 'colormap': cv2.COLORMAP_TURBO, 'vmin': 0.0, 'vmax': vmax,
                  'sigma_px': float(sigma_px),
-                 'title': f'Плотность различий (доля пикселей, σ = {sigma_px:g} px)'}
+                 'title': tr('Плотность различий (доля пикселей, σ = {sigma_px:g} px)', sigma_px=sigma_px)}
 
 
 def _font(size: int):
@@ -289,14 +291,14 @@ def _verify_scaled_png(path: Path, canvas: np.ndarray, image_shape, digest: str)
         arr = np.asarray(im.convert('RGB'))
         text = im.text.get('cartalyze') if hasattr(im, 'text') else None
     if arr.shape != canvas.shape or not np.array_equal(arr, canvas):
-        raise ExportError('Проверка чтения PNG: пиксели карты/шкалы не совпадают')
+        raise ExportError(tr('Проверка чтения PNG: пиксели карты/шкалы не совпадают'))
     try:
         info = json.loads(text or '')
     except ValueError as exc:
-        raise ExportError('Проверка чтения PNG: метаданные шкалы отсутствуют') from exc
+        raise ExportError(tr('Проверка чтения PNG: метаданные шкалы отсутствуют')) from exc
     if info.get('changes_sha256') != digest or [info.get('image_height'), info.get('image_width')] != \
             [int(image_shape[0]), int(image_shape[1])]:
-        raise ExportError('Проверка чтения PNG: метаданные шкалы не совпадают')
+        raise ExportError(tr('Проверка чтения PNG: метаданные шкалы не совпадают'))
     return {'verified': True, 'shape': list(arr.shape), 'image_shape': [int(image_shape[0]), int(image_shape[1])],
             'scale': [info['vmin'], info['vmax']]}
 
@@ -309,9 +311,9 @@ def _verify_image(path: Path, shape, exact=None) -> dict:
     with Image.open(path) as im:
         arr = np.asarray(im.convert('RGB'))
     if arr.shape != tuple(shape):
-        raise ExportError('Проверка чтения изображения: размер не совпадает')
+        raise ExportError(tr('Проверка чтения изображения: размер не совпадает'))
     if exact is not None and not np.array_equal(arr, exact):
-        raise ExportError('Проверка чтения PNG: пиксели не совпадают')
+        raise ExportError(tr('Проверка чтения PNG: пиксели не совпадают'))
     return {'verified': True, 'shape': list(arr.shape)}
 
 
@@ -322,18 +324,21 @@ def build_html(result: AnalysisResult, overlay: np.ndarray, meta: dict) -> str:
     s = result.statistics
     esc = html.escape
     rows = ''.join(f'<tr><td>{esc(str(k))}</td><td>{esc(str(v))}</td></tr>' for k, v in [
-        ('Версия Cartalyze', meta['cartalyze_version']), ('Движок', meta['engine']),
-        ('Регистрация', result.params.registration), ('Метод сравнения', result.params.method),
-        ('Порог', result.params.threshold), ('RMSE подгонки, пикс.', f'{result.fit_rmse_px:.4f}'),
-        ('RMSE на независимых точках, пикс.', result.validation_rmse_px if result.validation_rmse_px is not None else 'не задано'),
-        ('Пикселей перекрытия', s['overlap_pixels']), ('Пикселей различий', s['changed_pixels']),
-        ('Областей', s['regions']), ('SHA-256 маски', meta['changes_sha256'])])
+        (tr('Версия Cartalyze'), meta['cartalyze_version']), (tr('Движок'), meta['engine']),
+        (tr('Регистрация'), result.params.registration), (tr('Метод сравнения'), result.params.method),
+        (tr('Порог'), result.params.threshold), (tr('RMSE подгонки, пикс.'), f'{result.fit_rmse_px:.4f}'),
+        (tr('RMSE на независимых точках, пикс.'),
+         result.validation_rmse_px if result.validation_rmse_px is not None else tr('не задано')),
+        (tr('Пикселей перекрытия'), s['overlap_pixels']), (tr('Пикселей различий'), s['changed_pixels']),
+        (tr('Областей'), s['regions']), (tr('SHA-256 маски'), meta['changes_sha256'])])
     warns = ''.join(f'<li>{esc(w)}</li>' for w in result.warnings)
-    return (f'<!doctype html><html lang="ru"><meta charset="utf-8"><title>Отчёт Cartalyze</title>'
+    title = esc(tr('Отчёт Cartalyze'))
+    return (f'<!doctype html><html lang="{language()}"><meta charset="utf-8"><title>{title}</title>'
             '<style>body{font:14px sans-serif;max-width:960px;margin:2em auto}td{padding:2px 10px;'
-            'border-bottom:1px solid #ccc}img{max-width:100%}</style><h1>Отчёт Cartalyze</h1>'
-            f'<p><b>{esc(meta["disclaimer"])}</b></p><img alt="Различия" src="data:image/png;base64,{img}">'
-            f'<table>{rows}</table><h2>Предупреждения</h2><ul>{warns}</ul>'
+            f'border-bottom:1px solid #ccc}}img{{max-width:100%}}</style><h1>{title}</h1>'
+            f'<p><b>{esc(meta["disclaimer"])}</b></p><img alt="{esc(tr("Различия"))}" '
+            f'src="data:image/png;base64,{img}">'
+            f'<table>{rows}</table><h2>{esc(tr("Предупреждения"))}</h2><ul>{warns}</ul>'
             f'<p>{esc(s["method_note"])}</p></html>')
 
 
@@ -342,7 +347,7 @@ def export_rois(project, result: AnalysisResult | None, fmt: str, path: str | Pa
     from shapely.geometry import box
     rows = project.roi_statistics(result)
     if not rows:
-        raise ExportError('В проекте нет областей интереса')
+        raise ExportError(tr('В проекте нет областей интереса'))
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     if fmt == 'csv':
@@ -354,12 +359,12 @@ def export_rois(project, result: AnalysisResult | None, fmt: str, path: str | Pa
                             r['changed_fraction']])
         with p.open(encoding='utf-8') as f:
             if len(list(csv.reader(f))) - 1 != len(rows):
-                raise ExportError('Проверка чтения CSV: число строк не совпадает')
+                raise ExportError(tr('Проверка чтения CSV: число строк не совпадает'))
     elif fmt == 'geojson':
         ref = project.layer_by_role('reference')
         geo = project.georef_of(ref.id) if ref is not None else None
         if geo is None or geo.crs is None:
-            raise GeoError('Эталон не геореферирован: GeoJSON областей невозможен, используйте CSV')
+            raise GeoError(tr('Эталон не геореферирован: GeoJSON областей невозможен, используйте CSV'))
         feats = []
         for r in rows:
             xy = geo.pixel_to_xy([[r['x'] - 0.5, r['y'] - 0.5], [r['x'] + r['w'] - 0.5, r['y'] + r['h'] - 0.5]])
@@ -367,7 +372,7 @@ def export_rois(project, result: AnalysisResult | None, fmt: str, path: str | Pa
             feats.append(Feature(box(*xy.min(axis=0), *xy.max(axis=0)), props, r['id']))
         save_geojson(p, FeatureSet(feats, geo.crs))
         if len(load_geojson(p).features) != len(rows):
-            raise ExportError('Проверка чтения GeoJSON: число объектов не совпадает')
+            raise ExportError(tr('Проверка чтения GeoJSON: число объектов не совпадает'))
     else:
-        raise ExportError("Формат: 'geojson' или 'csv'")
+        raise ExportError(tr("Формат: 'geojson' или 'csv'"))
     return {'path': str(p), 'format': fmt, 'rois': len(rows)}

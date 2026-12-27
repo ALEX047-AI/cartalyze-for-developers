@@ -4,6 +4,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from .i18n import tr
+
 
 @dataclass(frozen=True)
 class AutoRegistration:
@@ -18,11 +20,11 @@ class AutoRegistration:
 
 def _gray(image):
     image=np.asarray(image)
-    if not image.size: raise ValueError('Пустое изображение')
+    if not image.size: raise ValueError(tr('Пустое изображение'))
     if image.ndim==2: return image.astype(np.uint8)
     if image.ndim==3 and image.shape[2]==3:
         return cv2.cvtColor(image.astype(np.uint8),cv2.COLOR_RGB2GRAY)
-    raise ValueError('Ожидается grayscale или RGB изображение')
+    raise ValueError(tr('Ожидается grayscale или RGB изображение'))
 
 MIN_INLIERS = 8            # аффинное преобразование по 3–7 точкам подгоняется почти точно — RMSE ничего не доказывает
 MIN_SPREAD = 0.01          # выпуклая оболочка инлайеров — не меньше 1 % площади совмещаемого изображения
@@ -38,28 +40,27 @@ def check_plausible(matrix, inlier_source, moving_shape, reference_shape):
     сообщил пользователю и предложил ручные опорные точки."""
     n = len(inlier_source)
     if n < MIN_INLIERS:
-        raise ValueError(f'Автоматическая регистрация ненадёжна: {n} инлайеров RANSAC (нужно не менее {MIN_INLIERS}); '
-                         'используйте ручные опорные точки')
+        raise ValueError(tr('Автоматическая регистрация ненадёжна: {n} инлайеров RANSAC (нужно не менее {m}); '
+                         'используйте ручные опорные точки', n=n, m=MIN_INLIERS))
     hm, wm = moving_shape[:2]
     hull = cv2.convexHull(np.float32(inlier_source)).reshape(-1, 2)
     area = abs(float(cv2.contourArea(hull))) if len(hull) >= 3 else 0.0
     if area < MIN_SPREAD * hm * wm:
-        raise ValueError('Автоматическая регистрация ненадёжна: инлайеры сосредоточены на малом участке '
-                         f'({area / (hm * wm):.2%} площади); используйте ручные опорные точки')
+        raise ValueError(tr('Автоматическая регистрация ненадёжна: инлайеры сосредоточены на малом участке ({p:.2%} площади); '
+                            'используйте ручные опорные точки', p=area / (hm * wm)))
     lin = np.asarray(matrix, float)[:2, :2]
     sv = np.linalg.svd(lin, compute_uv=False)
     if np.linalg.det(lin) <= 0 or sv.min() < SCALE_RANGE[0] or sv.max() > SCALE_RANGE[1] or sv.max() / sv.min() > MAX_ANISOTROPY:
-        raise ValueError('Автоматическая регистрация дала неправдоподобное преобразование '
-                         f'(масштабы {sv.max():.3g}/{sv.min():.3g}, det {np.linalg.det(lin):.3g}); '
-                         'используйте ручные опорные точки')
+        raise ValueError(tr('Автоматическая регистрация дала неправдоподобное преобразование (масштабы {a:.3g}/{b:.3g}, '
+                            'det {d:.3g}); используйте ручные опорные точки', a=sv.max(), b=sv.min(), d=np.linalg.det(lin)))
     hr, wr = reference_shape[:2]
     corners = np.float64([[0, 0], [wm, 0], [wm, hm], [0, hm]])
     warped = corners @ lin.T + np.asarray(matrix, float)[:2, 2]
     ref_rect = np.float32([[0, 0], [wr, 0], [wr, hr], [0, hr]])
     inter, _ = cv2.intersectConvexConvex(np.float32(warped), ref_rect)
     if inter < MIN_OVERLAP * wr * hr:
-        raise ValueError('Автоматическая регистрация: совмещённое изображение почти не перекрывает опорное '
-                         f'({inter / (wr * hr):.1%}); используйте ручные опорные точки')
+        raise ValueError(tr('Автоматическая регистрация: совмещённое изображение почти не перекрывает опорное ({p:.1%}); '
+                            'используйте ручные опорные точки', p=inter / (wr * hr)))
 
 
 TILE_CORE = 2048          # признаки крупных листов ищутся по фрагментам полного разрешения
@@ -104,19 +105,19 @@ def automatic_affine(reference, moving, method='ORB', max_features=3500,
                      validation=None, seed=17):
     """Возвращает преобразование moving -> reference. Валидация независима от matching."""
     method=method.upper()
-    if method not in ('ORB','SIFT'): raise ValueError('Метод должен быть ORB или SIFT')
+    if method not in ('ORB','SIFT'): raise ValueError(tr('Метод должен быть ORB или SIFT'))
     if max_features<20 or not (0<ratio<1) or reprojection_threshold<=0:
-        raise ValueError('Некорректные параметры регистрации')
+        raise ValueError(tr('Некорректные параметры регистрации'))
     moving_gray=_gray(moving); reference_gray=_gray(reference)
     kp_src,desc_src=detect_features(moving_gray,method,max_features)
     kp_dst,desc_dst=detect_features(reference_gray,method,max_features)
     if desc_src is None or desc_dst is None or len(kp_src)<3 or len(kp_dst)<3:
-        raise ValueError('Недостаточно признаков для автоматической регистрации')
+        raise ValueError(tr('Недостаточно признаков для автоматической регистрации'))
     norm=cv2.NORM_HAMMING if method=='ORB' else cv2.NORM_L2
     pairs=cv2.BFMatcher(norm).knnMatch(desc_src,desc_dst,k=2)
     good=[first for pair in pairs if len(pair)==2 for first,second in [pair]
           if first.distance < ratio*second.distance]
-    if len(good)<3: raise ValueError('Недостаточно надёжных соответствий')
+    if len(good)<3: raise ValueError(tr('Недостаточно надёжных соответствий'))
     source=np.float64([kp_src[m.queryIdx] for m in good])
     target=np.float64([kp_dst[m.trainIdx] for m in good])
     cv2.setRNGSeed(seed)
@@ -124,7 +125,7 @@ def automatic_affine(reference, moving, method='ORB', max_features=3500,
         ransacReprojThreshold=reprojection_threshold,maxIters=5000,confidence=0.995,
         refineIters=15)
     if matrix is None or mask is None or int(mask.sum())<3:
-        raise ValueError('RANSAC не смог оценить преобразование')
+        raise ValueError(tr('RANSAC не смог оценить преобразование'))
     inliers=mask.reshape(-1).astype(bool)
     check_plausible(matrix, source[inliers], moving_gray.shape, reference_gray.shape)
     predicted=cv2.transform(source[inliers][None,:,:],matrix)[0]
@@ -133,7 +134,7 @@ def automatic_affine(reference, moving, method='ORB', max_features=3500,
     if validation is not None:
         src,dst=(np.asarray(x,dtype=np.float64) for x in validation)
         if src.shape!=dst.shape or src.ndim!=2 or src.shape[1]!=2 or not len(src) or not np.isfinite(src).all() or not np.isfinite(dst).all():
-            raise ValueError('Неверные независимые контрольные точки')
+            raise ValueError(tr('Неверные независимые контрольные точки'))
         pred=cv2.transform(src[None,:,:],matrix)[0]
         validation_rmse=float(np.sqrt(np.mean(np.sum((pred-dst)**2,axis=1))))
     return AutoRegistration(matrix,source,target,inliers,method,len(good),rmse,validation_rmse)

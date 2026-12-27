@@ -1,0 +1,18 @@
+{
+ "Перспектива": "Perspective",
+ "Сверху": "Top",
+ "Низкий угол": "Low angle",
+ "Предустановка камеры: {presets}": "Camera preset: {presets}",
+ "Плоский режим: нет данных высот": "Flat mode: no elevation data",
+ "Плоский режим: DEM не содержит пригодных высот": "Flat mode: the DEM contains no usable elevations",
+ "не указан": "not specified",
+ "не указаны в источнике": "not specified in the source",
+ "DEM: {source}; {width}×{height} ячеек; высоты {lo:.6g}…{hi:.6g} ({units})": "DEM: {source}; {width}×{height} cells; elevations {lo:.6g}…{hi:.6g} ({units})",
+ "; без значения {nodata_fraction:.1%}": "; no data: {nodata_fraction:.1%}",
+ "DEM должен быть одноканальным растром": "The DEM must be a single-band raster",
+ "DEM не содержит конечных значений": "The DEM contains no finite values",
+ "Ожидается RGB uint8 текстура не меньше 2x2": "An RGB uint8 texture of at least 2x2 is expected",
+ "Слишком малый размер кадра": "The frame size is too small",
+ "Маска и карта должны быть одного размера": "The mask and the map must be the same size",
+ "Высоты и карта должны быть одного размера": "The elevations and the map must be the same size"
+}

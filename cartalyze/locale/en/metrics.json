@@ -1,0 +1,7 @@
+{
+ "Маски должны быть двумерными и одного размера": "Masks must be two-dimensional and the same size",
+ "Область оценки не совпадает по размеру с масками": "The evaluation region size does not match the masks",
+ "Область оценки пуста": "The evaluation region is empty",
+ "Ожидаются непустые массивы точек Nx2 одинаковой формы": "Expected non-empty Nx2 point arrays of the same shape",
+ "min_iou должен быть в (0, 1]": "min_iou must be in (0, 1]"
+}

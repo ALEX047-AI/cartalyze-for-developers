@@ -1,0 +1,21 @@
+{
+ "аффинное": "affine",
+ "полином 2-й степени": "2nd-order polynomial",
+ "проективное": "projective",
+ "авто": "auto",
+ "Опорные точки вырождены (три на одной прямой): проективная модель не определена": "Control points are degenerate (three on one line): the projective model is not defined",
+ "Неизвестная модель привязки: {model}": "Unknown georeferencing model: {model}",
+ "Число пиксельных и мировых точек должно совпадать": "The number of pixel points and world points must match",
+ "Для модели «{model}» нужно не менее {need} точек (задано {n})": "The “{model}” model needs at least {need} points ({n} given)",
+ "Опорные точки вырождены (коллинеарны или слишком близки): модель не определена": "Control points are degenerate (collinear or too close): the model is not defined",
+ "Для привязки нужно не менее 3 опорных точек (задано {n})": "Georeferencing needs at least 3 control points ({n} given)",
+ "Размер пикселя по осям различается более чем в 10 раз: проверьте точки": "Pixel size differs by more than 10 times between the axes: check the points",
+ "Точек мало: каждая точка оценивается экстраполяцией по остальным, поэтому ошибка «без точки» завышена. Добавьте точки внутри листа, например узлы сетки градусов.": "Too few points: each point is estimated by extrapolating from the others, so the leave-one-out error is overstated. Add points inside the sheet, for example graticule nodes.",
+ "Результат нельзя записать поверх исходного файла": "The result cannot be written over the source file",
+ "Проверка чтения GeoTIFF: привязка не совпала": "GeoTIFF read-back check: the georeferencing did not match",
+ "Пересчёт даёт растр намного больше исходного: проверьте точки и модель": "Resampling would produce a raster much larger than the source: check the points and the model",
+ "Обратное преобразование неточно ({inv_err:.2f} пикс): модель слишком искривлена": "The inverse transformation is inaccurate ({inv_err:.2f} px): the model is too curved",
+ "Интерполяция обратного преобразования неточна: модель слишком искривлена": "Interpolation of the inverse transformation is inaccurate: the model is too curved",
+ "Шаг сетки должен быть положительным": "The grid step must be positive",
+ "Слишком много узлов: увеличьте шаг сетки": "Too many nodes: increase the grid step"
+}

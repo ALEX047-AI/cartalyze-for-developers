@@ -3,29 +3,30 @@ import numpy as np
 
 from .comparison import difference_mask
 from .engines import AnalysisOutput
+from .i18n import tr
 
 
 def analyze_gdal(gdal, reference, moving, source_points, target_points, validation, threshold):
     a, b = np.asarray(reference), np.asarray(moving)
     for image in (a, b):
         if image.ndim != 3 or image.shape[2] != 3 or not image.size or image.dtype != np.uint8:
-            raise ValueError('Ожидаются RGB uint8 HxWx3')
+            raise ValueError(tr('Ожидаются RGB uint8 HxWx3'))
     src, dst = np.asarray(source_points, dtype=float), np.asarray(target_points, dtype=float)
     if src.ndim != 2 or src.shape[1] != 2 or src.shape != dst.shape or len(src) < 3 or not np.isfinite(src).all() or not np.isfinite(dst).all():
-        raise ValueError('Нужны >=3 конечных пар точек Nx2')
+        raise ValueError(tr('Нужны >=3 конечных пар точек Nx2'))
     # GDAL pixel corners vs Cartalyze pixel centers; north-up synthetic grid.
     gcps = [gdal.GCP(float(u+.5), float(-v-.5), 0., float(x+.5), float(y+.5)) for (x,y),(u,v) in zip(src,dst)]
     gt = gdal.GCPsToGeoTransform(gcps, 1)
     if gt is None:
-        raise ValueError('GDAL не смог оценить affine')
+        raise ValueError(tr('GDAL не смог оценить affine'))
     c, xx, xy, d, yx, yy = gt
     matrix = np.array([[xx,xy,c+.5*(xx+xy)-.5],[-yx,-yy,-d-.5*(yx+yy)-.5]])
     if not np.isfinite(matrix).all() or np.linalg.matrix_rank(matrix[:,:2]) != 2:
-        raise ValueError('Вырожденное преобразование')
+        raise ValueError(tr('Вырожденное преобразование'))
     def rmse(s,t):
         s,t = np.asarray(s,dtype=float),np.asarray(t,dtype=float)
         if s.ndim != 2 or s.shape[1] != 2 or s.shape != t.shape or not len(s) or not np.isfinite(s).all() or not np.isfinite(t).all():
-            raise ValueError('Неверные контрольные точки')
+            raise ValueError(tr('Неверные контрольные точки'))
         return float(np.sqrt(np.mean(np.sum((s @ matrix[:,:2].T + matrix[:,2]-t)**2,axis=1))))
     h,w = a.shape[:2]
     def warp(data, algorithm):

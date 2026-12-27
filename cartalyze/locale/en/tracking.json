@@ -1,0 +1,11 @@
+{
+ "Эпоха {id}: дата должна быть ГГГГ[-ММ[-ДД]]": "Epoch {id}: the date must be YYYY[-MM[-DD]]",
+ "Объект {id}: пустая или невалидная геометрия": "Object {id}: empty or invalid geometry",
+ "Для отслеживания нужны как минимум две эпохи": "Tracking needs at least two epochs",
+ "Параметры: 0<iou_threshold<=1, max_distance>=0, допуск>=0": "Parameters: 0<iou_threshold<=1, max_distance>=0, tolerance>=0",
+ "Эпохи в разных CRS: {crs}; приведите к общей системе координат": "Epochs are in different CRSs: {crs}; bring them to a common coordinate system",
+ "Идентификаторы эпох должны быть уникальны": "Epoch identifiers must be unique",
+ "Эпохи A и B не найдены": "Epochs A and B not found",
+ "Пара эпох не найдена": "Epoch pair not found",
+ "Нет неоднозначного события с такими объектами": "There is no ambiguous event with these objects"
+}

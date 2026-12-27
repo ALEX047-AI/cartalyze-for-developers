@@ -55,7 +55,7 @@ from ..assistant.profiles import load_profile, readiness
 from ..assistant.tools import Context
 from ..export import EXPORT_EXT, ExportError, export_result, export_rois
 from ..geo import GeoError, GeoRef, distance_m, parse_crs
-from ..i18n import language, set_language
+from ..i18n import N_, language, set_language, tr
 from ..io_raster import RasterData, to_rgb_u8
 from ..project import PROJECT_SUFFIX, Project, ProjectError
 from ..project_ops import (
@@ -106,19 +106,19 @@ REPO_URL = 'https://github.com/ALEX047-AI/Cartalyze'
 
 # Рабочие пространства Concept D: ключ, название, иконка, подсказка
 WORKSPACES = [
-    ('data', 'Данные', 'db', 'Данные проекта: слои, свойства, источники · Ctrl+1'),
-    ('reg', 'Регистрация', 'target', 'Регистрация: контрольные точки или SIFT/ORB · Ctrl+2'),
-    ('cmp', 'Сравнение', 'swipe', 'Сравнение карт: наложение, шторка, мерцание · Ctrl+3'),
-    ('chg', 'Изменения', 'changes2', 'Различия пикселей, области изменений и их проверка · Ctrl+4'),
-    ('stat', 'Статистика', 'chart', 'Статистика по областям интереса и кластеры · Ctrl+5'),
-    ('3d', '3D', 'cube', '3D Preview: карта на рельефе DEM · Ctrl+6'),
-    ('res', 'Исследования', 'flask', 'Исследования: эксперименты и научный отчёт · Ctrl+7'),
+    ('data', N_('Данные'), 'db', N_('Данные проекта: слои, свойства, источники · Ctrl+1')),
+    ('reg', N_('Регистрация'), 'target', N_('Регистрация: контрольные точки или SIFT/ORB · Ctrl+2')),
+    ('cmp', N_('Сравнение'), 'swipe', N_('Сравнение карт: наложение, шторка, мерцание · Ctrl+3')),
+    ('chg', N_('Изменения'), 'changes2', N_('Различия пикселей, области изменений и их проверка · Ctrl+4')),
+    ('stat', N_('Статистика'), 'chart', N_('Статистика по областям интереса и кластеры · Ctrl+5')),
+    ('3d', '3D', 'cube', N_('3D Preview: карта на рельефе DEM · Ctrl+6')),
+    ('res', N_('Исследования'), 'flask', N_('Исследования: эксперименты и научный отчёт · Ctrl+7')),
 ]
 MORE_WORKSPACES = [
-    ('objects', 'Объекты', 'box', 'Распознавание объектов и редактор разметки'),
-    ('epochs', 'Эпохи', 'epochs', 'Эпохи и трекинг объектов'),
-    ('ai', 'AI Center', 'chat', 'AI Center — необязательный помощник · Ctrl+J'),
-    ('batch', 'Пакет', 'batch', 'Пакетная обработка пар карт'),
+    ('objects', N_('Объекты'), 'box', N_('Распознавание объектов и редактор разметки')),
+    ('epochs', N_('Эпохи'), 'epochs', N_('Эпохи и трекинг объектов')),
+    ('ai', 'AI Center', 'chat', N_('AI Center — необязательный помощник · Ctrl+J')),
+    ('batch', N_('Пакет'), 'batch', N_('Пакетная обработка пар карт')),
 ]
 MAP_WS = ('data', 'reg', 'cmp', 'chg')
 FULL_WS = ('objects', 'epochs', 'ai', 'batch')            # занимают всё рабочее поле
@@ -129,18 +129,28 @@ WS_TOOLS = {'data': ('select', 'pan', 'measure', 'area', 'note'),
             'stat': ('select', 'pan', 'roi', 'measure', 'area', 'note')}
 WS_REC = {'data': 'single', 'reg': 'side', 'cmp': 'slider', 'chg': 'changes', 'stat': 'single'}
 WS_PANEL = {'data': 'data', 'reg': 'reg', 'cmp': 'cmp', 'chg': 'chg', 'stat': 'stat', '3d': '3d', 'res': 'res'}
-WS_ACT = {'data': 'Импорт данных', 'reg': 'Применить привязку: регистрация и сравнение',
-          'cmp': 'Сравнить карты', 'chg': 'Найти изменения', 'stat': 'Рассчитать статистику',
-          '3d': 'Построить сцену', 'res': 'Запустить испытание', 'objects': 'Распознать объекты',
-          'epochs': 'Отследить объекты по эпохам', 'batch': 'Запустить пакет'}
+WS_ACT = {'data': N_('Импорт данных'), 'reg': N_('Применить привязку: регистрация и сравнение'),
+          'cmp': N_('Сравнить карты'), 'chg': N_('Найти изменения'), 'stat': N_('Рассчитать статистику'),
+          '3d': N_('Построить сцену'), 'res': N_('Запустить испытание'), 'objects': N_('Распознать объекты'),
+          'epochs': N_('Отследить объекты по эпохам'), 'batch': N_('Запустить пакет')}
 NAV_WS = {1: '3d', 2: 'res', 3: 'objects', 4: 'epochs', 5: 'stat', 6: 'ai', 7: 'batch'}
 WS_NAV = {v: k for k, v in NAV_WS.items()}
-MODE_TITLES = {'single': 'одна карта', 'side': 'две карты', 'overlay': 'наложение', 'slider': 'шторка',
-               'changes': 'изменения', 'blink': 'мерцание', 'points': 'точки'}
-RESULT_MODES = (('overlay', 'Маска поверх эталона'), ('swipe', 'Шторка A | B'), ('blend', 'Наложение B на A'),
-                ('blink', 'Мерцание A / B'), ('mask', 'Маска различий'), ('difference', 'Карта различий |A−B|'),
-                ('heatmap', 'Плотность изменений'), ('registered', 'Совмещённая карта B'))
+MODE_TITLES = {'single': N_('одна карта'), 'side': N_('две карты'), 'overlay': N_('наложение'), 'slider': N_('шторка'),
+               'changes': N_('изменения'), 'blink': N_('мерцание'), 'points': N_('точки')}
+RESULT_MODES = (('overlay', N_('Маска поверх эталона')), ('swipe', N_('Шторка A | B')), ('blend', N_('Наложение B на A')),
+                ('blink', N_('Мерцание A / B')), ('mask', N_('Маска различий')), ('difference', N_('Карта различий |A−B|')),
+                ('heatmap', N_('Плотность изменений')), ('registered', N_('Совмещённая карта B')))
 VECTOR_COLORS = ('c_accr', 'c_built', 'c_road', 'c_drain', 'c_eros')
+
+
+def _shown(workspaces) -> list[tuple]:
+    """Пространства с названиями и подсказками на текущем языке (для верхней панели)."""
+    return [(key, tr(title), ic, tr(tip)) for key, title, ic, tip in workspaces]
+
+
+def _grouped(text: str) -> str:
+    """Разделитель тысяч в числе, отформатированном с ',': по-русски пробел, по-английски запятая."""
+    return text.replace(',', ' ') if language() == 'ru' else text
 
 
 def docs_file() -> Path | None:
@@ -173,8 +183,8 @@ class ConfirmBridge(QObject):
 
     def _show(self, message: str) -> None:
         box = QMessageBox(self.parent())
-        box.setWindowTitle('Подтверждение действия помощника')
-        box.setText(f'Помощник просит выполнить:\n{message}')
+        box.setWindowTitle(tr('Подтверждение действия помощника'))
+        box.setText(tr('Помощник просит выполнить:\n{message}', message=message))
         box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         box.setDefaultButton(QMessageBox.StandardButton.No)
         self._answer = box.exec() == QMessageBox.StandardButton.Yes
@@ -247,9 +257,9 @@ class MainWindow(QMainWindow):
         self._roi_first: tuple[float, float] | None = None
         self.assistant_panel = AssistantPanel()        # совместимость 1.x; в интерфейсе помощник — AI Center
         self.view_ref, self.view_mov, self.view_res = MapView(), MapView(), MapView()
-        self.view_ref.set_empty_text('Эпоха A: назначьте слою роль «Эталон» или выберите эпохи A/B')
-        self.view_mov.set_empty_text('Эпоха B: назначьте слою роль «Совмещаемая»')
-        self.view_res.set_empty_text('Результата нет: нажмите «Вычислить» (F5)')
+        self.view_ref.set_empty_text(tr('Эпоха A: назначьте слою роль «Эталон» или выберите эпохи A/B'))
+        self.view_mov.set_empty_text(tr('Эпоха B: назначьте слою роль «Совмещаемая»'))
+        self.view_res.set_empty_text(tr('Результата нет: нажмите «Вычислить» (F5)'))
         self.undo_stack = UndoStack()
         self._snap = None
         self._restoring = False
@@ -284,10 +294,10 @@ class MainWindow(QMainWindow):
         self.res_header = MapHeader()
         self.res_mode = QComboBox()
         for key, title in RESULT_MODES:
-            self.res_mode.addItem(title, key)
-        self.res_mode.setToolTip('Способ показа результата')
+            self.res_mode.addItem(tr(title), key)
+        self.res_mode.setToolTip(tr('Способ показа результата'))
         self.res_mode.currentIndexChanged.connect(self._res_mode_changed)
-        self.res_slider_label = ElidedLabel('Прозрачность', min_chars=0)     # при нехватке места — в подсказке
+        self.res_slider_label = ElidedLabel(tr('Прозрачность'), min_chars=0)     # при нехватке места — в подсказке
         self.res_slider_label.setObjectName('muted')
         self.res_slider = QSlider(Qt.Orientation.Horizontal)
         self.res_slider.setRange(0, 100)
@@ -299,8 +309,8 @@ class MainWindow(QMainWindow):
         self.blink_interval.setRange(150, 3000)
         self.blink_interval.setSingleStep(50)
         self.blink_interval.setValue(int(self.settings.value('ui/blink_ms', 600)))
-        self.blink_interval.setSuffix(' мс')
-        self.blink_interval.setToolTip('Период мерцания A/B')
+        self.blink_interval.setSuffix(tr(' мс'))
+        self.blink_interval.setToolTip(tr('Период мерцания A/B'))
         self.blink_interval.valueChanged.connect(self._blink_interval_changed)
         for w in (self.res_mode, self.res_slider_label, self.res_slider, self.blink_interval):
             self.res_header.add_extra(w)
@@ -312,19 +322,19 @@ class MainWindow(QMainWindow):
         self.blink_timer.timeout.connect(self._blink_tick)
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(maps, 'Карты и регистрация')
-        self.tabs.addTab(result_box, 'Результат')
+        self.tabs.addTab(maps, tr('Карты и регистрация'))
+        self.tabs.addTab(result_box, tr('Результат'))
         self.preview3d = Preview3DWidget()
         self.tabs.addTab(self.preview3d, '3D')
-        self.tabs.addTab(self.research, 'Исследования')
+        self.tabs.addTab(self.research, tr('Исследования'))
         self.objects_studio = ObjectsStudio(self.project)
         self.epochs_studio = EpochsStudio(self.project)
         self.stats_studio = StatsStudio(self.project)
         self.ai_center = AICenter(self.project, self.settings, confirm=lambda m: self.confirm_bridge.ask(m))
         self.batch_studio = BatchStudio()
-        for page, title in ((self.objects_studio, 'Объекты'), (self.epochs_studio, 'Эпохи'),
-                            (self.stats_studio, 'Статистика'), (self.ai_center, 'AI Center'),
-                            (self.batch_studio, 'Пакет')):
+        for page, title in ((self.objects_studio, tr('Объекты')), (self.epochs_studio, tr('Эпохи')),
+                            (self.stats_studio, tr('Статистика')), (self.ai_center, 'AI Center'),
+                            (self.batch_studio, tr('Пакет'))):
             # AI Center (пакет E6) — в вертикальной прокрутке: при 125–200 % на 768 строках колонка настроек
             # иначе сжимается по высоте и поля накладываются
             self.tabs.addTab(PageScroll(page) if page is self.ai_center else page, title)
@@ -332,8 +342,8 @@ class MainWindow(QMainWindow):
         self.tabs.tabBar().hide()
         self.tabs.setDocumentMode(True)
         self.tabs.currentChanged.connect(self._tab_changed)
-        for studio, label in ((self.objects_studio, 'Объекты'), (self.epochs_studio, 'Эпохи'),
-                              (self.batch_studio, 'Пакет')):
+        for studio, label in ((self.objects_studio, tr('Объекты')), (self.epochs_studio, tr('Эпохи')),
+                              (self.batch_studio, tr('Пакет'))):
             studio.installEventFilter(self)
             studio.setProperty('cz_job_label', label)
         self.objects_studio.changed.connect(self._mark)
@@ -350,8 +360,8 @@ class MainWindow(QMainWindow):
 
         # совместимость 1.x: навигация по 8 разделам (скрыта; видимая навигация — вкладки верхней панели)
         self.nav = QTabBar()
-        for title in ('Карта', '3D Studio', 'Research Studio', 'Объекты', 'Эпохи', 'Статистика', 'AI Center',
-                      'Пакет'):
+        for title in (tr('Карта'), '3D Studio', 'Research Studio', tr('Объекты'), tr('Эпохи'), tr('Статистика'), 'AI Center',
+                      tr('Пакет')):
             self.nav.addTab(title)
         self.nav.currentChanged.connect(self._nav_changed)
         self.nav.hide()
@@ -389,20 +399,20 @@ class MainWindow(QMainWindow):
         ll.setSpacing(0)
         ll.addWidget(self.layers, 1)
         ll.addWidget(self.project_info)
-        self.left_panel = SidePanel('left', 'Свернуть панель слоёв · F2')
-        self.left_panel.add_page('layers', left_box, 'Слои', 'layers')
+        self.left_panel = SidePanel('left', tr('Свернуть панель слоёв · F2'))
+        self.left_panel.add_page('layers', left_box, tr('Слои'), 'layers')
 
         # ---- правая панель: контекст рабочего пространства
-        self.right_panel = SidePanel('right', 'Свернуть панель параметров · F4')
+        self.right_panel = SidePanel('right', tr('Свернуть панель параметров · F4'))
         self.layer_info = LayerInfoPanel()
         self.layer_info.changed.connect(self._layer_props_changed)
         self.data_tabs = QTabWidget()
         self.data_tabs.setDocumentMode(True)
-        self.data_tabs.addTab(self.layer_info, 'Свойства')
-        self.data_tabs.addTab(self.engines, 'Движки')
-        self.right_panel.add_page('data', self.data_tabs, 'Свойства слоя', 'layers')
-        self.right_panel.add_page('reg', self.registration, 'Регистрация', 'target')
-        self.right_panel.add_page('cmp', self.comparison, 'Сравнение карт', 'swipe')
+        self.data_tabs.addTab(self.layer_info, tr('Свойства'))
+        self.data_tabs.addTab(self.engines, tr('Движки'))
+        self.right_panel.add_page('data', self.data_tabs, tr('Свойства слоя'), 'layers')
+        self.right_panel.add_page('reg', self.registration, tr('Регистрация'), 'target')
+        self.right_panel.add_page('cmp', self.comparison, tr('Сравнение карт'), 'swipe')
         self.changes_panel = None
         ChangesPanel = _opt('.changes_panel', 'ChangesPanel')
         if ChangesPanel is not None:
@@ -411,18 +421,18 @@ class MainWindow(QMainWindow):
             except Exception:  # noqa: BLE001 — панель пакета B2 не должна ломать окно
                 self.changes_panel = None
         if self.changes_panel is not None:
-            self.right_panel.add_page('chg', self.changes_panel, 'Изменения', 'changes2')
+            self.right_panel.add_page('chg', self.changes_panel, tr('Изменения'), 'changes2')
         else:
             self.changes_fallback = ObjectsTab()
             self.changes_fallback.export_requested.connect(self.export_objects_clicked)
-            self.right_panel.add_page('chg', self.changes_fallback, 'Изменения', 'changes2')
-        self.right_panel.add_page('stat', self.annotations, 'Области интереса и заметки', 'chart')
+            self.right_panel.add_page('chg', self.changes_fallback, tr('Изменения'), 'changes2')
+        self.right_panel.add_page('stat', self.annotations, tr('Области интереса и заметки'), 'chart')
         self.measure_panel = None
         MeasurePanel = _opt('.measure_panel', 'MeasurePanel')
         if MeasurePanel is not None:
             try:
                 self.measure_panel = MeasurePanel(self.project)
-                self.right_panel.add_page('measure', self.measure_panel, 'Измерение', 'ruler')
+                self.right_panel.add_page('measure', self.measure_panel, tr('Измерение'), 'ruler')
             except Exception:  # noqa: BLE001
                 self.measure_panel = None
         self.scene_panel = Scene3DPanel()
@@ -431,11 +441,11 @@ class MainWindow(QMainWindow):
         self.research_side = ResearchSidePanel()
         self.research_side.save_requested.connect(self.save_research_to_project)
         self.research_side.report_requested.connect(self.export_research_report)
-        self.right_panel.add_page('res', self.research_side, 'Исследования', 'flask')
+        self.right_panel.add_page('res', self.research_side, tr('Исследования'), 'flask')
         self.right_panel.set_page('data')
 
-        self.left_rail = Rail('Слои', 'Показать панель слоёв · F2', 'left')
-        self.right_rail = Rail('Параметры', 'Показать панель параметров · F4', 'right')
+        self.left_rail = Rail(tr('Слои'), tr('Показать панель слоёв · F2'), 'left')
+        self.right_rail = Rail(tr('Параметры'), tr('Показать панель параметров · F4'), 'right')
         self.hsplit = QSplitter(Qt.Orientation.Horizontal)
         self.hsplit.setHandleWidth(1)
         center = QWidget()
@@ -471,17 +481,17 @@ class MainWindow(QMainWindow):
         self.right_rail.hide()
 
         # ---- старт и общий каркас
-        self.header = HeaderBar(WORKSPACES, MORE_WORKSPACES)
+        self.header = HeaderBar(_shown(WORKSPACES), _shown(MORE_WORKSPACES))
         self.header.ws_selected.connect(self.set_workspace)
         self.toolbar = ToolRow()
         self.start_screen = StartScreen([
-            ('new', 'Новый проект', 'Пустой проект: имя, папка, система координат · Ctrl+N', self.new_project_dialog,
+            ('new', tr('Новый проект'), tr('Пустой проект: имя, папка, система координат · Ctrl+N'), self.new_project_dialog,
              True),
-            ('open', 'Открыть проект…', 'Файл .czproj с диска · Ctrl+O', self.open_project, False),
-            ('demo', 'Открыть демо-проект', 'Синтетические карты 1950/1975/2000 с привязкой и DEM', self.make_demo, False),
-            ('settings', 'Настройки', 'Интерфейс, вычисления, помощник ИИ, пути данных · Ctrl+,', self.open_settings,
+            ('open', tr('Открыть проект…'), tr('Файл .czproj с диска · Ctrl+O'), self.open_project, False),
+            ('demo', tr('Открыть демо-проект'), tr('Синтетические карты 1950/1975/2000 с привязкой и DEM'), self.make_demo, False),
+            ('settings', tr('Настройки'), tr('Интерфейс, вычисления, помощник ИИ, пути данных · Ctrl+,'), self.open_settings,
              False),
-            ('docs', 'Документация', 'Руководство пользователя и сочетания клавиш · F1', self.open_docs, False)],
+            ('docs', tr('Документация'), tr('Руководство пользователя и сочетания клавиш · F1'), self.open_docs, False)],
             __version__)
         self.start = self.start_screen
         self.start_buttons = self.start_screen.buttons
@@ -501,7 +511,7 @@ class MainWindow(QMainWindow):
         self.step_rail = self.guided.rail
         self.welcome = self.guided.welcome
         self.stack.addWidget(self.welcome)
-        self.right_panel.add_page('guide', self.guided.panel, 'Шаги', 'target', scroll=False)
+        self.right_panel.add_page('guide', self.guided.panel, tr('Шаги'), 'target', scroll=False)
         root = QWidget()
         rlay = QVBoxLayout(root)
         rlay.setContentsMargins(0, 0, 0, 0)
@@ -522,7 +532,7 @@ class MainWindow(QMainWindow):
         self.hint = ElidedLabel('', min_chars=0)          # длинная подсказка сокращается, полный текст — в подсказке
         self.hint.setObjectName('hint')
         self.mode_label = QLabel('')
-        self.state_label = ElidedLabel('Готово', min_chars=8)
+        self.state_label = ElidedLabel(tr('Готово'), min_chars=8)
         self.progress = QProgressBar()
         self.progress.setFixedWidth(64)
         self.progress.setTextVisible(False)
@@ -560,15 +570,15 @@ class MainWindow(QMainWindow):
             if th.property('cz_adopted') or not (th.isRunning() or th.isFinished()):
                 continue
             th.setProperty('cz_adopted', True)
-            label = f'{studio.property("cz_job_label")}: расчёт'
+            label = tr('{studio}: расчёт', studio=studio.property('cz_job_label'))
             row = self.bottom.tasks.start(label, 'studio', cancel_token=getattr(th, 'token', None))
             if th.isFinished():
-                self.bottom.tasks.finish(row, 'готово')
+                self.bottom.tasks.finish(row, 'готово')  # i18n: skip
                 continue
             th.progress.connect(lambda f, t='', r=row: self.bottom.tasks.progress(r, f, t or None))
-            th.succeeded.connect(lambda _res, r=row: self.bottom.tasks.finish(r, 'готово'))
-            th.failed.connect(lambda _m, r=row: self.bottom.tasks.finish(r, 'ошибка'))
-            th.cancelled.connect(lambda r=row: self.bottom.tasks.finish(r, 'отменено'))
+            th.succeeded.connect(lambda _res, r=row: self.bottom.tasks.finish(r, 'готово'))  # i18n: skip
+            th.failed.connect(lambda _m, r=row: self.bottom.tasks.finish(r, 'ошибка'))  # i18n: skip
+            th.cancelled.connect(lambda r=row: self.bottom.tasks.finish(r, 'отменено'))  # i18n: skip
 
     # ---- размеры панелей ---------------------------------------------------
     def showEvent(self, event) -> None:
@@ -651,17 +661,17 @@ class MainWindow(QMainWindow):
         from ..analysis import engine_status
         st = engine_status()
         qgis = st['qgis']
-        rows = [('ok', 'Native Engine', 'готов', 'OpenCV + NumPy, работает без QGIS'),
-                ('ok' if qgis['available'] else 'off', 'QGIS / GDAL', 'доступен' if qgis['available'] else 'недоступен',
-                 'QGIS не обязателен' if qgis['available'] else str(qgis.get('reason', 'не найден'))[:200])]
+        rows = [('ok', 'Native Engine', tr('готов'), tr('OpenCV + NumPy, работает без QGIS')),
+                ('ok' if qgis['available'] else 'off', 'QGIS / GDAL', tr('доступен') if qgis['available'] else tr('недоступен'),
+                 tr('QGIS не обязателен') if qgis['available'] else str(qgis.get('reason', tr('не найден')))[:200])]
         provider = str(self.settings.value('assistant/provider', 'mistral'))
         try:
             ready, why = readiness(self.settings, provider)
         except Exception as exc:  # noqa: BLE001
             ready, why = False, str(exc)
-        rows.append(('ok' if ready else 'off', 'Помощник ИИ', 'готов' if ready else 'не настроен', why))
+        rows.append(('ok' if ready else 'off', tr('Помощник ИИ'), tr('готов') if ready else tr('не настроен'), why))
         mem = self._memory_limit()
-        rows.append(('ok', 'Лимит памяти', f'{mem / 2 ** 30:.1f} ГиБ', 'Настройки → Вычисления'))
+        rows.append(('ok', tr('Лимит памяти'), tr('{v} ГиБ', v=f'{mem / 2 ** 30:.1f}'), tr('Настройки → Вычисления')))
         self.start_screen.set_env(rows)
         self.start_engines = self.start_screen         # совместимость: сведения о движках на стартовом экране
 
@@ -681,7 +691,7 @@ class MainWindow(QMainWindow):
                 continue
         self.start_screen.set_recent(items)
         if not items:
-            lab = QLabel('Пока пусто — создайте проект или откройте демонстрационный.')
+            lab = QLabel(tr('Пока пусто — создайте проект или откройте демонстрационный.'))
             lab.setObjectName('muted')
             self.recent_box.addWidget(lab)
 
@@ -706,16 +716,16 @@ class MainWindow(QMainWindow):
         """Сочетания из макета: Ctrl+1..7 пространства, F5 вычислить, Ctrl+H/E/J/, — история, экспорт,
         помощник, настройки; Esc — отмена, только пока выполняется анализ."""
         for i, (key, *_r) in enumerate(WORKSPACES, 1):
-            self._act(None, f'Пространство {i}', lambda k=key: self.set_workspace(k), f'Ctrl+{i}')
-        self.act_compute = self._act(None, 'Вычислить', self.compute_clicked, 'F5')
-        self.act_history = self._act(None, 'История анализов…', self.open_history, 'Ctrl+H', 'history')
-        self.act_export = self._act(None, 'Экспорт результатов…', self.open_export, 'Ctrl+E', 'exportI')
-        self.act_assistant = self._act(None, 'Помощник (AI Center)', lambda: self.set_workspace('ai'), 'Ctrl+J', 'chat')
-        self.act_settings = self._act(None, 'Настройки…', self.open_settings, 'Ctrl+,', 'gear')
-        self.act_cancel = self._act(None, 'Отменить анализ', self.cancel_analysis, 'Esc')
+            self._act(None, tr('Пространство {n}', n=i), lambda k=key: self.set_workspace(k), f'Ctrl+{i}')
+        self.act_compute = self._act(None, tr('Вычислить'), self.compute_clicked, 'F5')
+        self.act_history = self._act(None, tr('История анализов…'), self.open_history, 'Ctrl+H', 'history')
+        self.act_export = self._act(None, tr('Экспорт результатов…'), self.open_export, 'Ctrl+E', 'exportI')
+        self.act_assistant = self._act(None, tr('Помощник (AI Center)'), lambda: self.set_workspace('ai'), 'Ctrl+J', 'chat')
+        self.act_settings = self._act(None, tr('Настройки…'), self.open_settings, 'Ctrl+,', 'gear')
+        self.act_cancel = self._act(None, tr('Отменить анализ'), self.cancel_analysis, 'Esc')
         self.act_cancel.setEnabled(False)                 # Esc действует только во время анализа
-        self.act_cancel.setToolTip('Доступно только во время выполнения анализа')
-        self.act_start = self._act(None, 'К списку проектов', self.close_project_to_start, 'Ctrl+Shift+O')
+        self.act_cancel.setToolTip(tr('Доступно только во время выполнения анализа'))
+        self.act_start = self._act(None, tr('К списку проектов'), self.close_project_to_start, 'Ctrl+Shift+O')
         h = self.header
         h.compute.clicked.connect(self.compute_clicked)
         h.icon_buttons['history'].clicked.connect(self.open_history)
@@ -728,86 +738,86 @@ class MainWindow(QMainWindow):
     def _menus(self) -> None:
         """Все команды 1.x собраны в компактном «Меню» (кнопка ☰ верхней панели) — ничего не потеряно."""
         mb = self.main_menu = QMenu(self)
-        f = mb.addMenu('Файл')
-        self._act(f, 'Новый проект…', self.new_project_dialog, QKeySequence.StandardKey.New)
-        self._act(f, 'Открыть проект…', self.open_project, QKeySequence.StandardKey.Open)
-        self.act_save = self._act(f, 'Сохранить', self.save_project, QKeySequence.StandardKey.Save)
-        self._act(f, 'Сохранить как…', self.save_project_as, QKeySequence('Ctrl+Shift+S'))
-        self._act(f, 'Сохранить с копиями данных…', lambda: self.save_project_as(True))
-        self._act(f, 'Экспорт переносимого архива (.czpkg)…', self.export_archive_clicked)
-        self._act(f, 'Открыть переносимый архив…', self.import_archive_clicked)
-        self._act(f, 'Восстановить после сбоя…', self.recover_clicked)
+        f = mb.addMenu(tr('Файл'))
+        self._act(f, tr('Новый проект…'), self.new_project_dialog, QKeySequence.StandardKey.New)
+        self._act(f, tr('Открыть проект…'), self.open_project, QKeySequence.StandardKey.Open)
+        self.act_save = self._act(f, tr('Сохранить'), self.save_project, QKeySequence.StandardKey.Save)
+        self._act(f, tr('Сохранить как…'), self.save_project_as, QKeySequence('Ctrl+Shift+S'))
+        self._act(f, tr('Сохранить с копиями данных…'), lambda: self.save_project_as(True))
+        self._act(f, tr('Экспорт переносимого архива (.czpkg)…'), self.export_archive_clicked)
+        self._act(f, tr('Открыть переносимый архив…'), self.import_archive_clicked)
+        self._act(f, tr('Восстановить после сбоя…'), self.recover_clicked)
         f.addSeparator()
-        self._act(f, 'Импорт данных…', self.import_data_dialog, QKeySequence('Ctrl+I'))
-        self._act(f, 'Импорт карты (растр)…', self.import_raster)
-        self._act(f, 'Импорт GeoJSON…', self.import_vector)
-        self._act(f, 'Импорт векторов (SHP, GPKG, KML, CSV)…', self.import_vector_any)
-        self.export_menu = f.addMenu('Экспорт результата')
+        self._act(f, tr('Импорт данных…'), self.import_data_dialog, QKeySequence('Ctrl+I'))
+        self._act(f, tr('Импорт карты (растр)…'), self.import_raster)
+        self._act(f, tr('Импорт GeoJSON…'), self.import_vector)
+        self._act(f, tr('Импорт векторов (SHP, GPKG, KML, CSV)…'), self.import_vector_any)
+        self.export_menu = f.addMenu(tr('Экспорт результата'))
         self._fill_export_menu(self.export_menu)
         f.addAction(self.act_export)
         f.addSeparator()
         f.addAction(self.act_start)
-        self._act(f, 'Выход', self.close, QKeySequence.StandardKey.Quit)
-        e = mb.addMenu('Правка')
-        self.act_undo = self._act(e, 'Отменить', self.undo_clicked, QKeySequence.StandardKey.Undo)
-        self.act_redo = self._act(e, 'Повторить', self.redo_clicked, QKeySequence.StandardKey.Redo)
+        self._act(f, tr('Выход'), self.close, QKeySequence.StandardKey.Quit)
+        e = mb.addMenu(tr('Правка'))
+        self.act_undo = self._act(e, tr('Отменить'), self.undo_clicked, QKeySequence.StandardKey.Undo)
+        self.act_redo = self._act(e, tr('Повторить'), self.redo_clicked, QKeySequence.StandardKey.Redo)
         e.addSeparator()
-        self._act(e, 'Сохранить последнее измерение как заметку', self.save_measurement_annotation)
-        self._act(e, 'Очистить измерения на карте', self.clear_measurements)
-        v = mb.addMenu('Вид')
-        self.act_ui_mode = self._act(v, 'Простой режим' if self.ui_mode == 'expert' else 'Режим эксперта',
+        self._act(e, tr('Сохранить последнее измерение как заметку'), self.save_measurement_annotation)
+        self._act(e, tr('Очистить измерения на карте'), self.clear_measurements)
+        v = mb.addMenu(tr('Вид'))
+        self.act_ui_mode = self._act(v, tr('Простой режим') if self.ui_mode == 'expert' else tr('Режим эксперта'),
                                      self.toggle_ui_mode, QKeySequence('Ctrl+Shift+E'))
-        self._act(v, 'Тёмная тема', lambda: self.apply_theme('dark'))
-        self._act(v, 'Светлая тема', lambda: self.apply_theme('light'))
+        self._act(v, tr('Тёмная тема'), lambda: self.apply_theme('dark'))
+        self._act(v, tr('Светлая тема'), lambda: self.apply_theme('light'))
         v.addSeparator()
-        self.act_sync = QAction('Синхронные карты', self, checkable=True, checked=True)
+        self.act_sync = QAction(tr('Синхронные карты'), self, checkable=True, checked=True)
         self.act_sync.toggled.connect(self._sync_toggled)
         v.addAction(self.act_sync)
-        self._act(v, 'Переключить 2D/3D', lambda: self.toggle_3d())
-        self._act(v, 'Вписать карты в окно', lambda: self.fit_all(), QKeySequence('Home'))
-        self._act(v, 'Увеличить', lambda: self._zoom(1.25), QKeySequence('+'))
-        self._act(v, 'Уменьшить', lambda: self._zoom(0.8), QKeySequence('-'))
+        self._act(v, tr('Переключить 2D/3D'), lambda: self.toggle_3d())
+        self._act(v, tr('Вписать карты в окно'), lambda: self.fit_all(), QKeySequence('Home'))
+        self._act(v, tr('Увеличить'), lambda: self._zoom(1.25), QKeySequence('+'))
+        self._act(v, tr('Уменьшить'), lambda: self._zoom(0.8), QKeySequence('-'))
         v.addSeparator()
-        self._act(v, 'Панель слоёв', lambda: self._toggle_dock(self.left_panel))
-        self._act(v, 'Панель параметров', lambda: self._toggle_dock(self.right_panel))
-        self._act(v, 'Журнал', lambda: self._toggle_dock(self.log_drawer))
-        ws = v.addMenu('Рабочее пространство')
+        self._act(v, tr('Панель слоёв'), lambda: self._toggle_dock(self.left_panel))
+        self._act(v, tr('Панель параметров'), lambda: self._toggle_dock(self.right_panel))
+        self._act(v, tr('Журнал'), lambda: self._toggle_dock(self.log_drawer))
+        ws = v.addMenu(tr('Рабочее пространство'))
         for key, title, *_r in (*WORKSPACES, *MORE_WORKSPACES):
-            ws.addAction(title, lambda k=key: self.set_workspace(k))
-        d = mb.addMenu('Данные')
-        self._act(d, 'Импорт данных…', self.import_data_dialog)
-        self._act(d, 'Импорт векторов (GeoJSON, SHP, GPKG, KML, CSV)…', self.import_vector_any)
-        self._act(d, 'Каталог источников…', lambda: SourceCatalogDialog(self.project, self).exec())
-        self._act(d, 'Сетевая карта (XYZ/WMS/WMTS)…', self.network_map_clicked)
-        self._act(d, 'Поменять эпохи A и B', self.swap_epochs)
-        m = mb.addMenu('Карты')
-        self._act(m, 'Ручная регистрация', lambda: self._open_side('reg'))
-        self._act(m, 'Автоматическая регистрация (ORB/SIFT)', lambda: self._open_side('reg', 'orb'))
-        self._act(m, 'Показать контрольные точки', lambda: self.set_view_mode('points'))
+            ws.addAction(tr(title), lambda k=key: self.set_workspace(k))
+        d = mb.addMenu(tr('Данные'))
+        self._act(d, tr('Импорт данных…'), self.import_data_dialog)
+        self._act(d, tr('Импорт векторов (GeoJSON, SHP, GPKG, KML, CSV)…'), self.import_vector_any)
+        self._act(d, tr('Каталог источников…'), lambda: SourceCatalogDialog(self.project, self).exec())
+        self._act(d, tr('Сетевая карта (XYZ/WMS/WMTS)…'), self.network_map_clicked)
+        self._act(d, tr('Поменять эпохи A и B'), self.swap_epochs)
+        m = mb.addMenu(tr('Карты'))
+        self._act(m, tr('Ручная регистрация'), lambda: self._open_side('reg'))
+        self._act(m, tr('Автоматическая регистрация (ORB/SIFT)'), lambda: self._open_side('reg', 'orb'))
+        self._act(m, tr('Показать контрольные точки'), lambda: self.set_view_mode('points'))
         m.addSeparator()
-        self._act(m, 'Привязать скан по опорным точкам…', self.georeference_dialog, QKeySequence('Ctrl+Shift+G'))
-        a = mb.addMenu('Анализ')
-        self._act(a, 'Выполнить анализ', self.run_analysis_clicked, QKeySequence('Ctrl+R'))
+        self._act(m, tr('Привязать скан по опорным точкам…'), self.georeference_dialog, QKeySequence('Ctrl+Shift+G'))
+        a = mb.addMenu(tr('Анализ'))
+        self._act(a, tr('Выполнить анализ'), self.run_analysis_clicked, QKeySequence('Ctrl+R'))
         a.addAction(self.act_cancel)
-        self._act(a, 'Параметры сравнения', lambda: self._open_side('cmp'))
-        self._act(a, 'Области интереса и заметки', lambda: self._open_side('stat'))
+        self._act(a, tr('Параметры сравнения'), lambda: self._open_side('cmp'))
+        self._act(a, tr('Области интереса и заметки'), lambda: self._open_side('stat'))
         a.addAction(self.act_history)
-        self._act(a, 'Оценка точности по эталону…', self.accuracy_dialog)
+        self._act(a, tr('Оценка точности по эталону…'), self.accuracy_dialog)
         self._act(a, 'Research Studio', lambda: self.set_workspace('res'))
-        self._act(a, 'Объекты и редактор разметки', lambda: self.set_workspace('objects'))
-        self._act(a, 'Эпохи и трекинг', lambda: self.set_workspace('epochs'))
-        self._act(a, 'Статистика', lambda: self.set_workspace('stat'))
-        self._act(a, 'Пакетная обработка', lambda: self.set_workspace('batch'))
-        t = mb.addMenu('Инструменты')
-        self._act(t, 'Движки Native / QGIS', lambda: (self.set_workspace('data'), self._open_side('data'),
+        self._act(a, tr('Объекты и редактор разметки'), lambda: self.set_workspace('objects'))
+        self._act(a, tr('Эпохи и трекинг'), lambda: self.set_workspace('epochs'))
+        self._act(a, tr('Статистика'), lambda: self.set_workspace('stat'))
+        self._act(a, tr('Пакетная обработка'), lambda: self.set_workspace('batch'))
+        t = mb.addMenu(tr('Инструменты'))
+        self._act(t, tr('Движки Native / QGIS'), lambda: (self.set_workspace('data'), self._open_side('data'),
                                                        self.data_tabs.setCurrentWidget(self.engines)))
-        self._act(t, 'Временная шкала', lambda: self._open_bottom(BottomPanel.TAB_TIMELINE))
+        self._act(t, tr('Временная шкала'), lambda: self._open_bottom(BottomPanel.TAB_TIMELINE))
         t.addAction(self.act_assistant)
-        self._act(t, 'Подключение помощника ИИ…', self.assistant_settings)
+        self._act(t, tr('Подключение помощника ИИ…'), self.assistant_settings)
         t.addAction(self.act_settings)
-        h = mb.addMenu('Справка')
-        self._act(h, 'Документация', self.open_docs, QKeySequence('F1'))
-        self._act(h, 'О программе', lambda: AboutDialog(self).exec())
+        h = mb.addMenu(tr('Справка'))
+        self._act(h, tr('Документация'), self.open_docs, QKeySequence('F1'))
+        self._act(h, tr('О программе'), lambda: AboutDialog(self).exec())
         self.header.icon_buttons['menu'].setMenu(mb)
         for menu in [mb, *mb.findChildren(QMenu)]:
             menu.setToolTipsVisible(True)             # причины недоступных пунктов видны в подсказке
@@ -817,7 +827,7 @@ class MainWindow(QMainWindow):
         formats = getattr(exp, 'EXPORT_FORMATS', tuple(EXPORT_EXT))
         labels = getattr(exp, 'EXPORT_LABELS', {})
         for fmt in formats:
-            menu.addAction(labels.get(fmt, fmt.upper()), lambda fm=fmt: self.export_clicked(fm))
+            menu.addAction(tr(labels[fmt]) if fmt in labels else fmt.upper(), lambda fm=fmt: self.export_clicked(fm))
 
     def _open_side(self, key: str, registration: str | None = None) -> None:
         if key in ('reg', 'cmp', 'stat', 'data') and self.ws != key and key in WS_PANEL:
@@ -922,14 +932,14 @@ class MainWindow(QMainWindow):
         group = QActionGroup(self)
         group.setExclusive(False)
         for key, title, tip, sc, ic in (
-                ('select', 'Выбор', 'Щелчок — объект слоя или область изменений; перетаскивание — сдвиг', 'V', 'cursor'),
-                ('pan', 'Панорама', 'Перетаскивание — сдвиг · колесо — масштаб', 'H', 'hand'),
-                ('register', 'Точки привязки', 'Щелчок на B (совмещаемой), затем тот же объект на A', 'G', 'gcp'),
-                ('measure', 'Измерение', 'Расстояние: щелчок — вершина · двойной щелчок — завершить', 'M', 'ruler'),
-                ('area', 'Площадь', 'Площадь многоугольника: щелчки — вершины · двойной щелчок — завершить',
+                ('select', tr('Выбор'), tr('Щелчок — объект слоя или область изменений; перетаскивание — сдвиг'), 'V', 'cursor'),
+                ('pan', tr('Панорама'), tr('Перетаскивание — сдвиг · колесо — масштаб'), 'H', 'hand'),
+                ('register', tr('Точки привязки'), tr('Щелчок на B (совмещаемой), затем тот же объект на A'), 'G', 'gcp'),
+                ('measure', tr('Измерение'), tr('Расстояние: щелчок — вершина · двойной щелчок — завершить'), 'M', 'ruler'),
+                ('area', tr('Площадь'), tr('Площадь многоугольника: щелчки — вершины · двойной щелчок — завершить'),
                  'Shift+M', 'area'),
-                ('roi', 'Область', 'Область интереса: два противоположных угла на карте A', 'R', 'roi2'),
-                ('note', 'Заметка', 'Щелчок на карте A; текст — в панели «Области интереса и заметки»', 'N', 'note')):
+                ('roi', tr('Область'), tr('Область интереса: два противоположных угла на карте A'), 'R', 'roi2'),
+                ('note', tr('Заметка'), tr('Щелчок на карте A; текст — в панели «Области интереса и заметки»'), 'N', 'note')):
             act = A(key, title, tip, lambda on, k=key: self._set_tool(k, on), sc, True, ic)
             group.addAction(act)
             tb.add_tool(key, act)
@@ -937,15 +947,15 @@ class MainWindow(QMainWindow):
         modes = QActionGroup(self)
         self.mode_actions = {}
         for key, title, tip, sc, ic in (
-                ('single', 'Одна', 'Одна карта (эпоха A) со всеми видимыми слоями', '1', 'single'),
-                ('side', 'Две', 'Эпохи A и B рядом, синхронный сдвиг и масштаб', '2', 'side'),
-                ('overlay', 'Наложение', 'Совмещённая B поверх A с регулируемой прозрачностью (нужен результат)', '3',
+                ('single', tr('Одна'), tr('Одна карта (эпоха A) со всеми видимыми слоями'), '1', 'single'),
+                ('side', tr('Две'), tr('Эпохи A и B рядом, синхронный сдвиг и масштаб'), '2', 'side'),
+                ('overlay', tr('Наложение'), tr('Совмещённая B поверх A с регулируемой прозрачностью (нужен результат)'), '3',
                  'overlay'),
-                ('slider', 'Шторка', 'Шторка A | B, ручку можно перетаскивать по карте (нужен результат)', '4', 'swipe'),
-                ('changes', 'Изменения', 'Маска различий и контуры областей поверх A (нужен результат)', '5',
+                ('slider', tr('Шторка'), tr('Шторка A | B, ручку можно перетаскивать по карте (нужен результат)'), '4', 'swipe'),
+                ('changes', tr('Изменения'), tr('Маска различий и контуры областей поверх A (нужен результат)'), '5',
                  'changes2'),
-                ('blink', 'Мерцание', 'Попеременный показ A и совмещённой B (нужен результат)', '6', 'blink'),
-                ('points', 'Точки', 'Контрольные точки на обеих картах и панель регистрации', None, 'points')):
+                ('blink', tr('Мерцание'), tr('Попеременный показ A и совмещённой B (нужен результат)'), '6', 'blink'),
+                ('points', tr('Точки'), tr('Контрольные точки на обеих картах и панель регистрации'), None, 'points')):
             act = A('mode_' + key, title, tip, lambda on, k=key: on and self.set_view_mode(k), sc, True, ic)
             modes.addAction(act)
             self.mode_actions[key] = act
@@ -954,8 +964,8 @@ class MainWindow(QMainWindow):
         self.mode_actions['side'].setChecked(True)
         views = QActionGroup(self)
         self.stat_view_actions = {}
-        for key, title, tip, ic in (('tables', 'Таблицы', 'Статистика ОИ и кластеры', 'chart'),
-                                    ('map', 'Карта', 'Карта A для разметки областей интереса', 'single')):
+        for key, title, tip, ic in (('tables', tr('Таблицы'), tr('Статистика ОИ и кластеры'), 'chart'),
+                                    ('map', tr('Карта'), tr('Карта A для разметки областей интереса'), 'single')):
             act = A('view_' + key, title, tip, lambda on, k=key: on and self._set_stat_view(k), None, True, ic)
             views.addAction(act)
             tb.add_view(key, act)
@@ -963,9 +973,9 @@ class MainWindow(QMainWindow):
         self.stat_view_actions['tables'].setChecked(True)
         cams = QActionGroup(self)
         self.camera_actions = {}
-        for key, title, tip, sc in (('perspective', 'Перспектива', 'Перспективная камера 3D-сцены', 'P'),
-                                    ('top', 'Сверху', 'Ортогональный вид сверху', 'T'),
-                                    ('low', 'Низкий угол', 'Низкий угол обзора', 'L')):
+        for key, title, tip, sc in (('perspective', tr('Перспектива'), tr('Перспективная камера 3D-сцены'), 'P'),
+                                    ('top', tr('Сверху'), tr('Ортогональный вид сверху'), 'T'),
+                                    ('low', tr('Низкий угол'), tr('Низкий угол обзора'), 'L')):
             act = A('cam_' + key, title, tip, lambda on, k=key: on and self._set_camera(k), sc, True, 'cube')
             cams.addAction(act)
             tb.add_camera(key, act)
@@ -973,9 +983,9 @@ class MainWindow(QMainWindow):
         self.camera_actions['perspective'].setChecked(True)
         self.panel_actions = {}
         for key, title, tip, sc, ic, target in (
-                ('layers', 'Слои', 'Панель слоёв', 'F2', 'panelL', lambda: self.left_panel),
-                ('log', 'Журнал', 'Журнал: сообщения и задачи', 'F3', 'panelB', lambda: self.log_drawer),
-                ('params', 'Параметры', 'Панель параметров', 'F4', 'panelR', lambda: self.right_panel)):
+                ('layers', tr('Слои'), tr('Панель слоёв'), 'F2', 'panelL', lambda: self.left_panel),
+                ('log', tr('Журнал'), tr('Журнал: сообщения и задачи'), 'F3', 'panelB', lambda: self.log_drawer),
+                ('params', tr('Параметры'), tr('Панель параметров'), 'F4', 'panelR', lambda: self.right_panel)):
             act = A(key, title, tip, lambda _on, t=target: self._toggle_dock(t()), sc, True, ic)
             tb.add_panel_toggle(key, act)
             self.panel_actions[key] = act
@@ -1159,13 +1169,14 @@ class MainWindow(QMainWindow):
             self.toolbar.set_modes_visible(key in MAP_WS)
             self.toolbar.view_seg.setVisible(key == 'stat')
             self.toolbar.cam_seg.setVisible(key == '3d')
-            self.toolbar.caption.setText(dict((w[0], w[1]) for w in WORKSPACES + MORE_WORKSPACES)[key].upper())
+            self.toolbar.caption.setText(tr(dict((w[0], w[1]) for w in WORKSPACES + MORE_WORKSPACES)[key]).upper())
             act = WS_ACT.get(key)
+            act = tr(act) if act else None
             self.header.compute.setEnabled(act is not None)
-            self.header.compute.setText('Импорт' if key == 'data' else 'Вычислить')
+            self.header.compute.setText(tr('Импорт') if key == 'data' else tr('Вычислить'))
             self.toolbar._adapt()            # подписи/иконки по ширине (масштаб 125–200 %)
             self.header._adapt()
-            self.header.compute.setToolTip(f'{act} · F5' if act else 'В этом пространстве нечего вычислять')
+            self.header.compute.setToolTip(f'{act} · F5' if act else tr('В этом пространстве нечего вычислять'))
             self.act_compute.setEnabled(act is not None)
             self._show_ws_page(apply_rec=apply_rec and (prev != key or force))
             self._update_rec_marks()
@@ -1192,7 +1203,7 @@ class MainWindow(QMainWindow):
         self.ui_mode = mode
         self.settings.setValue('ui/mode', mode)
         if hasattr(self, 'act_ui_mode'):
-            self.act_ui_mode.setText('Простой режим' if mode == 'expert' else 'Режим эксперта')
+            self.act_ui_mode.setText(tr('Простой режим') if mode == 'expert' else tr('Режим эксперта'))
         in_ws = self.stack.currentWidget() is self.workspace
         if mode == 'expert':
             self.stack.setCurrentWidget(self.workspace if in_ws else self.start)
@@ -1210,7 +1221,7 @@ class MainWindow(QMainWindow):
         if mode == 'simple' and in_ws and prev != mode:
             self.guided.go(self._initial_step() if self.ws not in ('data', 'reg', 'cmp', 'chg') else
                            {'data': 0, 'reg': 1, 'cmp': 2, 'chg': 3}[self.ws])
-        self.log('info', 'Включён ' + ('режим эксперта' if mode == 'expert' else 'простой режим (шаги 1–5)'))
+        self.log('info', tr('Включён режим эксперта') if mode == 'expert' else tr('Включён простой режим (шаги 1–5)'))
 
     # =========================================================================== инструменты 2.1
     def georeference_dialog(self, path: str | None = None):
@@ -1226,7 +1237,7 @@ class MainWindow(QMainWindow):
             self.guided.add_map(free[0], path)          # в простом режиме — в первую свободную ячейку A/B
         else:
             self._import(path)
-        self.log('ok', f'Привязанный скан добавлен в проект: {path}')
+        self.log('ok', tr('Привязанный скан добавлен в проект: {path}', path=path))
 
     def accuracy_dialog(self):
         from .pro_tools import AccuracyDialog
@@ -1316,7 +1327,7 @@ class MainWindow(QMainWindow):
         rec = WS_REC.get(self.ws)
         for k, b in self.toolbar.mode_buttons.items():
             base = self.mode_actions[k].toolTip().split('\n★')[0]
-            b.setToolTip(base + ('\n★ рекомендуемый режим для этого пространства' if k == rec else ''))
+            b.setToolTip(base + ('\n' + tr('★ рекомендуемый режим для этого пространства') if k == rec else ''))
 
     def _right_page_changed(self, key: str) -> None:
         if key == 'data':
@@ -1369,7 +1380,7 @@ class MainWindow(QMainWindow):
             self.run_analysis_clicked()
         elif ws == 'stat':
             if self.project.last_result is None:
-                QMessageBox.information(self, 'Статистика', 'Нет результата анализа: сначала «Найти изменения».')
+                QMessageBox.information(self, tr('Статистика'), tr('Нет результата анализа: сначала «Найти изменения».'))
                 return
             self.stat_view_actions['tables'].setChecked(True)
             self.stats_studio.compute()
@@ -1389,8 +1400,8 @@ class MainWindow(QMainWindow):
     def _project_menu(self) -> None:
         m = QMenu(self)
         m.addAction(self.act_save)
-        m.addAction('Сохранить как…', self.save_project_as)
-        m.addAction('Открыть проект…', self.open_project)
+        m.addAction(tr('Сохранить как…'), self.save_project_as)
+        m.addAction(tr('Открыть проект…'), self.open_project)
         m.addSeparator()
         m.addAction(self.act_start)
         m.popup(self.header.project.mapToGlobal(self.header.project.rect().bottomLeft()))
@@ -1402,28 +1413,28 @@ class MainWindow(QMainWindow):
         ref, mov = p.layer_by_role('reference'), p.layer_by_role('moving')
         tool = self.pick_target
         if ref is None or mov is None:
-            text = ('Шаг 1. Импортируйте две карты (Ctrl+I или «+» в панели слоёв) — эпохи A и B; '
-                    'назначьте роли «Эталон» и «Совмещаемая».')
+            text = (tr('Шаг 1. Импортируйте две карты (Ctrl+I или «+» в панели слоёв) — эпохи A и B; '
+                       'назначьте роли «Эталон» и «Совмещаемая».'))
         elif tool == 'measure':
-            text = ('Площадь: щелчки — вершины, двойной щелчок — завершить.' if self._measure_kind == 'area' else
-                    'Измерение: щелчок — вершина · двойной щелчок — завершить. Метры — только при геопривязке.')
+            text = (tr('Площадь: щелчки — вершины, двойной щелчок — завершить.') if self._measure_kind == 'area' else
+                    tr('Измерение: щелчок — вершина · двойной щелчок — завершить. Метры — только при геопривязке.'))
         elif tool == 'roi':
-            text = 'Область интереса: отметьте два противоположных угла на карте A.'
+            text = tr('Область интереса: отметьте два противоположных угла на карте A.')
         elif tool == 'note':
-            text = 'Заметка: введите текст в панели «Области интереса и заметки» и щёлкните по карте A.'
+            text = tr('Заметка: введите текст в панели «Области интереса и заметки» и щёлкните по карте A.')
         elif tool == 'registration':
-            text = 'Точки привязки: щелчок на карте B, затем тот же объект на A · Del — удалить пару.'
+            text = tr('Точки привязки: щелчок на карте B, затем тот же объект на A · Del — удалить пару.')
         elif p.last_result is None:
             n = len(p.registration['source'])
             if n >= 3:
-                text = f'Шаг 2 выполнен: пар контрольных точек — {n}. Нажмите «Вычислить» (F5).'
+                text = tr('Шаг 2 выполнен: пар контрольных точек — {n}. Нажмите «Вычислить» (F5).', n=n)
             else:
-                text = ('Шаг 2. Поставьте не менее трёх пар контрольных точек (инструмент «Точки привязки», G) '
-                        f'или выберите автоматическую регистрацию. Сейчас пар: {n}.')
+                text = tr('Шаг 2. Поставьте не менее трёх пар контрольных точек (инструмент «Точки привязки», G) '
+                          'или выберите автоматическую регистрацию. Сейчас пар: {n}.', n=n)
         elif self.nav_tool == 'select':
-            text = 'Выберите слой в списке или объект на карте · режимы сравнения 1–6 · Журнал — F3.'
+            text = tr('Выберите слой в списке или объект на карте · режимы сравнения 1–6 · Журнал — F3.')
         else:
-            text = 'Перетаскивание — сдвиг · колесо — масштаб.'
+            text = tr('Перетаскивание — сдвиг · колесо — масштаб.')
         self.hint.setText(text)
         self.hint.setToolTip(text)
 
@@ -1432,9 +1443,9 @@ class MainWindow(QMainWindow):
             return ''
         try:
             geo = self.project.georef_of(layer.id)
-            return parse_crs(geo.crs).to_string() if geo is not None and geo.crs else 'нет геопривязки'
+            return parse_crs(geo.crs).to_string() if geo is not None and geo.crs else tr('нет геопривязки')
         except (ProjectError, GeoError):
-            return 'нет геопривязки'
+            return tr('нет геопривязки')
 
     def _pixel_m(self, layer) -> float | None:
         if layer is None or layer.kind != 'raster' or not layer.exists():
@@ -1461,9 +1472,10 @@ class MainWindow(QMainWindow):
         eng = self.registration.engine.currentData() if hasattr(self, 'registration') else p.params.engine
         busy = self.thread is not None and self.thread.isRunning()
         self.engine_label.setText(f'● {"QGIS/GDAL" if eng == "qgis" else "Native"} Engine · '
-                                  f'{"выполняется" if busy else "готов"}')
-        self.mode_label.setText(f'Вид: {MODE_TITLES.get(self.view_mode, "")}' +
-                                ('  ·  синхр.' if self.act_sync.isChecked() and self.view_mode in ('side', 'points')
+                                  f'{tr("выполняется") if busy else tr("готов")}')
+        view_title = MODE_TITLES.get(self.view_mode, '')
+        self.mode_label.setText(tr('Вид: {mode}', mode=tr(view_title) if view_title else '') +
+                                (tr('  ·  синхр.') if self.act_sync.isChecked() and self.view_mode in ('side', 'points')
                                  else ''))
         view = self.view_res if self.tabs.currentIndex() == 1 else self.view_ref
         if ref is not None and view.has_image():
@@ -1515,7 +1527,7 @@ class MainWindow(QMainWindow):
             self.tabs.setCurrentIndex(1)
             self.update_result_view()
             if self.project.last_result is None:
-                self.log('info', 'Режим требует результата анализа: нажмите «Вычислить» (F5)')
+                self.log('info', tr('Режим требует результата анализа: нажмите «Вычислить» (F5)'))
         self.refresh_status()
         QTimer.singleShot(0, self.fit_all)
 
@@ -1559,9 +1571,9 @@ class MainWindow(QMainWindow):
         a, b = self._epoch_years()
         if self._blink_state:
             self.res_header.set_epoch('B', 'b')
-            return b, 'Совмещённая карта B (мерцание)', ''
+            return b, tr('Совмещённая карта B (мерцание)'), ''
         self.res_header.set_epoch('A', 'a')
-        return a, 'Карта A (мерцание)', ''
+        return a, tr('Карта A (мерцание)'), ''
 
     # =========================================================================== журнал, объекты
     def log(self, level: str, text: str) -> None:
@@ -1596,7 +1608,7 @@ class MainWindow(QMainWindow):
             except TypeError:
                 self.changes_panel.set_result(self.project, res)
             except Exception as exc:  # noqa: BLE001
-                self.log('warn', f'Панель изменений: {exc}')
+                self.log('warn', tr('Панель изменений: {error}', error=exc))
         self._objects = items
 
     def export_objects_clicked(self) -> None:
@@ -1604,21 +1616,22 @@ class MainWindow(QMainWindow):
         items = getattr(self, '_objects', [])
         if not items:
             return
-        path, _ = QFileDialog.getSaveFileName(self, 'Экспорт областей', 'objects.csv', 'CSV (*.csv)')
+        path, _ = QFileDialog.getSaveFileName(self, tr('Экспорт областей'), 'objects.csv', 'CSV (*.csv)')
         if not path:
             return
         try:
             export_objects_csv(items, path)
         except OSError as exc:
-            QMessageBox.critical(self, 'Экспорт', str(exc))
+            QMessageBox.critical(self, tr('Экспорт'), str(exc))
             return
-        self.log('ok', f'Области различий экспортированы: {Path(path).name}')
+        self.log('ok', tr('Области различий экспортированы: {name}', name=Path(path).name))
 
     def refresh_project_info(self) -> None:
         p = self.project
         ref = p.layer_by_role('reference')
-        crs = self._crs_text(ref) or 'нет геопривязки'
-        self.project_info.setText(f'Система координат  {crs}\nСлоёв  {len(p.layers)}   Запусков  {len(p.runs)}')
+        crs = self._crs_text(ref) or tr('нет геопривязки')
+        self.project_info.setText(tr('Система координат  {crs}\nСлоёв  {layers}   Запусков  {runs}',
+                                     crs=crs, layers=len(p.layers), runs=len(p.runs)))
         self.header.project.set_project(p.path.stem if p.path else p.name, self._saved_at, p.dirty)
 
     def _engine_selected(self, engine: str) -> None:
@@ -1661,7 +1674,7 @@ class MainWindow(QMainWindow):
             act.setIcon(icon(key, pal['dim'], 18))
         self.header.set_theme(name)
         self.logo_label.setPixmap(mark_pixmap(pal['accent'], pal['onaccent'], 24))
-        self.theme_button.setToolTip('Светлая тема' if name == 'dark' else 'Тёмная тема')
+        self.theme_button.setToolTip(tr('Светлая тема') if name == 'dark' else tr('Тёмная тема'))
         for w in (self.left_panel, self.right_panel, self.left_rail, self.right_rail):
             w.set_theme(pal)
         for h in (*self.map_headers, self.res_header):
@@ -1757,22 +1770,24 @@ class MainWindow(QMainWindow):
         if hasattr(self, 'act_undo'):
             self.act_undo.setEnabled(self.undo_stack.can_undo())
             self.act_redo.setEnabled(self.undo_stack.can_redo())
-            self.act_undo.setText('Отменить: ' + self.undo_stack.undo_label() if self.undo_stack.can_undo() else 'Отменить')
-            self.act_redo.setText('Повторить: ' + self.undo_stack.redo_label() if self.undo_stack.can_redo() else 'Повторить')
-            self.act_undo.setToolTip('' if self.undo_stack.can_undo() else 'Нечего отменять: изменений проекта ещё не было')
-            self.act_redo.setToolTip('' if self.undo_stack.can_redo() else 'Нечего повторять: отменённых действий нет')
+            self.act_undo.setText(tr('Отменить: {label}', label=self.undo_stack.undo_label())
+                                  if self.undo_stack.can_undo() else tr('Отменить'))
+            self.act_redo.setText(tr('Повторить: {label}', label=self.undo_stack.redo_label())
+                                  if self.undo_stack.can_redo() else tr('Повторить'))
+            self.act_undo.setToolTip('' if self.undo_stack.can_undo() else tr('Нечего отменять: изменений проекта ещё не было'))
+            self.act_redo.setToolTip('' if self.undo_stack.can_redo() else tr('Нечего повторять: отменённых действий нет'))
 
     def undo_clicked(self) -> None:
         if not self.undo_stack.can_undo():
             return
         label = self.undo_stack.undo(self.project)
-        self._after_restore(f'Отменено: {label}')
+        self._after_restore(tr('Отменено: {label}', label=label))
 
     def redo_clicked(self) -> None:
         if not self.undo_stack.can_redo():
             return
         label = self.undo_stack.redo(self.project)
-        self._after_restore(f'Повторено: {label}')
+        self._after_restore(tr('Повторено: {label}', label=label))
 
     def _after_restore(self, text: str) -> None:
         self._restoring = True
@@ -1794,9 +1809,9 @@ class MainWindow(QMainWindow):
         try:
             path = autosave(self.project, self._autosave_dir())
             if path is not None:
-                self.state_label.setText(f'Автосохранение: {path.name}')
+                self.state_label.setText(tr('Автосохранение: {name}', name=path.name))
         except (OSError, ValueError) as exc:
-            self.log('warn', f'Автосохранение не выполнено: {exc}')
+            self.log('warn', tr('Автосохранение не выполнено: {error}', error=exc))
 
     def on_session_end(self, _manager=None) -> None:
         """Завершение сеанса Windows или закрытие программы установщиком (Restart Manager, WM_QUERYENDSESSION).
@@ -1807,7 +1822,7 @@ class MainWindow(QMainWindow):
         if self.session_ending:
             return
         self.session_ending = True
-        self.log('info', 'Завершение сеанса: несохранённая работа — в автосохранение, программа закрывается')
+        self.log('info', tr('Завершение сеанса: несохранённая работа — в автосохранение, программа закрывается'))
         self._autosave()
         for w in QApplication.topLevelWidgets():
             if isinstance(w, QDialog) and w.isVisible():
@@ -1831,30 +1846,30 @@ class MainWindow(QMainWindow):
     def export_archive_clicked(self) -> None:
         if self.project.path is None and not self.save_project_as():
             return
-        path, _ = QFileDialog.getSaveFileName(self, 'Переносимый архив', self.project.path.stem + '.czpkg',
-                                              'Архив Cartalyze (*.czpkg)')
+        path, _ = QFileDialog.getSaveFileName(self, tr('Переносимый архив'), self.project.path.stem + '.czpkg',
+                                              tr('Архив Cartalyze (*.czpkg)'))
         if not path:
             return
         try:
             out = export_archive(self.project, path, overwrite=Path(path).exists())
         except (ProjectError, OSError) as exc:
-            QMessageBox.warning(self, 'Архив', str(exc))
+            QMessageBox.warning(self, tr('Архив'), str(exc))
             return
-        self.log('info', f'Переносимый архив сохранён: {out.name}')
+        self.log('info', tr('Переносимый архив сохранён: {name}', name=out.name))
 
     def import_archive_clicked(self) -> None:
         if not self.confirm_discard():
             return
-        path, _ = QFileDialog.getOpenFileName(self, 'Открыть архив', '', 'Архив Cartalyze (*.czpkg)')
+        path, _ = QFileDialog.getOpenFileName(self, tr('Открыть архив'), '', tr('Архив Cartalyze (*.czpkg)'))
         if not path:
             return
-        dest = QFileDialog.getExistingDirectory(self, 'Пустой каталог для распаковки')
+        dest = QFileDialog.getExistingDirectory(self, tr('Пустой каталог для распаковки'))
         if not dest:
             return
         try:
             proj = import_archive(path, Path(dest) / Path(path).stem)
         except (ProjectError, OSError) as exc:
-            QMessageBox.warning(self, 'Архив', str(exc))
+            QMessageBox.warning(self, tr('Архив'), str(exc))
             return
         self.project = proj
         self._remember(proj.path)
@@ -1862,21 +1877,22 @@ class MainWindow(QMainWindow):
         self._enter_workspace()
 
     def recover_clicked(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, 'Проект для восстановления', '',
-                                              f'Проект Cartalyze (*{PROJECT_SUFFIX})')
+        path, _ = QFileDialog.getOpenFileName(self, tr('Проект для восстановления'), '',
+                                              tr('Проект Cartalyze (*{suffix})', suffix=PROJECT_SUFFIX))
         if not path:
             return
         cand = recovery_candidates(path)
         try:
             proj = load_recovered(path)
         except ProjectError as exc:
-            QMessageBox.warning(self, 'Восстановление', str(exc))
+            QMessageBox.warning(self, tr('Восстановление'), str(exc))
             return
         self.project = proj
         self._rebuild_project_state()
         self._enter_workspace()
-        src = 'исходный файл' if cand['project_ok'] else ('автосохранение' if cand['autosave'] else 'резервная копия')
-        QMessageBox.information(self, 'Восстановление', f'Проект открыт ({src}). Проверьте данные и сохраните его.')
+        src = tr('исходный файл') if cand['project_ok'] else (tr('автосохранение') if cand['autosave'] else tr('резервная копия'))
+        QMessageBox.information(self, tr('Восстановление'),
+                                tr('Проект открыт ({src}). Проверьте данные и сохраните его.', src=src))
 
     def check_recovery(self, ask=None) -> bool:
         """При запуске: найти несохранённую работу после сбоя (project_ops.find_recoverable) и предложить
@@ -1889,22 +1905,22 @@ class MainWindow(QMainWindow):
         try:
             entries = find(recent)
         except Exception as exc:  # noqa: BLE001 — поиск не должен мешать запуску
-            self.log('warn', f'Проверка автосохранений не выполнена: {exc}')
+            self.log('warn', tr('Проверка автосохранений не выполнена: {error}', error=exc))
             return False
         if not entries:
             return False
         e = entries[0]
-        name = Path(e.get('project_path') or e['autosave_path']).name if not e.get('untitled') else 'новый проект'
+        name = Path(e.get('project_path') or e['autosave_path']).name if not e.get('untitled') else tr('новый проект')
         when = time.strftime('%d.%m.%Y %H:%M', time.localtime(float(e.get('autosave_mtime') or 0)))
-        text = (f'Найдена несохранённая работа: «{name}» (автосохранение {when}).\n'
-                f'Всего записей: {len(entries)}. Восстановить?')
+        text = tr('Найдена несохранённая работа: «{name}» (автосохранение {when}).\n'
+                  'Всего записей: {n}. Восстановить?', name=name, when=when, n=len(entries))
         if ask is None:
             box = QMessageBox(self)
-            box.setWindowTitle('Восстановление после сбоя')
+            box.setWindowTitle(tr('Восстановление после сбоя'))
             box.setText(text)
-            b_rec = box.addButton('Восстановить', QMessageBox.ButtonRole.AcceptRole)
-            b_dis = box.addButton('Удалить автосохранение', QMessageBox.ButtonRole.DestructiveRole)
-            box.addButton('Позже', QMessageBox.ButtonRole.RejectRole)
+            b_rec = box.addButton(tr('Восстановить'), QMessageBox.ButtonRole.AcceptRole)
+            b_dis = box.addButton(tr('Удалить автосохранение'), QMessageBox.ButtonRole.DestructiveRole)
+            box.addButton(tr('Позже'), QMessageBox.ButtonRole.RejectRole)
             box.exec()
             choice = 'recover' if box.clickedButton() is b_rec else 'discard' if box.clickedButton() is b_dis else 'later'
         else:
@@ -1919,12 +1935,13 @@ class MainWindow(QMainWindow):
         try:
             proj = recover(e)
         except (ProjectError, OSError) as exc:
-            QMessageBox.warning(self, 'Восстановление', str(exc))
+            QMessageBox.warning(self, tr('Восстановление'), str(exc))
             return False
         self.project = proj
         self._rebuild_project_state()
         self._enter_workspace()
-        self.log('info', f'Проект восстановлен из автосохранения ({when}); проверьте данные и сохраните его.')
+        self.log('info', tr('Проект восстановлен из автосохранения ({when}); проверьте данные и сохраните его.',
+                            when=when))
         return True
 
     def _ai_changed_project(self) -> None:
@@ -1934,8 +1951,8 @@ class MainWindow(QMainWindow):
         self.update_title()
 
     def import_vector_any(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, 'Импорт векторных данных', '',
-                                              'Векторы (*.geojson *.json *.shp *.gpkg *.kml *.csv)')
+        path, _ = QFileDialog.getOpenFileName(self, tr('Импорт векторных данных'), '',
+                                              tr('Векторы (*.geojson *.json *.shp *.gpkg *.kml *.csv)'))
         if not path:
             return
         p = Path(path)
@@ -1951,15 +1968,15 @@ class MainWindow(QMainWindow):
             out = base / (p.stem + '.converted.geojson')
             warn = save_vector(out, fs, overwrite=True)
         except Exception as exc:  # noqa: BLE001 — ошибка формата показывается пользователю
-            QMessageBox.warning(self, 'Импорт', str(exc))
+            QMessageBox.warning(self, tr('Импорт'), str(exc))
             return
         layer = self.project.add_layer(out, p.stem, 'other')
         layer.info['converted_from'] = {'name': p.name, 'format': p.suffix.lower().lstrip('.')}
         if warn:
-            self.log('warn', 'Импорт векторов: ' + '; '.join(map(str, warn))[:300])
+            self.log('warn', tr('Импорт векторов: {warnings}', warnings='; '.join(map(str, warn))[:300]))
         if fs.crs is None:
-            self.log('warn', f'{p.name}: CRS не задана — измерения только в условных единицах')
-        self.log('info', f'Импортирован {p.name} → GeoJSON-копия (исходный файл не изменён)')
+            self.log('warn', tr('{name}: CRS не задана — измерения только в условных единицах', name=p.name))
+        self.log('info', tr('Импортирован {name} → GeoJSON-копия (исходный файл не изменён)', name=p.name))
         self.layers.refresh()
         self._layers_changed()
 
@@ -1970,16 +1987,16 @@ class MainWindow(QMainWindow):
         from ..tiles import TileClient, TileError, TileSource
         try:
             v = dlg.values()
-            src = TileSource(name='Сетевая карта', kind=v['kind'], url_template=v['url'],
+            src = TileSource(name=tr('Сетевая карта'), kind=v['kind'], url_template=v['url'],
                              attribution=v['attribution'], license=v['license'], allowed_cache=v['cache'],
                              layer=v['layer'])
             client = TileClient(src, cache_dir=self._autosave_dir().parent / 'tile_cache' if v['cache'] else None)
         except (TileError, ValueError, TypeError) as exc:
-            QMessageBox.warning(self, 'Сетевая карта', f'Источник отклонён: {exc}')
+            QMessageBox.warning(self, tr('Сетевая карта'), tr('Источник отклонён: {error}', error=exc))
             return
 
         def job(token, progress):
-            progress(0.1, 'Загрузка тайлов')
+            progress(0.1, tr('Загрузка тайлов'))
             return client.mosaic(*v['bbox'], v['zoom'], cancel=token)
 
         def done(mosaic: dict) -> None:
@@ -1992,20 +2009,22 @@ class MainWindow(QMainWindow):
             base.mkdir(parents=True, exist_ok=True)
             out = base / f'network_map_z{mosaic["zoom"]}.tif'
             save_geotiff(out, img, geo)
-            layer = self.project.add_layer(out, f'Сетевая карта · {v["attribution"][:40]}', 'other')
+            layer = self.project.add_layer(out, tr('Сетевая карта · {attribution}', attribution=v['attribution'][:40]), 'other')
             layer.info['attribution'] = v['attribution']
             layer.info['license'] = v['license']
             layer.info['network'] = mosaic['metadata']
             if mosaic['errors']:
-                self.log('warn', f'Сетевая карта: ошибок тайлов {len(mosaic["errors"])}')
-            self.log('info', f'Сетевая карта загружена: тайлов {mosaic["tiles"]}; атрибуция: {v["attribution"]}')
+                self.log('warn', tr('Сетевая карта: ошибок тайлов {n}', n=len(mosaic['errors'])))
+            self.log('info', tr('Сетевая карта загружена: тайлов {n}; атрибуция: {attribution}',
+                                n=mosaic['tiles'], attribution=v['attribution']))
             self.layers.refresh()
             self._layers_changed()
 
         self.net_thread = TaskThread(job, self)
         self.net_thread.succeeded.connect(done)
         self.net_thread.failed.connect(lambda m: QMessageBox.warning(
-            self, 'Сетевая карта', f'Загрузка не выполнена: {m}. Остальные функции работают без сети.'))
+            self, tr('Сетевая карта'), tr('Загрузка не выполнена: {error}. Остальные функции работают без сети.',
+                                          error=m)))
         self.net_thread.start()
 
     def update_title(self) -> None:
@@ -2019,7 +2038,7 @@ class MainWindow(QMainWindow):
         self.update_title()
 
     def _layers_changed(self) -> None:
-        self._record('Слои')
+        self._record(tr('Слои'))
         self._rgb_cache.clear()
         self._vec_cache.clear()
         self._enter_workspace()
@@ -2029,7 +2048,7 @@ class MainWindow(QMainWindow):
         self.update_title()
 
     def _layer_props_changed(self) -> None:
-        self._record('Свойства слоя')
+        self._record(tr('Свойства слоя'))
         self.layers.refresh()
         self.refresh_views(fit=False)
         self.update_title()
@@ -2045,7 +2064,7 @@ class MainWindow(QMainWindow):
             self._apply_vectors()
 
     def _points_changed(self) -> None:
-        self._record('Контрольные точки')
+        self._record(tr('Контрольные точки'))
         self.refresh_markers()
         self.update_title()
 
@@ -2084,7 +2103,7 @@ class MainWindow(QMainWindow):
             layer = p.layer_by_role(role)
             head.set_epoch(letter.upper(), letter)
             if layer is None:
-                head.set_info('', 'эталон не назначен' if role == 'reference' else 'совмещаемая не назначена', '')
+                head.set_info('', tr('эталон не назначен') if role == 'reference' else tr('совмещаемая не назначена'), '')
             else:
                 head.set_info((layer.date or '')[:4], layer.name, self._crs_text(layer))
         self._update_res_header()
@@ -2093,14 +2112,15 @@ class MainWindow(QMainWindow):
         a, b = self._epoch_years()
         key = self.res_mode.currentData()
         title = dict(RESULT_MODES).get(key, '')
+        title = tr(title) if title else ''
         self.res_header.set_epoch('A', 'a')
         self.res_header.set_info(a, f'→ B {b}' if b else '', '')
         self.res_header.setToolTip(title)
         slider_on = key in ('overlay', 'blend', 'swipe')
         self.res_slider.setEnabled(slider_on and self.project.last_result is not None)
-        self.res_slider_label.setText({'overlay': 'Прозрачность маски', 'blend': 'Прозрачность B',
-                                       'swipe': 'Шторка'}.get(key, 'Ползунок'))
-        self.res_slider.setToolTip('' if slider_on else 'В этом режиме ползунок ничего не меняет')
+        self.res_slider_label.setText({'overlay': tr('Прозрачность маски'), 'blend': tr('Прозрачность B'),
+                                       'swipe': tr('Шторка')}.get(key, tr('Ползунок')))
+        self.res_slider.setToolTip('' if slider_on else tr('В этом режиме ползунок ничего не меняет'))
         for w in (self.res_slider_label, self.res_slider):
             w.setVisible(slider_on)
         self.blink_interval.setVisible(key == 'blink')
@@ -2125,8 +2145,8 @@ class MainWindow(QMainWindow):
             p.set_role(b, 'moving')
             changed = True
         if changed:
-            self.log('info', f'Роли назначены по эпохам: A «{la.name}» — эталон, B «{lb.name}» — совмещаемая. '
-                             'Проверьте контрольные точки.')
+            self.log('info', tr('Роли назначены по эпохам: A «{a}» — эталон, B «{b}» — совмещаемая. '
+                                'Проверьте контрольные точки.', a=la.name, b=lb.name))
             self._rgb_cache.clear()
             self._vec_cache.clear()
             self.refresh_views()
@@ -2143,7 +2163,7 @@ class MainWindow(QMainWindow):
             if a == layer_id:
                 a = None
         p.set_epochs(a, b)
-        self._record('Эпохи A/B')
+        self._record(tr('Эпохи A/B'))
         self._timeline_changed()
         self.bottom.timeline.refresh()
 
@@ -2152,7 +2172,7 @@ class MainWindow(QMainWindow):
         p = self.project
         ref, mov = p.layer_by_role('reference'), p.layer_by_role('moving')
         if ref is None or mov is None:
-            QMessageBox.information(self, 'Эпохи', 'Для обмена нужны обе карты: эталон и совмещаемая.')
+            QMessageBox.information(self, tr('Эпохи'), tr('Для обмена нужны обе карты: эталон и совмещаемая.'))
             return
         reg = p.registration
         src, tgt = [list(x) for x in reg['source']], [list(x) for x in reg['target']]
@@ -2175,7 +2195,8 @@ class MainWindow(QMainWindow):
         self.refresh_views()
         self.refresh_epochs()
         self.refresh_objects()
-        self.log('info', f'Эпохи поменяны местами: A — «{mov.name}», B — «{ref.name}». Результат нужно пересчитать.')
+        self.log('info', tr('Эпохи поменяны местами: A — «{a}», B — «{b}». Результат нужно пересчитать.',
+                            a=mov.name, b=ref.name))
         self._mark()
 
     # =========================================================================== карты
@@ -2230,12 +2251,12 @@ class MainWindow(QMainWindow):
         for i, layer in enumerate(layers):
             if layer is ref or layer.kind != 'raster' or not layer.visible or not layer.exists():
                 continue
-            tr = self._layer_to_ref_transform(layer, ref)
-            if tr is None:
+            xf = self._layer_to_ref_transform(layer, ref)
+            if xf is None:
                 continue
             rgb = self._rgb_of(layer)
             if rgb is not None:
-                out.append((rgb, tr, layer.opacity, (base_idx - i) * 0.001))
+                out.append((rgb, xf, layer.opacity, (base_idx - i) * 0.001))
         return out
 
     def _vector_items(self, base_layer) -> list[dict]:
@@ -2283,7 +2304,7 @@ class MainWindow(QMainWindow):
                     self._vec_cache[key] = (path, pts, feats, crs)
                 except (ProjectError, GeoError, ValueError) as exc:
                     self._vec_cache[key] = None
-                    self.log('warn', f'Векторный слой «{layer.name}» не показан: {exc}')
+                    self.log('warn', tr('Векторный слой «{name}» не показан: {error}', name=layer.name, error=exc))
             cached = self._vec_cache.get(key)
             if not cached:
                 continue
@@ -2316,7 +2337,7 @@ class MainWindow(QMainWindow):
     def refresh_markers(self) -> None:
         reg = self.project.registration
         n_main = len(reg['source'])
-        labels = [f'{i + 1:02d}' for i in range(n_main)] + [f'К{i + 1}' for i in range(len(reg['validation_source']))]
+        labels = [f'{i + 1:02d}' for i in range(n_main)] + [tr('К{n}', n=i + 1) for i in range(len(reg['validation_source']))]
         res = self.project.last_result
         inl = getattr(res, 'gcp_inliers', None) if res is not None else None
         bad = [not bool(x) for x in inl] if inl is not None and len(inl) == n_main else None
@@ -2400,7 +2421,7 @@ class MainWindow(QMainWindow):
         elif self.pick_target == 'roi':
             if self._roi_first is None:
                 self._roi_first = (x, y)
-                self.statusBar().showMessage('Область интереса: отметьте противоположный угол', 6000)
+                self.statusBar().showMessage(tr('Область интереса: отметьте противоположный угол'), 6000)
                 return
             (x0, y0), self._roi_first = self._roi_first, None
             rect = (min(x, x0) + 0.5, min(y, y0) + 0.5, abs(x - x0), abs(y - y0))
@@ -2438,8 +2459,9 @@ class MainWindow(QMainWindow):
                             sel.addEllipse(QRectF(px - tol, py - tol, 2 * tol, 2 * tol))
                         self._show_selection(sel)
                         props = ', '.join(f'{k_}={v}' for k_, v in list((f.properties or {}).items())[:4])
-                        self.statusBar().showMessage(f'«{layer.name}»: объект {f.id if f.id is not None else ""} '
-                                                     f'{props}'.strip(), 12000)
+                        self.statusBar().showMessage(tr('«{name}»: объект {id} {props}', name=layer.name,
+                                                        id=f.id if f.id is not None else '',
+                                                        props=props).strip(), 12000)
                         return
         res = self.project.last_result
         if res is not None:
@@ -2455,8 +2477,8 @@ class MainWindow(QMainWindow):
                             pass
                     area = reg.get('area_m2')
                     self.statusBar().showMessage(
-                        f'Область различий № {reg["id"]}: {reg["pixels"]} пикс.'
-                        + (f', {area:,.0f} м²'.replace(',', ' ') if area is not None else ''), 12000)
+                        tr('Область различий № {id}: {n} пикс.', id=reg['id'], n=reg['pixels'])
+                        + (', ' + tr('{v} м²', v=_grouped(f'{area:,.0f}')) if area is not None else ''), 12000)
                     return
         self._show_selection(None)
 
@@ -2506,7 +2528,7 @@ class MainWindow(QMainWindow):
             return
         self._measure_kind = 'area' if kind == 'area' else 'distance'
         if kind == 'azimuth':
-            self.log('info', 'Азимут: отметьте две точки; значение рассчитывается панелью «Измерение».')
+            self.log('info', tr('Азимут: отметьте две точки; значение рассчитывается панелью «Измерение».'))
         self._measure_azimuth = kind == 'azimuth'
         self._pick_toggled(True, 'measure')
 
@@ -2537,8 +2559,8 @@ class MainWindow(QMainWindow):
         if kind == 'area':
             x, y = arr[:, 0], arr[:, 1]
             px2 = 0.5 * abs(float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
-            text = f'Площадь: {px2:,.1f} пикс.²'.replace(',', ' ')
-            value, unit, method = px2, 'px2', 'пиксели'
+            text = tr('Площадь: {v} пикс.²', v=_grouped(f'{px2:,.1f}'))
+            value, unit, method = px2, 'px2', tr('пиксели')
             try:
                 geo = self._ref_georef()
                 if geo is not None and geo.crs:
@@ -2546,27 +2568,27 @@ class MainWindow(QMainWindow):
 
                     from ..geo import area_m2
                     m2 = area_m2(Polygon(geo.pixel_to_xy(arr)), geo.crs)
-                    text = f'Площадь: {m2:,.1f} м² ({px2:,.1f} пикс.²)'.replace(',', ' ')
-                    value, unit, method = m2, 'm2', 'геодезически'
+                    text = tr('Площадь: {m2} м² ({px2} пикс.²)', m2=_grouped(f'{m2:,.1f}'), px2=_grouped(f'{px2:,.1f}'))
+                    value, unit, method = m2, 'm2', tr('геодезически')
                 else:
-                    text += ' — без геопривязки м² не вычисляются'
+                    text += tr(' — без геопривязки м² не вычисляются')
             except (GeoError, ValueError) as exc:
-                text += f' — м² недоступны: {exc}'
+                text += tr(' — м² недоступны: {error}', error=exc)
             return text, value, unit, method
         px = float(np.sum(np.hypot(np.diff(arr[:, 0]), np.diff(arr[:, 1]))))
-        text = f'Расстояние: {px:.1f} пикс.'
-        value, unit, method = px, 'px', 'пиксели'
+        text = tr('Расстояние: {v} пикс.', v=f'{px:.1f}')
+        value, unit, method = px, 'px', tr('пиксели')
         try:
             geo = self._ref_georef()
             if geo is not None and geo.crs:
                 w = geo.pixel_to_xy(arr)
                 m = sum(distance_m(w[i], w[i + 1], geo.crs) for i in range(len(w) - 1))
-                text = f'Расстояние: {m:,.1f} м ({px:.1f} пикс.)'.replace(',', ' ')
-                value, unit, method = m, 'm', 'геодезически'
+                text = tr('Расстояние: {m} м ({px} пикс.)', m=_grouped(f'{m:,.1f}'), px=f'{px:.1f}')
+                value, unit, method = m, 'm', tr('геодезически')
             else:
-                text += ' — без геопривязки метры не вычисляются'
+                text += tr(' — без геопривязки метры не вычисляются')
         except (GeoError, ValueError) as exc:
-            text += f' — метры недоступны: {exc}'
+            text += tr(' — метры недоступны: {error}', error=exc)
         return text, value, unit, method
 
     def _measure(self, x: float, y: float) -> None:
@@ -2579,11 +2601,11 @@ class MainWindow(QMainWindow):
         need = 3 if self._measure_kind == 'area' else 2
         if n < need:
             self.statusBar().showMessage(
-                'Измерение: отметьте следующую точку' if self._measure_kind == 'distance'
-                else f'Площадь: отметьте ещё {need - n} вершины', 6000)
+                tr('Измерение: отметьте следующую точку') if self._measure_kind == 'distance'
+                else tr('Площадь: отметьте ещё {n} вершины', n=need - n), 6000)
         else:
             text, *_ = self._measure_value(self._measure_pts, self._measure_kind)
-            self.statusBar().showMessage(text + '  ·  двойной щелчок — завершить', 15000)
+            self.statusBar().showMessage(text + tr('  ·  двойной щелчок — завершить'), 15000)
             self._last_measure_text = text
         self._redraw_measure()
 
@@ -2596,9 +2618,9 @@ class MainWindow(QMainWindow):
         if len(pts) >= need and getattr(self, '_measure_azimuth', False) and self.measure_panel is not None:
             try:
                 rec = self.measure_panel.measure_points('azimuth', [list(p) for p in pts[:2]], self._ref_georef())
-                text = 'Азимут: ' + self.measure_panel.value_text(rec)
+                text = tr('Азимут: {value}', value=self.measure_panel.value_text(rec))
             except Exception as exc:  # noqa: BLE001
-                text = f'Азимут не вычислен: {exc}'
+                text = tr('Азимут не вычислен: {error}', error=exc)
             self._measure_done = (self._measure_done + [(list(pts[:2]), False)])[-10:]
             self._last_measure = ('azimuth', list(pts[:2]), text)
             self.statusBar().showMessage(text, 20000)
@@ -2616,7 +2638,7 @@ class MainWindow(QMainWindow):
                     else:
                         self.measure_panel.add_measurement(kind, [list(p) for p in pts], value, unit, method)
                 except Exception as exc:  # noqa: BLE001
-                    self.log('warn', f'Панель «Измерение»: {exc}')
+                    self.log('warn', tr('Панель «Измерение»: {error}', error=exc))
             if not quiet:
                 self.statusBar().showMessage(text, 20000)
             self.log('info', text)
@@ -2636,15 +2658,15 @@ class MainWindow(QMainWindow):
         """Последнее завершённое измерение — заметка проекта в первой вершине (текст — результат)."""
         last = getattr(self, '_last_measure', None)
         if last is None:
-            QMessageBox.information(self, 'Измерение', 'Нет завершённого измерения (двойной щелчок завершает).')
+            QMessageBox.information(self, tr('Измерение'), tr('Нет завершённого измерения (двойной щелчок завершает).'))
             return
         _kind, pts, text = last
         self.project.add_annotation('note', (pts[0][0] + 0.5, pts[0][1] + 0.5, 0, 0), text)
         self._annotations_changed()
-        self.log('ok', f'Измерение сохранено как заметка: {text}')
+        self.log('ok', tr('Измерение сохранено как заметка: {result}', result=text))
 
     def _annotations_changed(self) -> None:
-        self._record('Аннотации')
+        self._record(tr('Аннотации'))
         self.refresh_objects()
         self.annotations.refresh()
         self.refresh_shapes()
@@ -2655,25 +2677,25 @@ class MainWindow(QMainWindow):
         notes = [a for a in self.project.annotations if a['kind'] == 'note']
         self.view_ref.set_shapes(rois)
         self.view_ref.set_markers([(a['rect'][0] - 0.5, a['rect'][1] - 0.5) for a in notes],
-                                  [a['text'] or 'заметка' for a in notes], '#ff9f1c', notes=True)
+                                  [a['text'] or tr('заметка') for a in notes], '#ff9f1c', notes=True)
         self.view_res.set_shapes(rois)
 
     def export_rois_clicked(self, fmt: str) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, 'Экспорт областей интереса', f'cartalyze_roi.{fmt}')
+        path, _ = QFileDialog.getSaveFileName(self, tr('Экспорт областей интереса'), f'cartalyze_roi.{fmt}')
         if not path:
             return
         try:
             info = export_rois(self.project, self.project.last_result, fmt, path)
         except (ExportError, GeoError, ProjectError) as exc:
-            QMessageBox.warning(self, 'Экспорт областей', str(exc))
+            QMessageBox.warning(self, tr('Экспорт областей'), str(exc))
             return
-        self.statusBar().showMessage(f'Областей экспортировано: {info["rois"]} ({info["path"]})', 8000)
+        self.statusBar().showMessage(tr('Областей экспортировано: {n} ({path})', n=info['rois'], path=info['path']), 8000)
 
     def open_run(self, run_id: str) -> None:
         try:
             result = self.project.load_result(run_id)
         except ProjectError as exc:
-            QMessageBox.warning(self, 'История', str(exc))
+            QMessageBox.warning(self, tr('История'), str(exc))
             return
         self.project.last_result = result
         self.comparison.show_result(result)
@@ -2741,9 +2763,9 @@ class MainWindow(QMainWindow):
         except TypeError:
             self.preview3d.set_data(ref, mask, dem)
         ref_layer = self.project.layer_by_role('reference')
-        self.scene_panel.set_state(ref_layer.name if ref_layer is not None else 'нет эталона',
-                                   dem_layer.name if dem is not None else 'нет DEM — плоская карта',
-                                   'показана' if res is not None else 'нет результата')
+        self.scene_panel.set_state(ref_layer.name if ref_layer is not None else tr('нет эталона'),
+                                   dem_layer.name if dem is not None else tr('нет DEM — плоская карта'),
+                                   tr('показана') if res is not None else tr('нет результата'))
 
     def fit_all(self) -> None:
         for v in (self.view_ref, self.view_mov, self.view_res):
@@ -2751,7 +2773,7 @@ class MainWindow(QMainWindow):
             v.fit()
 
     def _show_coords(self, view: MapView, x: float, y: float) -> None:
-        text = f'X {x:.1f}  Y {y:.1f} пикс'
+        text = tr('X {x}  Y {y} пикс', x=f'{x:.1f}', y=f'{y:.1f}')
         layer = self.project.layer_by_role('reference') if view is not self.view_mov else \
             self.project.layer_by_role('moving')
         if layer is not None and layer.kind == 'raster' and layer.exists():
@@ -2759,7 +2781,7 @@ class MainWindow(QMainWindow):
                 geo = self.project.georef_of(layer.id)
                 if geo is not None and geo.crs:
                     gx, gy = geo.pixel_to_xy([[x, y]])[0]
-                    text = f'X {gx:,.1f}  Y {gy:,.1f}'.replace(',', ' ') if abs(gx) > 400 else \
+                    text = _grouped(f'X {gx:,.1f}  Y {gy:,.1f}') if abs(gx) > 400 else \
                         f'X {gx:.6f}  Y {gy:.6f}'
             except (ProjectError, GeoError):
                 pass
@@ -2811,9 +2833,9 @@ class MainWindow(QMainWindow):
             img = self._difference_image(res, ref) if mode == 'difference' else (res.changes * 255).astype(np.uint8)
             self.view_res.set_image(img, fit=fit)
             if mode == 'difference':
-                legend, title, grad = [('#000000', '0'), ('#ffffff', '255')], 'Модуль различия |A−B|', True
+                legend, title, grad = [('#000000', '0'), ('#ffffff', '255')], tr('Модуль различия |A−B|'), True
             else:
-                legend, title = [('#ffffff', 'различие'), ('#000000', 'нет различия / вне перекрытия')], 'Маска'
+                legend, title = [('#ffffff', tr('различие')), ('#000000', tr('нет различия / вне перекрытия'))], tr('Маска')
         elif mode == 'registered':
             self.view_res.set_image(res.registered, fit=fit)
         else:
@@ -2821,19 +2843,19 @@ class MainWindow(QMainWindow):
             if mode == 'overlay':
                 self.view_res.set_overlay(res.changes, max(0.15, t))
                 self.view_res.set_contours(contours_path(res.changes), pal['c_built'])
-                legend, title = [('#e62828', 'различие пикселей'), (pal['c_built'], 'контур области')], 'Изменения A → B'
+                legend, title = [('#e62828', tr('различие пикселей')), (pal['c_built'], tr('контур области'))], tr('Изменения A → B')
             elif mode == 'heatmap':
                 self.view_res.set_overlay_rgba(heat_rgba(self._heatmap(res)))
-                legend = [('#ffe65a', 'низкая'), ('#ff8c28', ''), ('#dc1e28', 'высокая')]
-                title, grad = 'Доля изменённых пикселей (сглажено, не вероятность)', True
+                legend = [('#ffe65a', tr('низкая')), ('#ff8c28', ''), ('#dc1e28', tr('высокая'))]
+                title, grad = tr('Доля изменённых пикселей (сглажено, не вероятность)'), True
             elif mode in ('blend', 'swipe'):
                 self.view_res.set_top(res.registered, mode, t)
-                legend = [(pal['ep_a'], 'A — эталон'), (pal['ep_b'], 'B — совмещённая')]
+                legend = [(pal['ep_a'], tr('A — эталон')), (pal['ep_b'], tr('B — совмещённая'))]
             elif mode == 'blink':
                 self.view_res.set_top(res.registered, 'blink', 1.0)
                 self._blink_state = True
                 self.blink_timer.start()
-                legend = [(pal['ep_a'], 'A — эталон'), (pal['ep_b'], 'B — совмещённая')]
+                legend = [(pal['ep_a'], tr('A — эталон')), (pal['ep_b'], tr('B — совмещённая'))]
         self.view_res.set_legend(legend, title, grad)
         self.view_res.set_shapes([tuple(a['rect']) for a in self.project.annotations if a['kind'] == 'roi'])
         if mode not in ('registered',):
@@ -2844,7 +2866,7 @@ class MainWindow(QMainWindow):
     def confirm_discard(self) -> bool:
         if not self.project.dirty or self.session_ending:     # при завершении сеанса — автосохранение
             return True
-        r = QMessageBox.question(self, 'Несохранённые изменения', 'Сохранить изменения проекта?',
+        r = QMessageBox.question(self, tr('Несохранённые изменения'), tr('Сохранить изменения проекта?'),
                                  QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard |
                                  QMessageBox.StandardButton.Cancel)
         if self.session_ending:
@@ -2911,7 +2933,7 @@ class MainWindow(QMainWindow):
         try:
             proj = create(spec)
         except (ProjectError, OSError, KeyError) as exc:
-            QMessageBox.warning(self, 'Новый проект', str(exc))
+            QMessageBox.warning(self, tr('Новый проект'), str(exc))
             return
         import dataclasses
         proj.params = dataclasses.replace(proj.params, engine=self._engine_default())
@@ -2921,7 +2943,7 @@ class MainWindow(QMainWindow):
             self._remember(proj.path)
         self._rebuild_project_state()
         self._enter_workspace()
-        self.log('info', f'Создан проект «{proj.name}»')
+        self.log('info', tr('Создан проект «{name}»', name=proj.name))
         if spec.get('add_data'):
             self.import_data_dialog()
 
@@ -2937,10 +2959,11 @@ class MainWindow(QMainWindow):
             return
         errors = apply(self.project, specs)
         for e in errors:
-            self.log('err', f'Импорт: {e}')
+            self.log('err', tr('Импорт: {error}', error=e))
         if errors:
-            QMessageBox.warning(self, 'Импорт', 'Часть файлов не импортирована:\n' + '\n'.join(errors[:8]))
-        self.log('info', f'Импортировано файлов: {len(specs) - len(errors)}')
+            QMessageBox.warning(self, tr('Импорт'),
+                                tr('Часть файлов не импортирована:\n{errors}', errors='\n'.join(errors[:8])))
+        self.log('info', tr('Импортировано файлов: {n}', n=len(specs) - len(errors)))
         self.layers.refresh()
         self.bottom.timeline.refresh()
         self._sync_roles_from_epochs()
@@ -2950,13 +2973,13 @@ class MainWindow(QMainWindow):
         if not self.confirm_discard():
             return
         if not path:
-            path, _ = QFileDialog.getOpenFileName(self, 'Открыть проект', '', f'Проект Cartalyze (*{PROJECT_SUFFIX})')
+            path, _ = QFileDialog.getOpenFileName(self, tr('Открыть проект'), '', tr('Проект Cartalyze (*{suffix})', suffix=PROJECT_SUFFIX))
         if not path:
             return
         try:
             proj = Project.load(path)
         except ProjectError as exc:
-            QMessageBox.critical(self, 'Открытие проекта', str(exc))
+            QMessageBox.critical(self, tr('Открытие проекта'), str(exc))
             return
         self.project = proj
         self._remember(proj.path)
@@ -2966,19 +2989,21 @@ class MainWindow(QMainWindow):
 
     def _handle_missing(self) -> None:
         for layer in self.project.missing_files():
-            r = QMessageBox.question(self, 'Файл не найден',
-                                     f'Файл слоя «{layer.name}» отсутствует:\n{layer.path}\n\nУказать новое расположение?')
+            r = QMessageBox.question(self, tr('Файл не найден'),
+                                     tr('Файл слоя «{name}» отсутствует:\n{path}\n\nУказать новое расположение?',
+                                        name=layer.name, path=layer.path))
             if r == QMessageBox.StandardButton.Yes:
-                new, _ = QFileDialog.getOpenFileName(self, f'Найти {Path(layer.path).name}')
+                new, _ = QFileDialog.getOpenFileName(self, tr('Найти {name}', name=Path(layer.path).name))
                 if new:
                     try:
                         self.project.relink(layer.id, new)
                     except ProjectError as exc:
-                        QMessageBox.warning(self, 'Слой', str(exc))
+                        QMessageBox.warning(self, tr('Слой'), str(exc))
         changed = self.project.modified_files()
         if changed:
-            QMessageBox.information(self, 'Файлы изменены', 'После импорта изменены файлы: ' +
-                                    ', '.join(x.name for x in changed) + '. Результаты могут не соответствовать им.')
+            QMessageBox.information(self, tr('Файлы изменены'),
+                                    tr('После импорта изменены файлы: {names}. Результаты могут не соответствовать им.',
+                                       names=', '.join(x.name for x in changed)))
         self._rebuild_project_state()
 
     def save_project(self) -> bool:
@@ -2987,15 +3012,15 @@ class MainWindow(QMainWindow):
         return self._save(self.project.path)
 
     def save_project_as(self, consolidate: bool = False) -> bool:
-        path, _ = QFileDialog.getSaveFileName(self, 'Сохранить проект', self.project.name + PROJECT_SUFFIX,
-                                              f'Проект Cartalyze (*{PROJECT_SUFFIX})')
+        path, _ = QFileDialog.getSaveFileName(self, tr('Сохранить проект'), self.project.name + PROJECT_SUFFIX,
+                                              tr('Проект Cartalyze (*{suffix})', suffix=PROJECT_SUFFIX))
         return bool(path) and self._save(Path(path), consolidate)
 
     def _save(self, path: Path, consolidate: bool = False) -> bool:
         try:
             save_with_backup(self.project, path, consolidate)
         except (ProjectError, OSError) as exc:
-            QMessageBox.critical(self, 'Сохранение', str(exc))
+            QMessageBox.critical(self, tr('Сохранение'), str(exc))
             return False
         self._saved_at = time.strftime('%H:%M')
         self._remember(self.project.path)
@@ -3029,7 +3054,7 @@ class MainWindow(QMainWindow):
         try:
             layer = self.project.add_layer(path, role=role)
         except ProjectError as exc:
-            QMessageBox.warning(self, 'Импорт', str(exc))
+            QMessageBox.warning(self, tr('Импорт'), str(exc))
             return
         if layer.kind == 'raster' and role == 'other':
             if self.project.layer_by_role('reference') is None:
@@ -3040,13 +3065,13 @@ class MainWindow(QMainWindow):
         self._layers_changed()
 
     def import_raster(self) -> None:
-        paths, _ = QFileDialog.getOpenFileNames(self, 'Импорт карты', '',
-                                                'Растры (*.png *.jpg *.jpeg *.tif *.tiff)')
+        paths, _ = QFileDialog.getOpenFileNames(self, tr('Импорт карты'), '',
+                                                tr('Растры (*.png *.jpg *.jpeg *.tif *.tiff)'))
         for p in paths:
             self._import(p)
 
     def import_vector(self) -> None:
-        p, _ = QFileDialog.getOpenFileName(self, 'Импорт GeoJSON', '', 'GeoJSON (*.geojson *.json)')
+        p, _ = QFileDialog.getOpenFileName(self, tr('Импорт GeoJSON'), '', 'GeoJSON (*.geojson *.json)')
         if p:
             self._import(p)
 
@@ -3059,13 +3084,13 @@ class MainWindow(QMainWindow):
         try:
             proj = build_demo_project(Path(base) / 'Cartalyze Demo 2.0')
         except (OSError, ProjectError, ValueError) as exc:
-            QMessageBox.critical(self, 'Демонстрационный проект', f'Не удалось создать проект: {exc}')
+            QMessageBox.critical(self, tr('Демонстрационный проект'), tr('Не удалось создать проект: {error}', error=exc))
             return
         self.project = proj
         self._remember(proj.path)
         self._rebuild_project_state()
         self._enter_workspace()
-        self.log('info', 'Открыт демонстрационный проект (синтетические данные, см. LICENSE_DATA.txt)')
+        self.log('info', tr('Открыт демонстрационный проект (синтетические данные, см. LICENSE_DATA.txt)'))
 
     # =========================================================================== анализ
     def current_params(self) -> AnalysisParams:
@@ -3091,12 +3116,12 @@ class MainWindow(QMainWindow):
             self._sync_roles_from_epochs()
             ref, mov = self.project.layer_by_role('reference'), self.project.layer_by_role('moving')
             if ref is None or mov is None:
-                raise ValueError('Назначьте слоям роли «Эталон» и «Совмещаемая» (или выберите эпохи A и B)')
+                raise ValueError(tr('Назначьте слоям роли «Эталон» и «Совмещаемая» (или выберите эпохи A и B)'))
             main_s, main_t, val_s, val_t = self.registration.collect()
             if params.registration == 'manual' and len(main_s) < 3:
-                raise ValueError('Для ручной регистрации нужно не менее трёх основных пар точек')
+                raise ValueError(tr('Для ручной регистрации нужно не менее трёх основных пар точек'))
         except ValueError as exc:
-            QMessageBox.warning(self, 'Анализ', str(exc))
+            QMessageBox.warning(self, tr('Анализ'), str(exc))
             return
         self.project.set_params(params)
         project = self.project
@@ -3107,15 +3132,15 @@ class MainWindow(QMainWindow):
             getter = getattr(self.registration, 'saved_matrix', None)
             saved = getter() if callable(getter) else None
             if saved is None:
-                QMessageBox.warning(self, 'Анализ', 'В проекте нет сохранённого преобразования: выполните '
-                                                    'регистрацию и нажмите «Сохранить преобразование».')
+                QMessageBox.warning(self, tr('Анализ'), tr('В проекте нет сохранённого преобразования: выполните '
+                                                        'регистрацию и нажмите «Сохранить преобразование».'))
                 return
 
         def job(token, progress):
-            progress(0.02, 'Загрузка карт')
+            progress(0.02, tr('Загрузка карт'))
             r, m = project.get_data(ref.id), project.get_data(mov.id)
             if not isinstance(r, RasterData) or not isinstance(m, RasterData):
-                raise ValueError('Для анализа нужны растровые слои')
+                raise ValueError(tr('Для анализа нужны растровые слои'))
             kw = {'memory_limit': memory_limit}
             if saved is not None:
                 kw['saved_matrix'] = saved
@@ -3132,14 +3157,17 @@ class MainWindow(QMainWindow):
         self.thread.progress.connect(self._progress)
         self.thread.succeeded.connect(self._analysis_done)
         self.thread.failed.connect(self._analysis_failed)
-        self.thread.cancelled.connect(lambda: self._analysis_ended('Анализ отменён; исходные файлы не изменены.'))
+        self.thread.cancelled.connect(
+            lambda: self._analysis_ended(tr('Анализ отменён; исходные файлы не изменены.'), cancelled=True))
         self.comparison.set_running(True)
         self.act_cancel.setEnabled(True)
-        self._set_state('Анализ выполняется', True)
-        self._task_row = self.bottom.tasks.start(f'Анализ: {params.registration}/{params.method} ({params.engine})',
+        self._set_state(tr('Анализ выполняется'), True)
+        self._task_row = self.bottom.tasks.start(tr('Анализ: {registration}/{method} ({engine})', registration=params.registration,
+                                                    method=params.method, engine=params.engine),
                                                  'analysis', cancel_token=self.thread.token)
         self.thread.progress.connect(lambda f, t='': self.bottom.tasks.progress(self._task_row, f, t or None))
-        self.log('info', f'Анализ запущен: регистрация {params.registration}, метод {params.method}, движок {params.engine}')
+        self.log('info', tr('Анализ запущен: регистрация {registration}, метод {method}, движок {engine}',
+                            registration=params.registration, method=params.method, engine=params.engine))
         self.thread.start()
         self.refresh_status()
 
@@ -3151,9 +3179,9 @@ class MainWindow(QMainWindow):
 
     def _analysis_done(self, result) -> None:
         self.act_cancel.setEnabled(False)
-        self._set_state('Анализ завершён')
+        self._set_state(tr('Анализ завершён'))
         self.project.last_result = result
-        self.bottom.tasks.finish(getattr(self, '_task_row', -1), 'готово')
+        self.bottom.tasks.finish(getattr(self, '_task_row', -1), 'готово')  # i18n: skip
         self.bottom.results.show_result(result)
         self.refresh_objects()
         show = getattr(self.registration, 'show_result', None)
@@ -3163,15 +3191,15 @@ class MainWindow(QMainWindow):
             self.registration.show_residuals(result.matrix)
         for w in result.warnings:
             self.log('warn', w)
-        self.log('ok', f'Анализ завершён за {result.statistics["wall_seconds"]:.2f} с: '
-                       f'различий {result.statistics["changed_pixels"]} пикс.')
+        self.log('ok', tr('Анализ завершён за {seconds:.2f} с: различий {n} пикс.',
+                          seconds=result.statistics['wall_seconds'], n=result.statistics['changed_pixels']))
         self.update_hint()
         self.comparison.set_running(False)
         self.comparison.show_result(result)
         try:
             self.project.store_result(result, background=True)
         except (ProjectError, OSError) as exc:
-            self.statusBar().showMessage(f'Результат не сохранён в проект: {exc}', 8000)
+            self.statusBar().showMessage(tr('Результат не сохранён в проект: {error}', error=exc), 8000)
         self.comparison.refresh_history()
         self.refresh_project_info()
         self.update_title()
@@ -3190,13 +3218,16 @@ class MainWindow(QMainWindow):
         self.guided.refresh()
 
     def _analysis_failed(self, message: str) -> None:
-        self._analysis_ended(f'Ошибка анализа: {message}')
+        self._analysis_ended(tr('Ошибка анализа: {error}', error=message), cancelled=False)
 
-    def _analysis_ended(self, text: str) -> None:
+    def _analysis_ended(self, text: str, cancelled: bool | None = None) -> None:
+        if cancelled is None:                        # вызов без признака отмены — по русскому тексту
+            cancelled = 'отмен' in text  # i18n: skip
         self.act_cancel.setEnabled(False)
         self._set_state(text.split(';')[0])
-        self.bottom.tasks.finish(getattr(self, '_task_row', -1), 'отменено' if 'отмен' in text else 'ошибка')
-        self.log('warn' if 'отмен' in text else 'err', text)
+        status = 'отменено' if cancelled else 'ошибка'  # i18n: skip
+        self.bottom.tasks.finish(getattr(self, '_task_row', -1), status)
+        self.log('warn' if cancelled else 'err', text)
         self.comparison.set_running(False)
         self.comparison.set_idle(text)
         self.refresh_status()
@@ -3208,18 +3239,18 @@ class MainWindow(QMainWindow):
     def export_clicked(self, fmt: str) -> None:
         res = self.project.last_result
         if res is None:
-            QMessageBox.information(self, 'Экспорт', 'Нет результата для экспорта')
+            QMessageBox.information(self, tr('Экспорт'), tr('Нет результата для экспорта'))
             return
         _, ref = self._rgb_for_role('reference')
-        path, _ = QFileDialog.getSaveFileName(self, f'Экспорт {fmt.upper()}', f'cartalyze_result.{EXPORT_EXT[fmt]}')
+        path, _ = QFileDialog.getSaveFileName(self, tr('Экспорт {format}', format=fmt.upper()), f'cartalyze_result.{EXPORT_EXT[fmt]}')
         if not path:
             return
         try:
             info = export_result(res, ref, fmt, path)
         except Exception as exc:
-            QMessageBox.critical(self, 'Экспорт', str(exc))
+            QMessageBox.critical(self, tr('Экспорт'), str(exc))
             return
-        self.statusBar().showMessage(f'Экспортировано и проверено чтением: {info["path"]}', 8000)
+        self.statusBar().showMessage(tr('Экспортировано и проверено чтением: {path}', path=info['path']), 8000)
 
     def open_export(self) -> None:
         """Экспорт (Ctrl+E): диалог экспорта, если он есть; иначе меню форматов результата."""
@@ -3237,7 +3268,7 @@ class MainWindow(QMainWindow):
                 dlg = Dialog(self, self.project.last_result, roi)
             exported = getattr(dlg, 'exported', None)
             if exported is not None:
-                exported.connect(lambda files: self.log('ok', f'Экспортировано файлов: {len(files)}'))
+                exported.connect(lambda files: self.log('ok', tr('Экспортировано файлов: {n}', n=len(files))))
             dlg.exec()
             return
         m = QMenu(self)
@@ -3302,7 +3333,6 @@ class MainWindow(QMainWindow):
         busy = any(t is not None and t.isRunning() for t in (self.thread, self.assist_thread, self.research_thread))
         set_language(lang)
         if busy:
-            from ..i18n import tr
             self.log('info', tr('Язык интерфейса применится после завершения расчёта и перезапуска программы.'))
             return None
         in_ws = self.stack.currentWidget() is self.workspace
@@ -3349,23 +3379,26 @@ class MainWindow(QMainWindow):
 
         self.research_thread = TaskThread(job, self)
         self.research_thread.succeeded.connect(self._research_done)
-        self.research_thread.failed.connect(lambda m: self._research_end(f'Ошибка: {m}'))
-        self.research_thread.cancelled.connect(lambda: self._research_end('Эксперимент отменён'))
+        self.research_thread.failed.connect(
+            lambda m: self._research_end(tr('Ошибка: {error}', error=m), cancelled=False))
+        self.research_thread.cancelled.connect(
+            lambda: self._research_end(tr('Эксперимент отменён'), cancelled=True))
         self.research.set_running(True)
-        self._research_row = self.bottom.tasks.start(f'Эксперимент: {key}', 'research',
+        self._research_row = self.bottom.tasks.start(tr('Эксперимент: {key}', key=key), 'research',
                                                      cancel_token=self.research_thread.token)
         self.research_thread.start()
 
     def _research_done(self, result) -> None:
         self.research.set_running(False)
         self.research.show_result(result)
-        self.bottom.tasks.finish(getattr(self, '_research_row', -1), 'готово')
+        self.bottom.tasks.finish(getattr(self, '_research_row', -1), 'готово')  # i18n: skip
         self.refresh_research_side()
 
-    def _research_end(self, text: str) -> None:
+    def _research_end(self, text: str, cancelled: bool) -> None:
         self.research.set_running(False)
         self.research.show_message(text)
-        self.bottom.tasks.finish(getattr(self, '_research_row', -1), 'отменено' if 'отмен' in text else 'ошибка')
+        status = 'отменено' if cancelled else 'ошибка'  # i18n: skip
+        self.bottom.tasks.finish(getattr(self, '_research_row', -1), status)
 
     def cancel_research(self) -> None:
         if self.research_thread is not None and self.research_thread.isRunning():
@@ -3373,46 +3406,48 @@ class MainWindow(QMainWindow):
 
     def export_research_clicked(self, fmt: str) -> None:
         if self.research.result is None:
-            self.research.show_message(f'Нет результата для экспорта в {fmt.upper()}: сначала запустите эксперимент.')
-            self.statusBar().showMessage(f'Экспорт {fmt.upper()} недоступен: нет результата эксперимента', 6000)
+            self.research.show_message(
+                tr('Нет результата для экспорта в {format}: сначала запустите эксперимент.', format=fmt.upper()))
+            self.statusBar().showMessage(
+                tr('Экспорт {format} недоступен: нет результата эксперимента', format=fmt.upper()), 6000)
             return
         from ..research import export_research
-        path, _ = QFileDialog.getSaveFileName(self, 'Экспорт результата эксперимента',
+        path, _ = QFileDialog.getSaveFileName(self, tr('Экспорт результата эксперимента'),
                                               f'{self.research.result.spec.key}.{fmt}')
         if path:
             try:
                 export_research(self.research.result, path, fmt)
             except (OSError, ValueError, AssertionError) as exc:
-                QMessageBox.warning(self, 'Экспорт', str(exc))
+                QMessageBox.warning(self, tr('Экспорт'), str(exc))
                 return
-            self.statusBar().showMessage(f'Результат сохранён: {path}', 8000)
+            self.statusBar().showMessage(tr('Результат сохранён: {path}', path=path), 8000)
 
     def refresh_research_side(self) -> None:
         lister = _opt('..research', 'list_results')
         if lister is None:
-            self.research_side.set_records([], False, 'Сохранение результатов в проект недоступно в этой сборке.')
+            self.research_side.set_records([], False, tr('Сохранение результатов в проект недоступно в этой сборке.'))
             return
         try:
             recs = lister(self.project)
         except Exception as exc:  # noqa: BLE001
-            self.research_side.set_records([], False, f'Список результатов не прочитан: {exc}')
+            self.research_side.set_records([], False, tr('Список результатов не прочитан: {error}', error=exc))
             return
         self.research_side.set_records(recs, True)
         set_available(self.research_side.save, self.research.result is not None,
-                      'Нет результата: запустите эксперимент в Research Studio')
+                      tr('Нет результата: запустите эксперимент в Research Studio'))
 
     def save_research_to_project(self) -> None:
         saver = _opt('..research', 'save_result')
         if saver is None or self.research.result is None:
-            QMessageBox.information(self, 'Исследования', 'Нет результата эксперимента для сохранения.')
+            QMessageBox.information(self, tr('Исследования'), tr('Нет результата эксперимента для сохранения.'))
             return
         try:
             rid = saver(self.project, self.research.result)
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, 'Исследования', str(exc))
+            QMessageBox.warning(self, tr('Исследования'), str(exc))
             return
         self._mark()
-        self.log('ok', f'Результат эксперимента сохранён в проект: {rid}')
+        self.log('ok', tr('Результат эксперимента сохранён в проект: {id}', id=rid))
         self.refresh_research_side()
 
     def export_research_report(self, ids: list) -> None:
@@ -3424,27 +3459,27 @@ class MainWindow(QMainWindow):
         chosen = [r for r in recs if not ids or r.get('id') in ids]
         if not chosen:
             return
-        path, _ = QFileDialog.getSaveFileName(self, 'Научный отчёт', 'cartalyze_research.html', 'HTML (*.html)')
+        path, _ = QFileDialog.getSaveFileName(self, tr('Научный отчёт'), 'cartalyze_research.html', 'HTML (*.html)')
         if not path:
             return
         try:
             out = report(chosen, path)
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.warning(self, 'Научный отчёт', str(exc))
+            QMessageBox.warning(self, tr('Научный отчёт'), str(exc))
             return
-        self.log('ok', f'Научный отчёт сохранён: {Path(out).name}')
+        self.log('ok', tr('Научный отчёт сохранён: {name}', name=Path(out).name))
 
     # =========================================================================== помощник
     def refresh_assistant_state(self) -> None:
         """Понятное состояние помощника: готов или что нужно настроить."""
         provider = str(self.settings.value('assistant/provider', 'mistral'))
         ready, text = readiness(self.settings, provider)
-        self.assistant_panel.status.setText(('Готов: ' if ready else '') + text)
+        self.assistant_panel.status.setText(tr('Готов: {status}', status=text) if ready else text)
         self.assistant_panel.set_configured(ready)
 
     def assistant_settings(self) -> None:
         """Подключение помощника — раздел «Помощник ИИ» общих настроек."""
-        self.open_settings('Помощник ИИ')
+        self.open_settings('Помощник ИИ')  # i18n: skip
 
     def ask_assistant(self, text: str) -> None:
         if self.assist_thread is not None and self.assist_thread.isRunning():
@@ -3452,7 +3487,7 @@ class MainWindow(QMainWindow):
         provider = self.config.provider
         ready, why = readiness(self.settings, provider)
         if not ready:
-            self.assistant_panel.append('Система', why)
+            self.assistant_panel.append(tr('Система'), why)
             return
         ctx = Context(self.project, confirm=self.confirm_bridge.ask)
         try:
@@ -3460,7 +3495,7 @@ class MainWindow(QMainWindow):
                 self.assistant = Assistant(MistralClient(self.config), ctx)
             self.assistant.context = ctx
         except AssistantError as exc:
-            self.assistant_panel.append('Система', str(exc))
+            self.assistant_panel.append(tr('Система'), str(exc))
             return
         assistant = self.assistant
 
@@ -3470,14 +3505,14 @@ class MainWindow(QMainWindow):
 
         self.assist_thread = TaskThread(job, self)
         self.assist_thread.succeeded.connect(self._assistant_done)
-        self.assist_thread.failed.connect(lambda m: self._assistant_end('Система', m))
-        self.assist_thread.cancelled.connect(lambda: self._assistant_end('Система', 'Запрос отменён'))
+        self.assist_thread.failed.connect(lambda m: self._assistant_end(tr('Система'), m))
+        self.assist_thread.cancelled.connect(lambda: self._assistant_end(tr('Система'), tr('Запрос отменён')))
         self.assistant_panel.set_busy(True)
-        self.assistant_panel.status.setText('Запрос выполняется…')
+        self.assistant_panel.status.setText(tr('Запрос выполняется…'))
         self.assist_thread.start()
 
     def _assistant_done(self, answer: str) -> None:
-        self._assistant_end('Помощник', answer)
+        self._assistant_end(tr('Помощник'), answer)
         self.layers.refresh()
         self.refresh_views()
 

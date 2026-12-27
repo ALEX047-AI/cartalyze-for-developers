@@ -1,0 +1,14 @@
+{
+ "Пустое изображение": "Empty image",
+ "Ожидается grayscale или RGB изображение": "Expected a grayscale or RGB image",
+ "Автоматическая регистрация ненадёжна: {n} инлайеров RANSAC (нужно не менее {m}); используйте ручные опорные точки": "Automatic registration is unreliable: {n} RANSAC inliers (at least {m} required); use manual control points",
+ "Автоматическая регистрация ненадёжна: инлайеры сосредоточены на малом участке ({p:.2%} площади); используйте ручные опорные точки": "Automatic registration is unreliable: the inliers are concentrated in a small area ({p:.2%} of the image); use manual control points",
+ "Автоматическая регистрация дала неправдоподобное преобразование (масштабы {a:.3g}/{b:.3g}, det {d:.3g}); используйте ручные опорные точки": "Automatic registration produced an implausible transformation (scales {a:.3g}/{b:.3g}, det {d:.3g}); use manual control points",
+ "Автоматическая регистрация: совмещённое изображение почти не перекрывает опорное ({p:.1%}); используйте ручные опорные точки": "Automatic registration: the aligned image barely overlaps the reference ({p:.1%}); use manual control points",
+ "Метод должен быть ORB или SIFT": "The method must be ORB or SIFT",
+ "Некорректные параметры регистрации": "Invalid registration parameters",
+ "Недостаточно признаков для автоматической регистрации": "Not enough features for automatic registration",
+ "Недостаточно надёжных соответствий": "Not enough reliable matches",
+ "RANSAC не смог оценить преобразование": "RANSAC could not estimate the transformation",
+ "Неверные независимые контрольные точки": "Invalid independent check points"
+}

@@ -1,0 +1,3 @@
+{
+ "Параметры модели не соответствуют набору признаков: переобучите tools/train_cv.py": "The model parameters do not match the feature set: retrain with tools/train_cv.py"
+}

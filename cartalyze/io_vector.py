@@ -11,6 +11,7 @@ from shapely.geometry.base import BaseGeometry
 from shapely.validation import explain_validity
 
 from .geo import GeoError, parse_crs
+from .i18n import tr
 
 
 class VectorError(ValueError):
@@ -62,7 +63,7 @@ def _crs_from_member(member) -> str:
         name = member['properties']['name']
         return parse_crs(name).to_string()
     except (KeyError, TypeError, GeoError) as exc:
-        raise VectorError(f'Не удалось распознать CRS GeoJSON: {member!r}') from exc
+        raise VectorError(tr('Не удалось распознать CRS GeoJSON: {member!r}', member=member)) from exc
 
 
 UNKNOWN_CRS_MEMBER = 'x-cartalyze-crs-unknown'   # явная пометка «CRS неизвестна» (иначе GeoJSON = WGS 84)
@@ -72,14 +73,14 @@ def parse_geojson(text: str, source: str | None = None, strict: bool = True) -> 
     try:
         data = json.loads(text, parse_constant=lambda c: (_ for _ in ()).throw(ValueError(c)))
     except ValueError as exc:
-        raise VectorError(f'Некорректный JSON: {exc}') from exc
+        raise VectorError(tr('Некорректный JSON: {exc}', exc=exc)) from exc
     if not isinstance(data, dict) or 'type' not in data:
-        raise VectorError('Документ не является GeoJSON (нет поля type)')
+        raise VectorError(tr('Документ не является GeoJSON (нет поля type)'))
     kind = data['type']
     if kind == 'FeatureCollection':
         raw = data.get('features')
         if not isinstance(raw, list):
-            raise VectorError('FeatureCollection без списка features')
+            raise VectorError(tr('FeatureCollection без списка features'))
     elif kind == 'Feature':
         raw = [data]
     else:
@@ -90,32 +91,32 @@ def parse_geojson(text: str, source: str | None = None, strict: bool = True) -> 
     features: list[Feature] = []
     issues: list[str] = []
     for i, item in enumerate(raw):
-        label = f'объект #{i}' + (f' (id={item["id"]})' if isinstance(item, dict) and 'id' in item else '')
+        label = tr('объект #{i}', i=i) + (f' (id={item["id"]})' if isinstance(item, dict) and 'id' in item else '')
         try:
             geom_json = item['geometry']
             if geom_json is None:
-                issues.append(f'{label}: геометрия отсутствует (null)')
+                issues.append(tr('{label}: геометрия отсутствует (null)', label=label))
                 continue
             if not _coords_finite(geom_json.get('coordinates', [])) if 'coordinates' in geom_json else False:
-                issues.append(f'{label}: координаты содержат NaN/Inf')
+                issues.append(tr('{label}: координаты содержат NaN/Inf', label=label))
                 continue
             geom = shape(geom_json)
         except (KeyError, TypeError, ValueError, AttributeError, GeoError) as exc:
-            issues.append(f'{label}: невозможно построить геометрию ({exc})')
+            issues.append(tr('{label}: невозможно построить геометрию ({exc})', label=label, exc=exc))
             continue
         if geom.is_empty:
-            issues.append(f'{label}: пустая геометрия')
+            issues.append(tr('{label}: пустая геометрия', label=label))
             continue
         if not geom.is_valid:
-            issues.append(f'{label}: невалидная геометрия — {explain_validity(geom)}')
+            issues.append(tr('{label}: невалидная геометрия — {reason}', label=label, reason=explain_validity(geom)))
             continue
         props = item.get('properties') or {}
         if not isinstance(props, dict):
-            issues.append(f'{label}: properties должны быть объектом')
+            issues.append(tr('{label}: properties должны быть объектом', label=label))
             continue
         features.append(Feature(geom, dict(props), item.get('id')))
     if issues and strict:
-        raise VectorError(f'Найдено проблем в геометрии: {len(issues)}. ' + '; '.join(issues[:5]), issues)
+        raise VectorError(tr('Найдено проблем в геометрии: {n}. ', n=len(issues)) + '; '.join(issues[:5]), issues)
     return FeatureSet(features, crs, source, issues)
 
 
@@ -125,13 +126,14 @@ MAX_GEOJSON_BYTES = 200 * 2**20       # защита от файлов, исче
 def load_geojson(path: str | Path, strict: bool = True) -> FeatureSet:
     p = Path(path)
     if not p.is_file():
-        raise VectorError(f'Файл не найден: {p.name}')
+        raise VectorError(tr('Файл не найден: {name}', name=p.name))
     if p.stat().st_size > MAX_GEOJSON_BYTES:
-        raise VectorError(f'Файл {p.name} слишком велик ({p.stat().st_size / 2**20:.0f} МиБ; предел {MAX_GEOJSON_BYTES // 2**20} МиБ)')
+        raise VectorError(tr('Файл {name} слишком велик ({size:.0f} МиБ; предел {limit} МиБ)',
+                             name=p.name, size=p.stat().st_size / 2**20, limit=MAX_GEOJSON_BYTES // 2**20))
     try:
         text = p.read_text(encoding='utf-8')
     except (OSError, UnicodeDecodeError) as exc:
-        raise VectorError(f'Не удалось прочитать {p.name}: {exc}') from exc
+        raise VectorError(tr('Не удалось прочитать {name}: {exc}', name=p.name, exc=exc)) from exc
     return parse_geojson(text, str(p), strict)
 
 

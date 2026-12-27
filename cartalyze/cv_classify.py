@@ -22,6 +22,7 @@ import numpy as np
 
 from .cv_features import skeleton_polylines, zhang_suen
 from .cv_segment import Segmentation, segment
+from .i18n import tr
 
 LABELS = ('building', 'road', 'water', 'forest', 'other')
 METHOD = 'cv-pipeline'
@@ -217,7 +218,7 @@ def load_model() -> RandomForest:
     if _MODEL is None:
         from . import cv_model_data as md
         if tuple(md.FEATURES) != FEATURES or tuple(md.LABELS) != LABELS:
-            raise RuntimeError('Параметры модели не соответствуют набору признаков: переобучите tools/train_cv.py')
+            raise RuntimeError(tr('Параметры модели не соответствуют набору признаков: переобучите tools/train_cv.py'))
         _MODEL = RandomForest.from_bytes(base64.b64decode(md.MODEL_B64))
     return _MODEL
 

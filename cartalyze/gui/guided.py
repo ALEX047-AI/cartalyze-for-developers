@@ -34,23 +34,24 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import N_, tr
 from .layouts import responsive_row
 
 # (ключ, подпись, что делает шаг) — порядок шагов фиксирован
-STEPS = (('maps', 'Карты', 'Выберите старую карту (A) и новую (B)'),
-         ('align', 'Совмещение', 'Наложите карты одна на другую'),
-         ('compare', 'Сравнение', 'Настройте поиск и найдите изменения'),
-         ('changes', 'Изменения', 'Посмотрите, что и где изменилось'),
-         ('report', 'Отчёт', 'Сохраните отчёт и результаты'))
+STEPS = (('maps', N_('Карты'), N_('Выберите старую карту (A) и новую (B)')),
+         ('align', N_('Совмещение'), N_('Наложите карты одна на другую')),
+         ('compare', N_('Сравнение'), N_('Настройте поиск и найдите изменения')),
+         ('changes', N_('Изменения'), N_('Посмотрите, что и где изменилось')),
+         ('report', N_('Отчёт'), N_('Сохраните отчёт и результаты')))
 STEP_WS = ('data', 'reg', 'cmp', 'chg', 'chg')        # рабочее пространство эксперта под каждым шагом
 
 # чувствительность 1..5 → порог различия (0–255); 3 — значение по умолчанию ядра (20)
 SENSITIVITY = {1: 40.0, 2: 30.0, 3: 20.0, 4: 14.0, 5: 10.0}
-SENS_TITLES = {1: 'очень низкая', 2: 'низкая', 3: 'средняя', 4: 'высокая', 5: 'очень высокая'}
+SENS_TITLES = {1: N_('очень низкая'), 2: N_('низкая'), 3: N_('средняя'), 4: N_('высокая'), 5: N_('очень высокая')}
 # тип карт → (метод сравнения, выравнивание яркости)
 MAP_KINDS = {'same': ('refined', 'none'), 'different': ('robust', 'histogram')}
-VIEWS = (('overlay', 'Изменения'), ('heatmap', 'Плотность'), ('swipe', 'Шторка'), ('blink', 'Мигание'))
-RASTER_FILTER = 'Карты и снимки (*.tif *.tiff *.png *.jpg *.jpeg);;Все файлы (*)'
+VIEWS = (('overlay', N_('Изменения')), ('heatmap', N_('Плотность')), ('swipe', N_('Шторка')), ('blink', N_('Мигание')))
+RASTER_FILTER = N_('Карты и снимки (*.tif *.tiff *.png *.jpg *.jpeg);;Все файлы (*)')
 
 
 def _label(text: str = '', name: str | None = None, wrap: bool = True) -> QLabel:
@@ -112,7 +113,7 @@ class StepRail(QWidget):
         lay.setSpacing(6)
         self.home = QPushButton('Cartalyze')
         self.home.setObjectName('gbrand')
-        self.home.setToolTip('На стартовый экран')
+        self.home.setToolTip(tr('На стартовый экран'))
         self.home.clicked.connect(self.home_requested)
         lay.addWidget(self.home)
         lay.addSpacing(10)
@@ -120,10 +121,10 @@ class StepRail(QWidget):
         self.group.setExclusive(True)
         self.buttons: list[QPushButton] = []
         for i, (_key, title, tip) in enumerate(STEPS):
-            b = QPushButton(f'{i + 1}  {title}')
+            b = QPushButton(f'{i + 1}  {tr(title)}')
             b.setObjectName('gstep')
             b.setCheckable(True)
-            b.setToolTip(tip)
+            b.setToolTip(tr(tip))
             self.group.addButton(b, i)
             self.buttons.append(b)
             lay.addWidget(b)
@@ -133,11 +134,11 @@ class StepRail(QWidget):
                 lay.addWidget(arrow)
         self.group.idClicked.connect(self.step_selected)
         lay.addStretch(1)
-        self.save = _button('Сохранить', tip='Сохранить проект · Ctrl+S')
+        self.save = _button(tr('Сохранить'), tip=tr('Сохранить проект · Ctrl+S'))
         self.save.clicked.connect(self.save_requested)
-        self.help = _button('Справка', tip='Руководство пользователя · F1')
+        self.help = _button(tr('Справка'), tip=tr('Руководство пользователя · F1'))
         self.help.clicked.connect(self.help_requested)
-        self.expert = _button('Режим эксперта', tip='Все инструменты и параметры (Concept D) · Ctrl+Shift+E')
+        self.expert = _button(tr('Режим эксперта'), tip=tr('Все инструменты и параметры (Concept D) · Ctrl+Shift+E'))
         self.expert.clicked.connect(self.expert_requested)
         for b in (self.save, self.help, self.expert):
             lay.addWidget(b)
@@ -149,7 +150,7 @@ class StepRail(QWidget):
     def set_done(self, done: set[int]) -> None:
         self.done = set(done)
         for i, (_k, title, _t) in enumerate(STEPS):
-            self.buttons[i].setText(f'{"✓" if i in self.done else i + 1}  {title}')
+            self.buttons[i].setText(f'{"✓" if i in self.done else i + 1}  {tr(title)}')
 
 
 # ============================================================================== стартовый экран
@@ -212,15 +213,15 @@ class WelcomeScreen(QWidget):
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(14)
         col.addWidget(_label('Cartalyze', 'gtitle'))
-        col.addWidget(_label('Сравнение карт разных лет: программа совмещает две карты и показывает, '
-                             'что изменилось на местности.', 'glead'))
+        col.addWidget(_label(tr('Сравнение карт разных лет: программа совмещает две карты и показывает, '
+                             'что изменилось на местности.'), 'glead'))
         grid = QGridLayout()
         grid.setSpacing(14)
         self.actions: dict[str, QPushButton] = {}
-        items = (('compare', 'Сравнить две карты',
-                  'Выберите старую и новую карту — программа совместит их и покажет изменения.', True),
-                 ('open', 'Открыть проект', 'Продолжить сохранённую работу (файл .czproj).', False),
-                 ('demo', 'Посмотреть пример', 'Готовые учебные карты 1950–2000 годов (синтетические).', False))
+        items = (('compare', tr('Сравнить две карты'),
+                  tr('Выберите старую и новую карту — программа совместит их и покажет изменения.'), True),
+                 ('open', tr('Открыть проект'), tr('Продолжить сохранённую работу (файл .czproj).'), False),
+                 ('demo', tr('Посмотреть пример'), tr('Готовые учебные карты 1950–2000 годов (синтетические).'), False))
         for i, (key, title, text, primary) in enumerate(items):
             b = ActionCard(title, text, primary)
             self.actions[key] = b
@@ -231,28 +232,28 @@ class WelcomeScreen(QWidget):
         self.actions['compare'].clicked.connect(self.compare_requested)
         self.actions['open'].clicked.connect(lambda: self.open_requested.emit(''))
         self.actions['demo'].clicked.connect(self.demo_requested)
-        col.addWidget(_label('Недавние проекты', 'gsection'))
+        col.addWidget(_label(tr('Недавние проекты'), 'gsection'))
         self.recent = QListWidget()
         self.recent.setObjectName('grecent')
         self.recent.setMinimumHeight(90)
         self.recent.setMaximumHeight(220)
         self.recent.itemActivated.connect(lambda it: self.open_requested.emit(it.data(Qt.ItemDataRole.UserRole)))
         col.addWidget(self.recent)
-        self.recent_empty = _label('Пока пусто: сохранённые проекты появятся здесь.', 'gmuted')
+        self.recent_empty = _label(tr('Пока пусто: сохранённые проекты появятся здесь.'), 'gmuted')
         col.addWidget(self.recent_empty)
         col.addStretch(1)
         row = QHBoxLayout()
-        self.how = _label('Как это работает: 1 Карты → 2 Совмещение → 3 Сравнение → 4 Изменения → 5 Отчёт', 'gmuted')
+        self.how = _label(tr('Как это работает: 1 Карты → 2 Совмещение → 3 Сравнение → 4 Изменения → 5 Отчёт'), 'gmuted')
         row.addWidget(self.how, 1)
-        help_b = _button('Справка')
+        help_b = _button(tr('Справка'))
         help_b.clicked.connect(self.help_requested)
-        expert = _button('Режим эксперта')
-        expert.setToolTip('Полный интерфейс со всеми инструментами и параметрами')
+        expert = _button(tr('Режим эксперта'))
+        expert.setToolTip(tr('Полный интерфейс со всеми инструментами и параметрами'))
         expert.clicked.connect(self.expert_requested)
         row.addWidget(help_b)
         row.addWidget(expert)
         col.addLayout(row)
-        col.addWidget(_label(f'Версия {version} · данные обрабатываются на этом компьютере', 'gmuted'))
+        col.addWidget(_label(tr('Версия {version} · данные обрабатываются на этом компьютере', version=version), 'gmuted'))
 
     def set_recent(self, paths: list[str]) -> None:
         self.recent.clear()
@@ -272,27 +273,27 @@ class CompareWizard(QDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName('guide')
-        self.setWindowTitle('Сравнить две карты')
+        self.setWindowTitle(tr('Сравнить две карты'))
         self.setMinimumWidth(620)
         lay = QVBoxLayout(self)
         lay.setSpacing(10)
-        lay.addWidget(_label('Сравнить две карты', 'gh1'))
-        lay.addWidget(_label('Выберите две карты одной и той же местности. Исходные файлы не изменяются.', 'gmuted'))
+        lay.addWidget(_label(tr('Сравнить две карты'), 'gh1'))
+        lay.addWidget(_label(tr('Выберите две карты одной и той же местности. Исходные файлы не изменяются.'), 'gmuted'))
         self.paths: list[QLineEdit] = []
         self.years: list[QLineEdit] = []
         self.infos: list[QLabel] = []
-        for title in ('Старая карта (A)', 'Новая карта (B)'):
+        for title in (tr('Старая карта (A)'), tr('Новая карта (B)')):
             box, bl = _card()
             bl.addWidget(_label(title, 'gh2'))
             row = QHBoxLayout()
             path = QLineEdit()
-            path.setPlaceholderText('Файл PNG, JPEG или GeoTIFF')
-            browse = _button('Выбрать…')
+            path.setPlaceholderText(tr('Файл PNG, JPEG или GeoTIFF'))
+            browse = _button(tr('Выбрать…'))
             browse.clicked.connect(lambda _c=False, e=path: self._browse(e))
             year = QLineEdit()
-            year.setPlaceholderText('год')
+            year.setPlaceholderText(tr('год'))
             year.setMaximumWidth(80)
-            year.setToolTip('Год карты (необязательно): подписи и отчёт')
+            year.setToolTip(tr('Год карты (необязательно): подписи и отчёт'))
             row.addWidget(path, 1)
             row.addWidget(year)
             row.addWidget(browse)
@@ -305,16 +306,16 @@ class CompareWizard(QDialog):
             self.years.append(year)
             self.infos.append(info)
             lay.addWidget(box)
-        self.run_now = QCheckBox('Сразу найти изменения с рекомендуемыми настройками')
+        self.run_now = QCheckBox(tr('Сразу найти изменения с рекомендуемыми настройками'))
         self.run_now.setChecked(True)
         lay.addWidget(self.run_now)
         self.error = _label('', 'err')
         lay.addWidget(self.error)
         row = QHBoxLayout()
         row.addStretch(1)
-        cancel = _button('Отмена')
+        cancel = _button(tr('Отмена'))
         cancel.clicked.connect(self.reject)
-        self.ok = _button('Сравнить', primary=True)
+        self.ok = _button(tr('Сравнить'), primary=True)
         self.ok.clicked.connect(self._accept)
         row.addWidget(cancel)
         row.addWidget(self.ok)
@@ -322,8 +323,8 @@ class CompareWizard(QDialog):
         self.georef = [False, False]
 
     def _browse(self, edit: QLineEdit) -> None:
-        p, _ = QFileDialog.getOpenFileName(self, 'Выбрать карту', str(Path(edit.text()).parent) if edit.text() else '',
-                                           RASTER_FILTER)
+        p, _ = QFileDialog.getOpenFileName(self, tr('Выбрать карту'), str(Path(edit.text()).parent) if edit.text() else '',
+                                           tr(RASTER_FILTER))
         if p:
             edit.setText(p)
 
@@ -336,31 +337,31 @@ class CompareWizard(QDialog):
         from ..io_adapters import describe_source
         info = describe_source(p)
         if info['errors']:
-            self.infos[i].setText('Не читается: ' + '; '.join(map(str, info['errors']))[:160])
+            self.infos[i].setText(tr('Не читается: {errors}', errors='; '.join(map(str, info['errors'])))[:160])
             self.georef[i] = False
             return
         self.georef[i] = info['crs'] is not None
-        geo = 'есть привязка к местности' if self.georef[i] else 'без привязки к местности'
-        self.infos[i].setText(f'{info["width"]}×{info["height"]} пикс · {geo}')
+        geo = tr('есть привязка к местности') if self.georef[i] else tr('без привязки к местности')
+        self.infos[i].setText(tr('{width}×{height} пикс · {geo}', width=info["width"], height=info["height"], geo=geo))
         if not self.years[i].text():
             self.years[i].setText(guess_year(Path(p).name))
 
     def _accept(self) -> None:
         paths = [e.text().strip() for e in self.paths]
         if not all(paths):
-            self.error.setText('Выберите обе карты.')
+            self.error.setText(tr('Выберите обе карты.'))
             return
         for p in paths:
             if not Path(p).is_file():
-                self.error.setText(f'Файл не найден: {p}')
+                self.error.setText(tr('Файл не найден: {p}', p=p))
                 return
         if Path(paths[0]).resolve() == Path(paths[1]).resolve():
-            self.error.setText('Выбран один и тот же файл: нужны две разные карты.')
+            self.error.setText(tr('Выбран один и тот же файл: нужны две разные карты.'))
             return
         for y in self.years:
             t = y.text().strip()
             if t and not (t.isdigit() and len(t) == 4):
-                self.error.setText('Год — четыре цифры, например 1975.')
+                self.error.setText(tr('Год — четыре цифры, например 1975.'))
                 return
         self.accept()
 
@@ -379,42 +380,42 @@ class _Page(QWidget):
         self.lay = QVBoxLayout(self)
         self.lay.setContentsMargins(16, 14, 16, 14)
         self.lay.setSpacing(10)
-        self.lay.addWidget(_label(f'Шаг {number + 1} из {len(STEPS)}', 'gmuted'))
-        self.lay.addWidget(_label(title, 'gh1'))
-        self.lay.addWidget(_label(text, 'glead'))
+        self.lay.addWidget(_label(tr('Шаг {number} из {total}', number=number + 1, total=len(STEPS)), 'gmuted'))
+        self.lay.addWidget(_label(tr(title), 'gh1'))
+        self.lay.addWidget(_label(tr(text), 'glead'))
 
 
 class MapsPage(_Page):
     def __init__(self) -> None:
         super().__init__(0)
         self.cards: list[dict] = []
-        for letter, title in (('A', 'Карта A — старая'), ('B', 'Карта B — новая')):
+        for letter, title in (('A', tr('Карта A — старая')), ('B', tr('Карта B — новая'))):
             box, bl = _card()
             bl.addWidget(_label(title, 'gh2'))
-            name = _label('не выбрана', 'gvalue')
+            name = _label(tr('не выбрана'), 'gvalue')
             info = _label('', 'gmuted')
             row = QHBoxLayout()
-            choose = _button('Выбрать файл…', primary=False)
+            choose = _button(tr('Выбрать файл…'), primary=False)
             year = QLineEdit()
-            year.setPlaceholderText('год')
+            year.setPlaceholderText(tr('год'))
             year.setMaximumWidth(80)
-            year.setToolTip('Год карты: используется в подписях и отчёте')
+            year.setToolTip(tr('Год карты: используется в подписях и отчёте'))
             row.addWidget(choose)
             row.addStretch(1)
-            row.addWidget(QLabel('Год'))
+            row.addWidget(QLabel(tr('Год')))
             row.addWidget(year)
             bl.addWidget(name)
             bl.addWidget(info)
             bl.addLayout(row)
             self.cards.append({'letter': letter, 'name': name, 'info': info, 'choose': choose, 'year': year})
             self.lay.addWidget(box)
-        self.swap = _button('⇄  Поменять A и B местами')
+        self.swap = _button(tr('⇄  Поменять A и B местами'))
         self.lay.addWidget(self.swap)
-        self.lay.addWidget(_label('Подходят PNG, JPEG и TIFF/GeoTIFF. Если у карт есть привязка к местности '
-                                  '(GeoTIFF), программа совместит их сама и посчитает площади в гектарах.', 'gmuted'))
-        self.georef = _button('Привязать скан к местности…', primary=False)
-        self.georef.setToolTip('Скан без координат: отметьте 4–10 точек с известными координатами (углы рамки, '
-                               'перекрестия сетки) — получится GeoTIFF, площади будут в гектарах')
+        self.lay.addWidget(_label(tr('Подходят PNG, JPEG и TIFF/GeoTIFF. Если у карт есть привязка к местности '
+                                  '(GeoTIFF), программа совместит их сама и посчитает площади в гектарах.'), 'gmuted'))
+        self.georef = _button(tr('Привязать скан к местности…'), primary=False)
+        self.georef.setToolTip(tr('Скан без координат: отметьте 4–10 точек с известными координатами (углы рамки, '
+                               'перекрестия сетки) — получится GeoTIFF, площади будут в гектарах'))
         self.lay.addWidget(self.georef)
         self.lay.addStretch(1)
 
@@ -426,11 +427,11 @@ class AlignPage(_Page):
         self.options: dict[str, QRadioButton] = {}
         self.notes: dict[str, QLabel] = {}
         for key, title, text in (
-                ('georef', 'По координатам', 'Карты уже привязаны к местности (GeoTIFF). Самый точный и быстрый способ.'),
-                ('orb', 'Автоматически', 'Программа сама найдёт одинаковые места на обеих картах. Подходит, если '
-                                         'карты похожи по виду.'),
-                ('manual', 'По точкам вручную', 'Вы отмечаете одно и то же место на карте A и на карте B — '
-                                                'не меньше трёх пар, лучше 6–10 по всей карте.')):
+                ('georef', tr('По координатам'), tr('Карты уже привязаны к местности (GeoTIFF). Самый точный и быстрый способ.')),
+                ('orb', tr('Автоматически'), tr('Программа сама найдёт одинаковые места на обеих картах. Подходит, если '
+                                         'карты похожи по виду.')),
+                ('manual', tr('По точкам вручную'), tr('Вы отмечаете одно и то же место на карте A и на карте B — '
+                                                'не меньше трёх пар, лучше 6–10 по всей карте.'))):
             rb = QRadioButton(title)
             rb.setObjectName('gopt')
             self.group.addButton(rb)
@@ -440,17 +441,17 @@ class AlignPage(_Page):
             self.lay.addWidget(rb)
             self.lay.addWidget(_indented(note))
         self.manual_box, ml = _card()
-        self.pick = _button('Ставить точки')
+        self.pick = _button(tr('Ставить точки'))
         self.pick.setCheckable(True)
-        self.pick.setToolTip('Щёлкните место на карте A, затем то же место на карте B')
-        self.count = _label('Пар точек: 0', 'gvalue')
+        self.pick.setToolTip(tr('Щёлкните место на карте A, затем то же место на карте B'))
+        self.count = _label(tr('Пар точек: 0'), 'gvalue')
         row = QHBoxLayout()
         row.addWidget(self.pick)
         row.addWidget(self.count, 1)
         ml.addLayout(row)
-        ml.addWidget(_label('Выбирайте чёткие места: перекрёстки, углы зданий, мосты, изгибы рек.', 'gmuted'))
-        self.undo_point = _button('Удалить последнюю пару')
-        self.clear_points = _button('Удалить все')
+        ml.addWidget(_label(tr('Выбирайте чёткие места: перекрёстки, углы зданий, мосты, изгибы рек.'), 'gmuted'))
+        self.undo_point = _button(tr('Удалить последнюю пару'))
+        self.clear_points = _button(tr('Удалить все'))
         # ряд с переносом: со шрифтами Linux две кнопки в ряд шире страницы при 125–150 %
         ml.addLayout(responsive_row(self.undo_point, self.clear_points))
         self.lay.addWidget(self.manual_box)
@@ -462,14 +463,14 @@ class AlignPage(_Page):
 class ComparePage(_Page):
     def __init__(self) -> None:
         super().__init__(2)
-        self.lay.addWidget(_label('Какие у вас карты?', 'gh2'))
+        self.lay.addWidget(_label(tr('Какие у вас карты?'), 'gh2'))
         self.kind_group = QButtonGroup(self)
         self.kinds: dict[str, QRadioButton] = {}
         for key, title, text in (
-                ('same', 'Одного издания', 'Тот же стиль, цвета и условные знаки (например, два снимка или две '
-                                           'карты одной серии).'),
-                ('different', 'Разных изданий или сканы', 'Отличаются цвет печати, яркость, оформление. Программа '
-                                                          'сравнит форму объектов, а не цвет.')):
+                ('same', tr('Одного издания'), tr('Тот же стиль, цвета и условные знаки (например, два снимка или две '
+                                           'карты одной серии).')),
+                ('different', tr('Разных изданий или сканы'), tr('Отличаются цвет печати, яркость, оформление. Программа '
+                                                          'сравнит форму объектов, а не цвет.'))):
             rb = QRadioButton(title)
             rb.setObjectName('gopt')
             self.kind_group.addButton(rb)
@@ -477,20 +478,20 @@ class ComparePage(_Page):
             note = _label(text, 'gmuted')
             self.lay.addWidget(rb)
             self.lay.addWidget(_indented(note))
-        self.lay.addWidget(_label('Чувствительность', 'gh2'))
+        self.lay.addWidget(_label(tr('Чувствительность'), 'gh2'))
         row = QHBoxLayout()
-        row.addWidget(QLabel('меньше'))
+        row.addWidget(QLabel(tr('меньше')))
         self.sens = QSlider(Qt.Orientation.Horizontal)
         self.sens.setRange(1, 5)
         self.sens.setPageStep(1)
         self.sens.setTickPosition(QSlider.TickPosition.TicksBelow)
         self.sens.setValue(3)
         row.addWidget(self.sens, 1)
-        row.addWidget(QLabel('больше'))
+        row.addWidget(QLabel(tr('больше')))
         self.lay.addLayout(row)
         self.sens_text = _label('', 'gmuted')
         self.lay.addWidget(self.sens_text)
-        self.run = _button('Найти изменения', primary=True)
+        self.run = _button(tr('Найти изменения'), primary=True)
         self.run.setObjectName('gbig')
         self.run.setMinimumHeight(44)
         self.lay.addWidget(self.run)
@@ -498,17 +499,17 @@ class ComparePage(_Page):
         self.progress.setRange(0, 100)
         self.progress.hide()
         self.status = _label('', 'gmuted')
-        self.cancel = _button('Остановить')
+        self.cancel = _button(tr('Остановить'))
         self.cancel.hide()
         prow = QHBoxLayout()
         prow.addWidget(self.progress, 1)
         prow.addWidget(self.cancel)
         self.lay.addLayout(prow)
         self.lay.addWidget(self.status)
-        self.lay.addWidget(_label('Посмотреть карты до поиска:', 'gmuted'))
+        self.lay.addWidget(_label(tr('Посмотреть карты до поиска:'), 'gmuted'))
         vrow = QHBoxLayout()
         self.view_buttons: dict[str, QPushButton] = {}
-        for key, title in (('side', 'Рядом'), ('slider', 'Шторка'), ('blink', 'Мигание')):
+        for key, title in (('side', tr('Рядом')), ('slider', tr('Шторка')), ('blink', tr('Мигание'))):
             b = _button(title)
             self.view_buttons[key] = b
             vrow.addWidget(b)
@@ -520,7 +521,7 @@ class ComparePage(_Page):
 class ChangesPage(_Page):
     def __init__(self) -> None:
         super().__init__(3)
-        self.empty = _label('Изменения ещё не искали: вернитесь к шагу 3 и нажмите «Найти изменения».', 'gnote')
+        self.empty = _label(tr('Изменения ещё не искали: вернитесь к шагу 3 и нажмите «Найти изменения».'), 'gnote')
         self.lay.addWidget(self.empty)
         self.body = QWidget()
         bl = QVBoxLayout(self.body)
@@ -531,7 +532,7 @@ class ChangesPage(_Page):
         grid = QGridLayout()
         grid.setSpacing(8)
         self.big: dict[str, QLabel] = {}
-        for i, (key, cap) in enumerate((('fraction', 'площади'), ('area', 'изменилось'), ('regions', 'областей'))):
+        for i, (key, cap) in enumerate((('fraction', tr('площади')), ('area', tr('изменилось')), ('regions', tr('областей')))):
             box, cl = _card(10)
             v = _label('—', 'gbignum', wrap=False)
             self.big[key] = v
@@ -543,24 +544,24 @@ class ChangesPage(_Page):
         bl.addWidget(self.quality)
         self.tips = _label('', 'gmuted')
         bl.addWidget(self.tips)
-        bl.addWidget(_label('Показать на карте', 'gh2'))
+        bl.addWidget(_label(tr('Показать на карте'), 'gh2'))
         self.view_group = QButtonGroup(self)
         self.view_buttons: dict[str, QPushButton] = {}
         vgrid = QGridLayout()
         vgrid.setSpacing(6)
         for i, (key, title) in enumerate(VIEWS):
-            b = _button(title)
+            b = _button(tr(title))
             b.setCheckable(True)
             self.view_group.addButton(b)
             self.view_buttons[key] = b
             vgrid.addWidget(b, i // 2, i % 2)
         bl.addLayout(vgrid)
-        bl.addWidget(_label('Крупнейшие области — щёлкните строку, чтобы показать область на карте', 'gh2'))
+        bl.addWidget(_label(tr('Крупнейшие области — щёлкните строку, чтобы показать область на карте'), 'gh2'))
         self.regions = QListWidget()
-        self.regions.setToolTip('Щёлкните строку, чтобы показать область на карте')
+        self.regions.setToolTip(tr('Щёлкните строку, чтобы показать область на карте'))
         self.regions.setMinimumHeight(120)
         bl.addWidget(self.regions, 1)
-        bl.addWidget(_label('Различие пикселей — ещё не изменение местности: проверьте крупные области глазами.',
+        bl.addWidget(_label(tr('Различие пикселей — ещё не изменение местности: проверьте крупные области глазами.'),
                             'gmuted'))
         self.lay.addWidget(self.body, 1)
 
@@ -568,23 +569,23 @@ class ChangesPage(_Page):
 class ReportPage(_Page):
     def __init__(self) -> None:
         super().__init__(4)
-        self.empty = _label('Отчёт строится по результату сравнения: сначала выполните шаг 3.', 'gnote')
+        self.empty = _label(tr('Отчёт строится по результату сравнения: сначала выполните шаг 3.'), 'gnote')
         self.lay.addWidget(self.empty)
-        self.html = _button('Сохранить отчёт (HTML)', primary=True,
-                            tip='Одна страница с картами, цифрами и выводами; открывается в любом браузере')
-        self.pdf = _button('Сохранить отчёт (PDF)', tip='Тот же отчёт для печати')
-        self.open_last = _button('Открыть сохранённый отчёт')
+        self.html = _button(tr('Сохранить отчёт (HTML)'), primary=True,
+                            tip=tr('Одна страница с картами, цифрами и выводами; открывается в любом браузере'))
+        self.pdf = _button(tr('Сохранить отчёт (PDF)'), tip=tr('Тот же отчёт для печати'))
+        self.open_last = _button(tr('Открыть сохранённый отчёт'))
         self.open_last.setEnabled(False)
         for b in (self.html, self.pdf, self.open_last):
             b.setMinimumHeight(36)
             self.lay.addWidget(b)
         self.saved = _label('', 'gmuted')
         self.lay.addWidget(self.saved)
-        self.lay.addWidget(_label('Для ГИС и таблиц', 'gh2'))
-        self.more = _button('Другие форматы: GeoTIFF, GeoJSON, CSV, PNG…')
+        self.lay.addWidget(_label(tr('Для ГИС и таблиц'), 'gh2'))
+        self.more = _button(tr('Другие форматы: GeoTIFF, GeoJSON, CSV, PNG…'))
         self.lay.addWidget(self.more)
-        self.lay.addWidget(_label('Проект', 'gh2'))
-        self.save = _button('Сохранить проект…', tip='Карты, точки, настройки и результаты — в одном файле .czproj')
+        self.lay.addWidget(_label(tr('Проект'), 'gh2'))
+        self.save = _button(tr('Сохранить проект…'), tip=tr('Карты, точки, настройки и результаты — в одном файле .czproj'))
         self.lay.addWidget(self.save)
         self.lay.addStretch(1)
 
@@ -612,8 +613,8 @@ class GuidePanel(QWidget):
         lay.addWidget(self.stack, 1)
         nav = QHBoxLayout()
         nav.setContentsMargins(16, 8, 16, 12)
-        self.back = _button('← Назад')
-        self.next = _button('Далее →', primary=True)
+        self.back = _button(tr('← Назад'))
+        self.next = _button(tr('Далее →'), primary=True)
         nav.addWidget(self.back)
         nav.addStretch(1)
         nav.addWidget(self.next)
@@ -735,18 +736,18 @@ class GuidedController:
         for c, role in zip(self.panel.maps.cards, ('reference', 'moving')):
             layer = p.layer_by_role(role)
             if layer is None:
-                c['name'].setText('не выбрана')
+                c['name'].setText(tr('не выбрана'))
                 c['info'].setText('')
                 c['year'].setText('')
-                c['choose'].setText('Выбрать файл…')
+                c['choose'].setText(tr('Выбрать файл…'))
                 continue
             c['name'].setText(layer.name)
             info = layer.info or {}
-            size = f'{info.get("width", "?")}×{info.get("height", "?")} пикс'
+            size = tr('{width}×{height} пикс', width=info.get('width', '?'), height=info.get('height', '?'))
             geo = self._geo(layer.id)
-            c['info'].setText(f'{size} · {"есть привязка к местности" if geo is not None else "без привязки"}')
+            c['info'].setText(f'{size} · {tr("есть привязка к местности") if geo is not None else tr("без привязки")}')
             c['year'].setText((layer.date or '')[:4])
-            c['choose'].setText('Заменить…')
+            c['choose'].setText(tr('Заменить…'))
         both = p.layer_by_role('reference') is not None and p.layer_by_role('moving') is not None
         self.panel.maps.swap.setEnabled(both)
 
@@ -759,8 +760,8 @@ class GuidedController:
 
     def choose_map(self, role: str, path: str | None = None) -> bool:
         if not path:
-            path, _ = QFileDialog.getOpenFileName(self.win, 'Карта A (старая)' if role == 'reference'
-                                                  else 'Карта B (новая)', '', RASTER_FILTER)
+            path, _ = QFileDialog.getOpenFileName(self.win, tr('Карта A (старая)') if role == 'reference'
+                                                  else tr('Карта B (новая)'), '', tr(RASTER_FILTER))
         if not path:
             return False
         return self.add_map(role, path)
@@ -773,7 +774,7 @@ class GuidedController:
             layer = p.add_layer(path)
             if layer.kind != 'raster':
                 p.remove_layer(layer.id)
-                raise ProjectError('Нужна растровая карта или снимок (PNG, JPEG, TIFF)')
+                raise ProjectError(tr('Нужна растровая карта или снимок (PNG, JPEG, TIFF)'))
             p.set_role(layer.id, role)
             y = year or guess_year(Path(path).name)
             if y:
@@ -781,11 +782,11 @@ class GuidedController:
             ref, mov = p.layer_by_role('reference'), p.layer_by_role('moving')
             p.set_epochs(ref.id if ref else None, mov.id if mov else None)
         except (ProjectError, OSError) as exc:
-            QMessageBox.warning(win, 'Карта', str(exc))
+            QMessageBox.warning(win, tr('Карта'), str(exc))
             return False
         win.layers.refresh()
         win._layers_changed()
-        win.log('info', f'Карта {"A" if role == "reference" else "B"}: «{layer.name}»')
+        win.log('info', tr('Карта {letter}: «{name}»', letter='A' if role == 'reference' else 'B', name=layer.name))
         self._auto_registration()
         self.refresh()
         return True
@@ -799,7 +800,7 @@ class GuidedController:
         try:
             self.win.project.set_date(layer.id, text)
         except ProjectError as exc:
-            QMessageBox.warning(self.win, 'Год карты', str(exc))
+            QMessageBox.warning(self.win, tr('Год карты'), str(exc))
             return
         self.win.refresh_epochs()
         self.win.update_title()
@@ -859,23 +860,23 @@ class GuidedController:
             rb.blockSignals(False)
         a.manual_box.setVisible(key == 'manual')
         if mode == 'saved':
-            a.recommend.setText('Используется сохранённое совмещение из режима эксперта.')
+            a.recommend.setText(tr('Используется сохранённое совмещение из режима эксперта.'))
         elif geo and key == 'georef':
-            a.recommend.setText('Выбрано «По координатам»: у обеих карт есть привязка к местности — это самый '
-                                'точный способ.')
+            a.recommend.setText(tr('Выбрано «По координатам»: у обеих карт есть привязка к местности — это самый '
+                                'точный способ.'))
         elif geo:
-            a.recommend.setText('У обеих карт есть привязка к местности: «По координатам» обычно точнее и быстрее '
-                                'выбранного способа.')
+            a.recommend.setText(tr('У обеих карт есть привязка к местности: «По координатам» обычно точнее и быстрее '
+                                'выбранного способа.'))
         else:
-            a.recommend.setText('У карт нет привязки к местности: попробуйте «Автоматически». Если результат '
-                                'на шаге 4 покажет плохое совмещение — поставьте точки вручную.')
+            a.recommend.setText(tr('У карт нет привязки к местности: попробуйте «Автоматически». Если результат '
+                                'на шаге 4 покажет плохое совмещение — поставьте точки вручную.'))
         self._update_points()
 
     def _pick_toggled(self, on: bool) -> None:
         reg = self.win.registration
         if reg.pick.isChecked() != on:
             reg.pick.setChecked(on)
-        self.panel.align.pick.setText('Готово' if on else 'Ставить точки')
+        self.panel.align.pick.setText(tr('Готово') if on else tr('Ставить точки'))
         if on:
             self.win.set_view_mode('points', from_ws=True)
             self.win.right_panel.set_page('guide')
@@ -886,7 +887,7 @@ class GuidedController:
             b.blockSignals(True)
             b.setChecked(on)
             b.blockSignals(False)
-            b.setText('Готово' if on else 'Ставить точки')
+            b.setText(tr('Готово') if on else tr('Ставить точки'))
 
     def _update_points(self) -> None:
         try:
@@ -894,9 +895,9 @@ class GuidedController:
         except ValueError:
             main_s, val_s = [], []
         n = len(main_s)
-        extra = f' (+ {len(val_s)} контрольных)' if val_s else ''
-        need = '' if n >= 3 else f' — нужно ещё {3 - n}'
-        self.panel.align.count.setText(f'Пар точек: {n}{extra}{need}')
+        extra = tr(' (+ {n} контрольных)', n=len(val_s)) if val_s else ''
+        need = '' if n >= 3 else tr(' — нужно ещё {n}', n=3 - n)
+        self.panel.align.count.setText(tr('Пар точек: {n}{extra}{need}', n=n, extra=extra, need=need))
         self.panel.align.undo_point.setEnabled(n + len(val_s) > 0)
         self.panel.align.clear_points.setEnabled(n + len(val_s) > 0)
 
@@ -907,7 +908,7 @@ class GuidedController:
             self.win.registration.delete_selected()
 
     def _clear_points(self) -> None:
-        if QMessageBox.question(self.win, 'Точки', 'Удалить все пары точек?') == QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self.win, tr('Точки'), tr('Удалить все пары точек?')) == QMessageBox.StandardButton.Yes:
             self.win.registration.clear_btn.click()
 
     # ---- шаг 3 ------------------------------------------------------------
@@ -931,8 +932,8 @@ class GuidedController:
         running = self.win.thread is not None and self.win.thread.isRunning()
         c.run.setEnabled(ready and not running)
         if not ready:
-            c.status.setText('Сначала выберите две карты (шаг 1).')
-        elif c.status.text().startswith('Сначала выберите'):
+            c.status.setText(tr('Сначала выберите две карты (шаг 1).'))
+        elif c.status.text() == tr('Сначала выберите две карты (шаг 1).'):
             c.status.setText('')                        # карты уже выбраны: прежняя подсказка устарела
 
     def _set_kind(self, key: str) -> None:
@@ -947,8 +948,9 @@ class GuidedController:
         self._sens_text(int(level), thr)
 
     def _sens_text(self, level: int, thr: float) -> None:
-        self.panel.compare.sens_text.setText(f'Чувствительность: {SENS_TITLES[level]} (порог различия {thr:g} из 255). '
-                                             'Выше — находит слабые изменения, но и больше ложных.')
+        self.panel.compare.sens_text.setText(tr('Чувствительность: {name} (порог различия {thr:g} из 255). '
+                                                'Выше — находит слабые изменения, но и больше ложных.',
+                                                name=tr(SENS_TITLES[level]), thr=thr))
 
     def _preview(self, mode: str) -> None:
         self.win.set_view_mode(mode)
@@ -966,11 +968,11 @@ class GuidedController:
         c.progress.setValue(0)
         c.progress.show()
         c.cancel.show()
-        c.status.setText('Идёт поиск изменений…')
+        c.status.setText(tr('Идёт поиск изменений…'))
         th.progress.connect(self._progress)
         th.succeeded.connect(lambda _r: self._finished(True))
         th.failed.connect(lambda msg: self._finished(False, msg))
-        th.cancelled.connect(lambda: self._finished(False, 'Поиск остановлен.'))
+        th.cancelled.connect(lambda: self._finished(False, tr('Поиск остановлен.')))
 
     def _progress(self, fraction: float, text: str = '') -> None:
         c = self.panel.compare
@@ -983,7 +985,7 @@ class GuidedController:
         c.progress.hide()
         c.cancel.hide()
         if ok:
-            c.status.setText('Готово.')
+            c.status.setText(tr('Готово.'))
             QTimer.singleShot(0, lambda: self.go(3))
         else:
             c.status.setText(_plain_error(message))
@@ -1027,8 +1029,8 @@ class GuidedController:
         ch.regions.clear()
         min_px = max(1, int(getattr(res.params, 'min_area', 1) or 1))
         for r in [r for r in res.regions if int(r.get('pixels', 0)) >= min_px][:50]:
-            area = fmt_area(r.get('area_m2')) if r.get('area_m2') is not None else f'{r["pixels"]} пикс'
-            it = QListWidgetItem(f'№ {r["id"]}  —  {area}')
+            area = fmt_area(r.get('area_m2')) if r.get('area_m2') is not None else tr('{pixels} пикс', pixels=r["pixels"])
+            it = QListWidgetItem(tr('№ {id}  —  {area}', id=r['id'], area=area))
             it.setData(Qt.ItemDataRole.UserRole, list(r['bbox_px']))
             it.setSizeHint(QSize(0, ch.regions.fontMetrics().height() + 10))   # компактные строки списка
             ch.regions.addItem(it)
@@ -1067,12 +1069,12 @@ class GuidedController:
             return None
         _, ref = win._rgb_for_role('reference')
         if ref is None:
-            QMessageBox.warning(win, 'Отчёт', 'Карта A недоступна: отчёт не построить.')
+            QMessageBox.warning(win, tr('Отчёт'), tr('Карта A недоступна: отчёт не построить.'))
             return None
         if not path:
-            stem = f'Отчёт Cartalyze {time.strftime("%Y-%m-%d")}'
-            path, _ = QFileDialog.getSaveFileName(win, 'Сохранить отчёт', f'{stem}.{fmt}',
-                                                  'Отчёт HTML (*.html)' if fmt == 'html' else 'Отчёт PDF (*.pdf)')
+            stem = tr('Отчёт Cartalyze {date}', date=time.strftime('%Y-%m-%d'))
+            path, _ = QFileDialog.getSaveFileName(win, tr('Сохранить отчёт'), f'{stem}.{fmt}',
+                                                  tr('Отчёт HTML (*.html)') if fmt == 'html' else tr('Отчёт PDF (*.pdf)'))
         if not path:
             return None
         try:
@@ -1082,11 +1084,11 @@ class GuidedController:
             else:
                 out = save_pdf_report(path, res, ref, **self.report_kwargs())
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.critical(win, 'Отчёт', f'Отчёт не сохранён: {exc}')
+            QMessageBox.critical(win, tr('Отчёт'), tr('Отчёт не сохранён: {exc}', exc=exc))
             return None
         self.last_report = Path(out)
-        self.panel.report.saved.setText(f'Сохранено и проверено: {out}')
-        win.log('ok', f'Отчёт сохранён: {out}')
+        self.panel.report.saved.setText(tr('Сохранено и проверено: {out}', out=out))
+        win.log('ok', tr('Отчёт сохранён: {out}', out=out))
         self.refresh()
         return self.last_report
 
@@ -1105,7 +1107,7 @@ class GuidedController:
                 return False
             spec = dlg.spec()
         from ..project import Project
-        win.project = Project('Сравнение карт')
+        win.project = Project(tr('Сравнение карт'))
         import dataclasses
         win.project.params = dataclasses.replace(win.project.params, engine='native')
         win._apply_tiled_default(win.project)
@@ -1135,17 +1137,18 @@ def _plain_error(message: str) -> str:
     """Ошибка анализа простым языком + исходный текст."""
     m = message or ''
     low = m.lower()
-    if 'недостаточно' in low or 'совпадений' in low or 'matches' in low or 'гомограф' in low:
-        hint = 'Не удалось автоматически найти одинаковые места. Попробуйте «По точкам вручную» на шаге 2.'
-    elif 'опорных точек' in low or 'контрольные точки' in low:
-        hint = 'Не хватает пар точек: поставьте не меньше трёх на шаге 2.'
-    elif 'памят' in low:
-        hint = 'Карты слишком большие для доступной памяти.'
-    elif 'геопривяз' in low or 'crs' in low:
-        hint = 'У карт нет общей привязки к местности: выберите другой способ совмещения на шаге 2.'
+    words = ('недостаточно', 'совпадений', 'matches', 'гомограф', 'homograph', 'features', 'correspondences')  # i18n: skip
+    if any(w in low for w in words):
+        hint = tr('Не удалось автоматически найти одинаковые места. Попробуйте «По точкам вручную» на шаге 2.')
+    elif any(w in low for w in ('опорных точек', 'контрольные точки', 'control point', 'check point')):  # i18n: skip
+        hint = tr('Не хватает пар точек: поставьте не меньше трёх на шаге 2.')
+    elif 'памят' in low or 'memory' in low:  # i18n: skip
+        hint = tr('Карты слишком большие для доступной памяти.')
+    elif 'геопривяз' in low or 'georeferenc' in low or 'crs' in low:  # i18n: skip
+        hint = tr('У карт нет общей привязки к местности: выберите другой способ совмещения на шаге 2.')
     else:
-        hint = 'Не получилось найти изменения.'
-    return f'{hint}\nПодробно: {m}' if m else hint
+        hint = tr('Не получилось найти изменения.')
+    return tr('{hint}\nПодробно: {m}', hint=hint, m=m) if m else hint
 
 
 def save_pdf_report(path: str | Path, result, reference_rgb, **kw) -> Path:
@@ -1173,11 +1176,11 @@ def save_pdf_report(path: str | Path, result, reference_rgb, **kw) -> Path:
     writer.setPageLayout(QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait,
                                      QMarginsF(15, 15, 15, 15), QPageLayout.Unit.Millimeter))
     writer.setResolution(110)
-    writer.setTitle('Отчёт Cartalyze')
+    writer.setTitle(tr('Отчёт Cartalyze'))
     doc.setPageSize(QSizeF(writer.width(), writer.height()))
     doc.print_(writer)
     del writer
     data = p.read_bytes()
     if not data.startswith(b'%PDF') or len(data) < 2000:
-        raise OSError('Проверка чтения PDF не пройдена')
+        raise OSError(tr('Проверка чтения PDF не пройдена'))
     return p

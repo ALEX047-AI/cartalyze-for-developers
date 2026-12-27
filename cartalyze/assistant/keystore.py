@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import os
 
+from ..i18n import tr
+
 SERVICE = 'Cartalyze'
 _session_keys: dict[str, str] = {}
 
@@ -53,7 +55,7 @@ def set_key(key: str, persist: bool = False, provider: str = 'mistral') -> str:
     """Запомнить ключ на сеанс или в системном хранилище. Возвращает, где сохранён."""
     key = key.strip()
     if not key or any(c.isspace() for c in key):
-        raise ValueError('Ключ пуст или содержит пробелы')
+        raise ValueError(tr('Ключ пуст или содержит пробелы'))
     if persist:
         kr = _keyring()
         if kr is not None:

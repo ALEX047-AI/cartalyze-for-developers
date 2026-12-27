@@ -19,6 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .i18n import language, tr
+
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent      # каталог, содержащий пакет cartalyze
 PROBE = ('import sys, json\n'
          'out = {"python": sys.version.split()[0]}\n'
@@ -39,6 +41,7 @@ work = Path(sys.argv[1]); sys.path.insert(0, sys.argv[2])
 import numpy as np
 from osgeo import gdal
 from cartalyze.qgis_backend import analyze_gdal
+from cartalyze import i18n; i18n.set_language(sys.argv[3])
 d = np.load(work / "input.npz")
 val = (d["vsrc"], d["vdst"]) if "vsrc" in d.files else None
 out = analyze_gdal(gdal, d["reference"], d["moving"], d["src"], d["dst"], val, float(d["threshold"]))
@@ -166,7 +169,7 @@ def detect(timeout: float = 60.0) -> QGISStatus:
     """Найти интерпретатор QGIS и проверить импорт qgis.core и osgeo.gdal. Никогда не бросает исключение."""
     cands = _conda_candidates() + [(root, cmd, {}) for root, cmd in _candidates()]
     if not cands:
-        return QGISStatus(False, 'QGIS не найден: нет установки QGIS/OSGeo4W и qgis_process в PATH',
+        return QGISStatus(False, tr('QGIS не найден: нет установки QGIS/OSGeo4W и qgis_process в PATH'),
                           searched=_searched())
     reasons = []
     for root, cmd, extra in cands:
@@ -178,13 +181,13 @@ def detect(timeout: float = 60.0) -> QGISStatus:
             continue
         line = next((x for x in proc.stdout.splitlines() if x.startswith('CARTALYZE_PROBE ')), None)
         if line is None:
-            reasons.append(f'{cmd[-1]}: нет ответа проверки (код {proc.returncode})')
+            reasons.append(tr('{cmd}: нет ответа проверки (код {code})', cmd=cmd[-1], code=proc.returncode))
             continue
         info = json.loads(line[len('CARTALYZE_PROBE '):])
         if 'qgis' in info and 'gdal' in info and 'numpy' in info:
             return QGISStatus(True, '', ' '.join(cmd), cmd, root, info, _searched(), dict(extra))
         reasons.append(f'{cmd[-1]}: ' + '; '.join(f'{k}={v}' for k, v in info.items() if k.endswith('_error')))
-    return QGISStatus(False, 'QGIS найден, но окружение неработоспособно: ' + ' | '.join(reasons),
+    return QGISStatus(False, tr('QGIS найден, но окружение неработоспособно: ') + ' | '.join(reasons),
                       searched=_searched())
 
 
@@ -192,7 +195,7 @@ def run_qgis_analysis(status: QGISStatus, reference, moving, source_points, targ
                       validation=None, threshold: float = 20.0, timeout: float = 600.0) -> dict:
     """Выполнить cartalyze.qgis_backend в процессе QGIS. Результат помечен фактическим backend='qgis'."""
     if not status.available:
-        raise QGISUnavailable(status.reason or 'QGIS недоступен')
+        raise QGISUnavailable(status.reason or tr('QGIS недоступен'))
     with tempfile.TemporaryDirectory(prefix='cartalyze-qgis-') as tmp:
         work = Path(tmp)
         arrays = {'reference': np.asarray(reference, np.uint8), 'moving': np.asarray(moving, np.uint8),
@@ -204,11 +207,12 @@ def run_qgis_analysis(status: QGISStatus, reference, moving, source_points, targ
         script = work / 'worker.py'
         script.write_text(WORKER, encoding='utf-8')
         cmd = list(status.command)
-        proc = subprocess.run([*cmd, str(script), str(work), str(PACKAGE_ROOT)], capture_output=True,
+        proc = subprocess.run([*cmd, str(script), str(work), str(PACKAGE_ROOT), language()], capture_output=True,
                               text=True, timeout=timeout, encoding='utf-8', errors='replace',
                               env=_child_env(status.env))
         if proc.returncode != 0 or not (work / 'output.npz').is_file():
-            raise RuntimeError(f'Процесс QGIS завершился с ошибкой ({proc.returncode}): {proc.stderr[-800:]}')
+            raise RuntimeError(tr('Процесс QGIS завершился с ошибкой ({code}): {err}', code=proc.returncode,
+                                  err=proc.stderr[-800:]))
         out = dict(np.load(work / 'output.npz'))
         meta = json.loads((work / 'output.json').read_text(encoding='utf-8'))
     return {'backend': 'qgis', **meta, **out}
