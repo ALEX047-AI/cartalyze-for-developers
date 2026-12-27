@@ -34,6 +34,7 @@ from .. import __version__
 from ..assistant import keystore
 from ..assistant.mistral import AssistantError, MistralClient, MistralConfig
 from ..assistant.profiles import PRESETS, consent_given, load_profile, preset, save_profile, set_consent
+from ..i18n import LANGUAGES
 from .layouts import enable_header_tips
 
 TEAM = ['Александр Сухарев', 'Егор Заводчиков', 'Даниил Кулаков']
@@ -348,7 +349,9 @@ class SettingsDialog(QDialog):
         self._theme.addItem('Светлая', 'light')
         self._theme.setCurrentIndex(max(0, self._theme.findData(theme or str(val('theme', 'dark')))))
         self._language = QComboBox()
-        self._language.addItem('Русский', 'ru')
+        for code, title in LANGUAGES.items():          # названия языков — на самих языках, без перевода
+            self._language.addItem(title, code)
+        self._language.setCurrentIndex(max(0, self._language.findData(str(val('language', 'ru')))))
         self._scale = QComboBox()
         for title, key in (('Как в системе', 'auto'), ('100 %', '1.0'), ('125 %', '1.25'), ('150 %', '1.5')):
             self._scale.addItem(title, key)
@@ -356,7 +359,8 @@ class SettingsDialog(QDialog):
         f1 = QFormLayout()
         f1.addRow('Тема', self._theme)
         f1.addRow('Язык', self._language)
-        f1.addRow('', _muted('Доступен только русский язык интерфейса: переводы на другие языки не выполнены.'))
+        f1.addRow('', _muted('Язык меняется сразу: окно перестраивается, открытый проект сохраняется. '
+                             'Отчёты HTML и PDF создаются на языке интерфейса.'))
         f1.addRow('Масштаб интерфейса', self._scale)
         f1.addRow('', _muted('Масштаб применяется при следующем запуске программы.'))
         self._add_page(SECTIONS[0], 'Применяется ко всем проектам этого пользователя', f1)
@@ -608,7 +612,7 @@ class SettingsDialog(QDialog):
                 return False
         s = self.settings
         s.setValue('theme', self.theme())
-        s.setValue('language', 'ru')
+        s.setValue('language', self.language())
         s.setValue('ui_scale', str(self._scale.currentData()))
         s.setValue('default_crs', self._crs.text().strip())
         s.setValue('coord_format', str(self._coord.currentData()))
@@ -629,6 +633,9 @@ class SettingsDialog(QDialog):
 
     def theme(self) -> str:
         return str(self._theme.currentData())
+
+    def language(self) -> str:
+        return str(self._language.currentData() or 'ru')
 
     def engine(self) -> str:
         return str(self._engine.currentData())

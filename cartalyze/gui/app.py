@@ -47,10 +47,17 @@ def main(argv: list[str] | None = None) -> int:
         shots = capture(target)
         (target / 'done.txt').write_text(f'{len(shots)}\n', encoding='utf-8')
         return 0
-    from .main_window import MainWindow
+    from ..i18n import set_language, tr
+    from ..settings import get as setting
+    set_language(str(setting('language') or 'ru'))
+    from .main_window import MainWindow, active_window
     setup_logging().info('Запуск Cartalyze')
     window = MainWindow()
-    install_exception_hooks(lambda text: window.log('err', f'Непредвиденная ошибка: {text}. Подробности — в журнале.'))
+
+    def on_error(text: str) -> None:
+        w = active_window() or window
+        w.log('err', tr('Непредвиденная ошибка: {text}. Подробности — в журнале.', text=text))
+    install_exception_hooks(on_error)
     app.commitDataRequest.connect(window.on_session_end)   # завершение сеанса / Restart Manager установщика
     window.show()
     if '--demo' in args:

@@ -16,7 +16,7 @@ ORG = APP = 'Cartalyze'
 # Ключ -> значение по умолчанию (тип значения по умолчанию задаёт приведение типа при чтении из QSettings).
 DEFAULTS: dict[str, object] = {
     'theme': 'dark',                       # dark | light
-    'language': 'ru',                      # доступен только русский интерфейс
+    'language': 'ru',                      # 'ru' (по умолчанию) или 'en'
     'ui_scale': 'auto',                    # auto | 1.0 | 1.25 | 1.5 (применяется при запуске)
     'default_crs': 'EPSG:4326',            # CRS новых проектов
     'coord_format': 'decimal',             # decimal | dms | projected

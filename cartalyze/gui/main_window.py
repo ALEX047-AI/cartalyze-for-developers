@@ -55,6 +55,7 @@ from ..assistant.profiles import load_profile, readiness
 from ..assistant.tools import Context
 from ..export import EXPORT_EXT, ExportError, export_result, export_rois
 from ..geo import GeoError, GeoRef, distance_m, parse_crs
+from ..i18n import language, set_language
 from ..io_raster import RasterData, to_rgb_u8
 from ..project import PROJECT_SUFFIX, Project, ProjectError
 from ..project_ops import (
@@ -186,9 +187,19 @@ class ConfirmBridge(QObject):
         return self._answer
 
 
+_ACTIVE: list = []          # текущее главное окно (после смены языка окно пересоздаётся)
+
+
+def active_window():
+    """Текущее главное окно программы или None."""
+    return _ACTIVE[-1] if _ACTIVE else None
+
+
 class MainWindow(QMainWindow):
     def __init__(self, project: Project | None = None, settings: QSettings | None = None) -> None:
         super().__init__()
+        _ACTIVE[:] = [self]
+        self._handed_over = False
         self.settings = settings or QSettings('Cartalyze', 'Cartalyze')
         use_store = _opt('..settings', 'use_store')
         if use_store is not None and settings is not None:
@@ -2997,6 +3008,11 @@ class MainWindow(QMainWindow):
         self._fill_recent()
 
     def closeEvent(self, event) -> None:
+        if self._handed_over:                   # окно заменено новым (смена языка): проект продолжает жить там
+            self.blink_timer.stop()
+            self.bottom.tasks.detach()
+            event.accept()
+            return
         for t in (self.thread, self.assist_thread, self.research_thread):
             if t is not None and t.isRunning():
                 t.cancel()
@@ -3262,6 +3278,10 @@ class MainWindow(QMainWindow):
         if dlg.exec():
             theme = getattr(dlg, 'theme', None)
             self.apply_theme(theme() if callable(theme) else self.settings.value('theme', self.theme_name))
+            lang = str(self.settings.value('language', 'ru'))
+            if lang != language():
+                self.switch_language(lang)
+                return
             cfg = getattr(dlg, 'assistant_config', None)
             if cfg is not None:
                 self.config = cfg
@@ -3274,6 +3294,40 @@ class MainWindow(QMainWindow):
             refresh = getattr(self.ai_center, 'refresh_state', None)
             if callable(refresh):
                 refresh()
+
+    def switch_language(self, lang: str):
+        """Сменить язык без перезапуска: строится новое окно с тем же проектом (несохранённые изменения не
+        теряются — передаётся сам объект проекта), старое закрывается без вопроса о сохранении. Пока идёт расчёт,
+        окно не пересоздаётся: язык применится после перезапуска. Возвращает новое окно или None."""
+        busy = any(t is not None and t.isRunning() for t in (self.thread, self.assist_thread, self.research_thread))
+        set_language(lang)
+        if busy:
+            from ..i18n import tr
+            self.log('info', tr('Язык интерфейса применится после завершения расчёта и перезапуска программы.'))
+            return None
+        in_ws = self.stack.currentWidget() is self.workspace
+        self._save_sizes()
+        new = MainWindow(self.project, self.settings)
+        new.setGeometry(self.geometry())
+        if self.isMaximized():
+            new.showMaximized()
+        else:
+            new.show()
+        if in_ws:
+            new._enter_workspace()
+        app = QApplication.instance()
+        if app is not None:
+            import warnings
+            with warnings.catch_warnings():             # окно могло быть не подключено (тесты)
+                warnings.simplefilter('ignore', RuntimeWarning)
+                try:
+                    app.commitDataRequest.disconnect(self.on_session_end)
+                except (RuntimeError, TypeError):
+                    pass
+            app.commitDataRequest.connect(new.on_session_end)
+        self._handed_over = True
+        self.close()
+        return new
 
     def open_docs(self) -> None:
         f = docs_file()
